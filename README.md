@@ -57,9 +57,41 @@ For unattended installation use `python3 logios.py install --services ai,voice,a
 | `update` | Rebuild after you update the checkout. Back up first. Existing Hermes profiles are preserved. |
 | `model` | Retry the local model download if installation was interrupted |
 | `key` / `rotate` | Show or replace the owner key. Rotation invalidates web sessions and native sign-ins. |
+| `freescout --container NAME` | Preview the FreeScout import. See [Bring your FreeScout history](#bring-your-freescout-history). |
 | `provision` | Load optional private SMTP and Apple files into the board volume |
 
 If an install fails after writing configuration, fix the error, run `start`, then `model` if AI was selected. The default project is `logios`. To isolate a second install, set a unique `LOGIOS_CONFIG` directory and `LOGIOS_PROJECT` name and unused `LOGIOS_PORT` and `LOGIOS_N8N_PORT` for the first install. Continue to set `LOGIOS_CONFIG` for every command. Keep the configuration directory outside the checkout. Docker volumes and images live on the Docker host even when the checkout is on another disk.
+
+## Bring your FreeScout history
+
+Start Logios and open **Services → Import from FreeScout**. Enter the FreeScout **application** container name from `docker ps`. The page prepares commands to run from the Logios folder in a private terminal. The board never needs access to the Docker socket.
+
+This importer targets FreeScout on MySQL or MariaDB with PHP, the bundled Dotenv loader and local attachments. The source container must have its application at `/www/html` or you can supply `--app-dir /path/to/app`. The importer uses the application's own database settings inside that container. Do not copy passwords or environment files.
+
+1. Back up FreeScout and the Logios board volume. Replace `freescout-app-1` with the actual container. Check eligibility, byte counts and file availability without exporting messages. Only this first command works before installing Logios.
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1 --check-source
+   ```
+
+2. Preview the conversion in a temporary database. Leave room for both the mail and SQLite transaction files. For **Dashboard only**, add `--dashboard-only` to target the local Node installation. For a different Docker host, pass `--source-context NAME` with an existing trusted Docker context for the source. These options also apply to step 3.
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1
+   ```
+
+3. Check the totals. Resolve missing files first. The default import stops for unreadable files, file size mismatches and attachments over 32 MiB. Use `--allow-missing` only if you accept placeholders. To save the copy, run
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1 --apply
+   ```
+
+4. Refresh the dashboard and check **Mail → History**. Search by sender, subject, message text or ticket number. Compare a few threads, attachments, notes and counts with the source. Open, Waiting, Done and Spam map to active, pending, closed and spam. Changes to these states stay in Logios. Unsent drafts and items in review are displayed as unsent text. Nothing is sent or submitted to AI by the importer.
+5. Connect each live inbox under **Services → Mail**. To save a reply to an imported thread, its mailbox must match exactly one connected account by email address. Verify the recipient. Sending still needs SMTP and approval from your trusted iPhone. New mail appears in Inbox, separate from the historical copy.
+
+Repeat with the same source name to pick up additions and edits. For multiple installations, set a distinct stable `--source NAME` on every run. Source IDs must stay stable. A conflicting mailbox, customer or ticket number stops the import. Reimport preserves local status changes and keeps older copies when items disappear upstream. The transaction commits only after the exporter exits successfully and totals agree.
+
+History lives in the private board data directory in `mail-history.sqlite`. It includes private mail and attachments in plaintext. Stop the board before a file-level backup and keep the entire volume together. The web reader shows plain text. The importer excludes deleted conversations, hidden messages, system events, non-email channels, assignments, automation rules, user accounts and credentials. It does not change delivery, stop polling, or retire the old server. Keep FreeScout available until you have tested your workflows and backups.
 
 ## Choose your AI
 
@@ -75,7 +107,7 @@ Direct model requests use one turn at a time. Hermes handles its own chat sessio
 ## What connects
 
 - **Voice** runs CPU Whisper. The [GPU service](dictation/server/README.md) is a separate optional Linux deployment for CUDA and Tailscale, with Nano and 2B models. Its installation can restart an existing user service only with explicit replacement. Choose one endpoint per client.
-- **Mail** connects to up to 20 existing IMAP accounts over TLS on port 993. Use an app password where supported. It displays the latest 25 messages per inbox and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Optional rewriting and summaries use the mail model shown in the reader, only on request. No FreeScout database, OAuth setup, mail hosting or historical sync is included.
+- **Mail** connects to up to 20 existing IMAP accounts over TLS on port 993. Use an app password where supported. It displays the latest 25 messages per inbox and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Optional rewriting and summaries use the mail model shown in the reader, only on request. The separate FreeScout importer copies historical mail. There is no continuous sync with FreeScout, OAuth setup or mail hosting.
 - **Sending** requires outgoing mail settings. In Mail, open Outgoing mail and enter the SMTP host and an optional separate password. Saving checks the connection. For a separate sender configuration you can install `smtp.json` in the private configuration directory with string fields `host`, `user`, `password` and `from`, then run `provision`. For new drafts this file applies only when its sender matches the inbox. SMTP uses TLS on port 465. Open Drafts on iPhone, compare the shown phone ID and run `python3 logios.py trust --phone PHONE_ID` on the server. Only a signed action from that phone can send a saved reply. Use `revoke` to remove trust. A reply is sent via SMTP without syncing a Sent folder.
 - **Machines** shows the runtime's CPU, memory, disk and service health. Inside Docker these are container-visible metrics. To include Tailscale peers, opt in with the host reporter below.
 - **Daily briefings** run up to eight times per day in your selected time zone. They summarize unread subjects, waiting threads and unavailable services in Home and chat. The latest 30 remain on the server. Times missed while the board is off are skipped. Clear the schedule to disable it.

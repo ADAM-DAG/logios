@@ -30,13 +30,42 @@ parser.add_argument(
         "trust",
         "revoke",
         "provision",
+        "freescout",
     ],
 )
 parser.add_argument("--services", help="comma-separated ai,voice,automation or core")
 parser.add_argument("--model", choices=["chat", "vision", "both"], default="both")
 parser.add_argument("--phone", default="")
 parser.add_argument("--defer-model", action="store_true", help=argparse.SUPPRESS)
+parser.add_argument("--container", help="FreeScout application container")
+parser.add_argument("--app-dir", default="/www/html", help="FreeScout application root")
+parser.add_argument(
+    "--check-source",
+    action="store_true",
+    help="Check counts and file availability without exporting mail",
+)
+parser.add_argument(
+    "--source-context", help="Read FreeScout from another Docker context"
+)
+parser.add_argument(
+    "--source", default="freescout", help="Stable name for this FreeScout instance"
+)
+parser.add_argument(
+    "--allow-missing", action="store_true", help="Allow missing attachment placeholders"
+)
+parser.add_argument(
+    "--apply", action="store_true", help="Save a FreeScout import after preview"
+)
+parser.add_argument(
+    "--dashboard-only", action="store_true", help="Import into the local Node dashboard"
+)
 args = parser.parse_args()
+if args.command == "freescout":
+    from installer.freescout import transfer
+
+    if args.dashboard_only or args.check_source:
+        transfer(root, args, [])
+        sys.exit(0)
 if args.command == "setup":
     from installer import launch
 
@@ -109,6 +138,11 @@ base = [
 
 if env.get("LOGIOS_REPORT_DIR"):
     base.extend(["-f", "deploy/t3.compose.yaml"])
+
+
+if args.command == "freescout":
+    transfer(root, args, base + ["exec", "-T", "board"])
+    sys.exit(0)
 
 
 def compose(*words):

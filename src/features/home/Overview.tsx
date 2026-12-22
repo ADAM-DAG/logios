@@ -280,6 +280,7 @@ export function Connect({ mail = false }: { mail?: boolean }) {
         {mail ? "Add an inbox" : "Set up reports"}
         <ChevronRight size={14} />
       </Button>
+      {mail && <Button variant="ghost" className="mt-3" onClick={()=>settings("migration")}>Import from FreeScout</Button>}
     </div>
   );
 }

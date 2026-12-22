@@ -1,3 +1,4 @@
+import { attachHistory, historySummary } from "./history.mjs";
 import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
 import { attachDrafts } from "./drafts.mjs";
@@ -95,7 +96,11 @@ app.get("/api/services", async (c) => {
   const all = await services();
   return c.json({
     ready: !!state.ready,
-    preferences: preferences(),
+    preferences: {
+      ...preferences(),
+      history: historySummary(),
+      dashboardOnly: process.env.LOGIOS_SERVICES === undefined,
+    },
     services: all.map(({ models, ...service }) => service),
     ai: modelOptions(all),
   });
@@ -156,6 +161,7 @@ app.get("/api/snapshot", async (c) => {
   const all = await services();
   const data = await snapshot(all);
   const { models, routes } = modelOptions(all);
+  data.overview.history = historySummary();
   data.overview.mailModel =
     models.find((m) => m.id === routes.mail)?.label ?? null;
   return c.json(data);
@@ -177,6 +183,7 @@ app.get("/api/drafts/:id", (c) => {
   const draft = state.drafts[c.req.param("id")];
   return c.json(draft ? { state: "draft", draft } : { state: "gone" });
 });
+attachHistory(app);
 attachDrafts(app);
 app.post("/api/mail/status", async (c) => {
   const { ids, status } = await c.req.json();

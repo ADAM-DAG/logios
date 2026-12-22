@@ -53,7 +53,7 @@ export interface Mail {
 
 export interface MailMessage {
   id: string;
-  kind: "incoming" | "outgoing" | "note";
+  kind: "incoming" | "outgoing" | "note" | "draft";
   sender: string;
   at: number;
   /** Plain text. */

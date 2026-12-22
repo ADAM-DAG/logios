@@ -1,3 +1,4 @@
+import { queueHistoryCopy } from "./history.mjs";
 import { smtpFor } from "./mail.mjs";
 import { createPublicKey, verify, createHash } from "node:crypto";
 import { createTransport } from "nodemailer";
@@ -100,10 +101,17 @@ export function attachDrafts(app) {
         from: smtp.from,
         to: draft.to,
         subject: "Re: " + draft.subject,
+        ...(draft.inReplyTo
+          ? { inReplyTo: draft.inReplyTo, references: [draft.inReplyTo] }
+          : {}),
         text,
       });
-      if (state.drafts[id] !== draft) return c.json({ ok: true });
-      state.status[id] = "waiting";
+      if (draft.historyId) queueHistoryCopy(draft, text);
+      if (state.drafts[id] !== draft) {
+        persist();
+        return c.json({ ok: true });
+      }
+      if (!draft.historyId) state.status[id] = "waiting";
     }
     delete state.drafts[id];
     persist();

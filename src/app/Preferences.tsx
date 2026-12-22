@@ -1,5 +1,8 @@
+import { FreeScout } from "./FreeScout";
+import type { HistorySummary } from "@/lib/api";
 import { Models, describe, type AI } from "./Models";
 import {
+  ArchiveRestore,
   SlidersHorizontal,
   CalendarClock,
   ChevronRight,
@@ -12,6 +15,8 @@ import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
 export type Options = {
+  history?: HistorySummary | null;
+  dashboardOnly: boolean;
   schedule: { times: string[]; zone: string };
   push: boolean;
   devices: number;
@@ -23,6 +28,7 @@ export type Options = {
 };
 const sectionIcons = {
   models: SlidersHorizontal,
+  migration: ArchiveRestore,
   schedule: CalendarClock,
   widgets: LayoutGrid,
   phone: Smartphone,
@@ -94,6 +100,21 @@ export function Preferences({
           }
         >
           <Models ai={ai} change={change} refresh={refresh} />
+        </Section>
+        <Section
+          id="migration"
+          title="Import from FreeScout"
+          detail={
+            o.history
+              ? o.history.total + " conversations in Mail → History"
+              : "Bring over conversations, notes and files"
+          }
+        >
+          <FreeScout
+            history={o.history}
+            dashboard={o.dashboardOnly}
+            refresh={refresh}
+          />
         </Section>
         <Section
           id="schedule"

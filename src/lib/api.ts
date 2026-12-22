@@ -20,7 +20,9 @@ import type {
  * `vite dev` on a laptop) every call fails and the app stays on sample data.
  */
 
+export type HistorySummary = {total:number;messages:number;files:number;missing:number;at:number};
 export interface Overview {
+  history?: HistorySummary|null;
   mailModel?: string | null;
   reports: boolean;
   n8nPort?: number;
