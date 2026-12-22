@@ -1,5 +1,7 @@
 # Logios
 
+Created by ADAM DAG
+
 A single-owner dashboard for a private server. Run a local AI assistant, read mail, dictate a message and see which services are reachable. The web app, SwiftUI dashboard, Mac push-to-talk app, Flutter recorder and speech servers live here together.
 
 **Private installation preview.** Keep the board behind localhost or a private HTTPS endpoint. It is not designed for public exposure or multiple users.
@@ -140,4 +142,10 @@ The board does not mount Docker's socket. Configured services receive the data s
 
 Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 
-License selection for the new platform is pending. No new redistribution license is granted. Existing notices and licenses in the dictation directories apply to those components. External images, packages, models and trademarks remain subject to their own terms. Review them before a public release.
+## License and credits
+
+The original Logios platform code is licensed under the [Apache License 2.0](LICENSE). You can use, modify and sell it. When redistributing it, include the license, retain applicable credits from [NOTICE](NOTICE) and mark modified files. See section 4 of the license for the full conditions.
+
+The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons.
+
+Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://docs.n8n.io/sustainable-use-license/).

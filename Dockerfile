@@ -4,7 +4,7 @@ COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY src src
 COPY public public
-COPY index.html tsconfig.json vite.config.ts ./
+COPY index.html tsconfig.json vite.config.ts LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit
 FROM node:24-bookworm-slim
 WORKDIR /app

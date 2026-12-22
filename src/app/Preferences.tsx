@@ -6,6 +6,7 @@ import {
   SlidersHorizontal,
   CalendarClock,
   ChevronRight,
+  Info,
   LayoutGrid,
   Smartphone,
   Terminal,
@@ -33,6 +34,7 @@ const sectionIcons = {
   widgets: LayoutGrid,
   phone: Smartphone,
   reports: Terminal,
+  about: Info,
 };
 function Section({
   id,
@@ -49,8 +51,12 @@ function Section({
   return (
     <details
       id={"setting-" + id}
-      className="group"
+      className="group scroll-mb-24"
       open={selectedSection === id}
+      onToggle={({ currentTarget }) => {
+        if (id === "about" && currentTarget.open)
+          currentTarget.scrollIntoView({ block: "nearest" });
+      }}
     >
       <summary className="flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-card-hover list-none [&::-webkit-details-marker]:hidden">
         <Icon size={19} strokeWidth={1.6} className="text-t2 shrink-0" />
@@ -252,6 +258,30 @@ export function Preferences({
             <code>node server/report.mjs --watch</code> on your T3 machine. Add{" "}
             <code>--tailscale</code> to include visible devices.
           </p>
+        </Section>
+        <Section id="about" title="About Logios" detail="Created by ADAM DAG">
+          <p>
+            The Logios platform uses the Apache License 2.0. Dictation tools use
+            the MIT License. Other components have their own terms.
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {[
+              ["License", "/license.txt"],
+              ["Credits", "/notice.txt"],
+              ["Provider icons", "/provider-icons.txt"],
+              ["Web dependencies", "/dependencies.txt"],
+            ].map(([label, href]) => (
+              <a
+                key={href}
+                className="underline underline-offset-4"
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {label}
+              </a>
+            ))}
+          </div>
         </Section>
       </Card>
     </>

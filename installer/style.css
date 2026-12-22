@@ -146,6 +146,12 @@ button:disabled {
   opacity: 0.45;
   cursor: wait;
 }
+.credit {
+  margin: 24px 0 0;
+  color: #919191;
+  font-size: 12px;
+  text-align: center;
+}
 #failure {
   color: #ffbd85;
   margin-top: 18px;

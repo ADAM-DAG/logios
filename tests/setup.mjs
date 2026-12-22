@@ -71,6 +71,9 @@ try {
   });
   await page.goto(url);
   await page.getByText("What should run here?").waitFor();
+  await page
+    .getByText("Logios · Created by ADAM DAG", { exact: true })
+    .waitFor();
   assert.equal(new URL(page.url()).hash, "");
   if (stop) {
     page.on("dialog", (dialog) => dialog.accept());
@@ -108,6 +111,35 @@ try {
       200,
     );
     if (!docker) {
+      const about = page.locator("#setting-about");
+      await about.getByText("Created by ADAM DAG", { exact: true }).click();
+      await page.waitForFunction(() => {
+        const links = document.querySelector("#setting-about a:last-child");
+        return (
+          links &&
+          links.getBoundingClientRect().bottom <=
+            document.querySelector("main footer").getBoundingClientRect().top
+        );
+      });
+      for (const [label, expected] of [
+        ["License", "Apache License"],
+        ["Credits", "Created by ADAM DAG"],
+        ["Provider icons", "Copyright (c) 2023 LobeHub"],
+        ["Web dependencies", "react-dom"],
+      ]) {
+        const href = await about
+          .getByRole("link", { name: label, exact: true })
+          .getAttribute("href");
+        const response = await page.request.get(new URL(href, page.url()).href);
+        assert.equal(response.status(), 200);
+        assert.match(response.headers()["content-type"], /^text\/plain/);
+        assert.ok((await response.text()).includes(expected), label);
+      }
+      await page.screenshot({ path: "build/about.png" });
+      await page.setViewportSize({ width: 1250, height: 875 });
+      await page.screenshot({ path: "build/about-desktop.png" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await about.locator("summary").click();
       model.listen(0, "127.0.0.1");
       await once(model, "listening");
       await page.getByText("Ollama", { exact: true }).click();
