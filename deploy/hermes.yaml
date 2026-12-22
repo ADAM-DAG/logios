@@ -1,0 +1,8 @@
+model:
+  provider: custom
+  default: qwen3:4b-instruct-2507-q4_K_M
+  base_url: http://ollama:11434/v1
+terminal:
+  backend: local
+platform_toolsets:
+  api_server: []

@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+host="${1:?Usage: Scripts/pair SSH_HOST [--editor|--compose]}"
+[[ "$host" != -* && $# -le 2 && ( -z "${2:-}" || "${2:-}" == --editor || "${2:-}" == --compose ) ]] || exit 2
+editor=""
+if [[ "${2:-}" == --editor ]]; then
+  [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && ${#host} -le 253 ]] || {
+    echo 'Use a trusted SSH host alias for the editor.' >&2
+    exit 2
+  }
+  printf '%s' '{"model":"qwen3.5:2b"}' | ssh -T -a -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes -o ConnectTimeout=8 "$host" \
+    "curl -q -fsS --noproxy '*' --max-time 8 --data-binary @- http://127.0.0.1:11434/api/show >/dev/null"
+  editor="$host"
+fi
+base="$HOME/Library/Application Support/Logios Dictation"
+mkdir -p "$base"
+chmod 700 "$base"
+tmp=$(mktemp -d "$base/.pair.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+remote=.config/logios-dictation
+if [[ "${2:-}" == --compose ]]; then remote=.config/logios/voice; fi
+for file in url token server.der; do
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "cat ~/$remote/$file" > "$tmp/$file"
+  test -s "$tmp/$file"
+done
+grep -Eq '^https://[^/]+/v1/audio/transcriptions$' "$tmp/url"
+openssl x509 -in "$tmp/server.der" -inform DER -checkend 0 -noout
+printf '%s\n' "$editor" > "$tmp/editor-host"
+# Disable any previous editor before changing servers.
+: > "$base/editor-host"
+for file in url server.der token editor-host; do mv "$tmp/$file" "$base/$file"; done
+echo 'Paired. The client loads the connection settings for each request.'

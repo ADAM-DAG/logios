@@ -1,0 +1,9 @@
+.build/
+.DS_Store
+*.wav
+*.aiff
+*.der
+*.pem
+.env*
+token
+*.logiossample

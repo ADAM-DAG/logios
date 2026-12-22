@@ -1,0 +1,23 @@
+[Unit]
+Description=Private dictation over Tailscale
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=@SERVER@
+Environment=LD_LIBRARY_PATH=/usr/local/lib/ollama/cuda_v13
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=3
+ExecStart=%h/.local/share/logios-dictation/env/bin/python -B server.py
+Restart=always
+RestartSec=10
+Nice=15
+CPUWeight=10
+IOWeight=10
+MemoryMax=5G
+LimitCORE=0
+NoNewPrivileges=yes
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

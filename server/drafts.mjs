@@ -1,0 +1,111 @@
+import { createPublicKey, verify, createHash } from "node:crypto";
+import { createTransport } from "nodemailer";
+import { state, persist, read, randomKey } from "./state.mjs";
+import { complete } from "./chat.mjs";
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+export function authorize(draft, input, der) {
+  const { action, body, device, signedAt, base, signature } = input;
+  if (
+    !draft ||
+    !der ||
+    draft.base !== base ||
+    device !== hash(der).slice(0, 16) ||
+    !Number.isSafeInteger(signedAt) ||
+    Math.abs(Date.now() - signedAt) > 120000 ||
+    !["send", "delete", "update"].includes(action)
+  )
+    return false;
+  const message = [
+    "logios-draft-v1",
+    action,
+    draft.id,
+    base,
+    body == null ? "-" : hash(body),
+    signedAt,
+  ].join("\n");
+  return verify(
+    "sha256",
+    Buffer.from(message),
+    createPublicKey({ key: der, format: "der", type: "spki" }),
+    Buffer.from(signature, "base64"),
+  );
+}
+
+export function attachDrafts(app) {
+  app.post("/api/mail/device", async (c) => {
+    const { key } = await c.req.json();
+    const der = Buffer.from(key, "base64");
+    if (
+      der.length > 160 ||
+      createPublicKey({ key: der, format: "der", type: "spki" })
+        .asymmetricKeyDetails?.namedCurve !== "prime256v1"
+    )
+      return c.notFound();
+    const id = hash(der).slice(0, 16);
+    state.phones ??= {};
+    if (Object.keys(state.phones).length < 20) {
+      state.phones[id] = key;
+      persist();
+    }
+    return c.json({ id, trusted: read("trusted", null) === id });
+  });
+  app.post("/api/mail/drafts/:id/write", async (c) => {
+    const { current, instruction } = await c.req.json();
+    return c.json({
+      draft: await complete(
+        "Revise the following draft. " + (instruction || "") + "\n" + current,
+      ),
+    });
+  });
+  app.post("/api/mail/drafts/:id", async (c) => {
+    const input = await c.req.json();
+    const id = c.req.param("id"),
+      draft = state.drafts[id];
+    const phone = state.phones?.[input.device];
+    if (
+      !phone ||
+      input.device !== read("trusted", null) ||
+      !authorize(draft, input, Buffer.from(phone, "base64"))
+    )
+      return c.json({ error: "Untrusted phone or stale draft" }, 403);
+    const text = input.body ?? draft.text;
+    if (input.action === "update") {
+      draft.text = text;
+      draft.base = randomKey();
+      draft.at = Date.now();
+      persist();
+      return c.json({ ok: true, draft });
+    }
+    if (input.action === "send") {
+      const smtp = read("smtp.json", null);
+      if (!smtp) return c.json({ error: "SMTP disabled on this server" }, 409);
+      if (!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(draft.to))
+        return c.json({ error: "Invalid recipient" }, 400);
+      // Consume the signed revision before any network I/O. Never automatically retry a send.
+      draft.base = randomKey();
+      persist();
+      const transport = createTransport({
+        host: smtp.host,
+        port: 465,
+        secure: true,
+        auth: { user: smtp.user, pass: smtp.password },
+        disableFileAccess: true,
+        disableUrlAccess: true,
+        connectionTimeout: 10000,
+        socketTimeout: 20000,
+      });
+      await transport.sendMail({
+        from: smtp.from,
+        to: draft.to,
+        subject: "Re: " + draft.subject,
+        text,
+      });
+      if (state.drafts[id] !== draft) return c.json({ ok: true });
+      state.status[id] = "waiting";
+    }
+    delete state.drafts[id];
+    persist();
+    return c.json({ ok: true });
+  });
+}

@@ -1,0 +1,176 @@
+import type {
+  Digest,
+  FeedMessage,
+  HandledGroup,
+  Machine,
+  Mail,
+  MailMessage,
+  ProjectUsage,
+  SourceId,
+  SourceState,
+  Subscription,
+  Thread,
+  UsageDay,
+} from "./types";
+
+/**
+ * Client for the board's own server (`server/`), which talks to Logios,
+ * Hermes, T3 Code and Tailscale. When the server isn't there (plain
+ * `vite dev` on a laptop) every call fails and the app stays on sample data.
+ */
+
+export interface LiveSnapshot {
+  generatedAt: number;
+  digest: Digest | null;
+  /** Hermes is writing a new briefing right now. */
+  digestRunning: boolean;
+  mails: Mail[];
+  handled: HandledGroup[];
+  mailTotalToday: number;
+  /** Open conversations per bucket in Logios; the lists above are capped. */
+  mailCounts: { needs: number; fyi: number };
+  threads: Thread[];
+  settledTotal: number;
+  startedToday: number;
+  usage: UsageDay[];
+  projects: ProjectUsage[];
+  machines: Machine[];
+  subscriptions: Subscription[];
+  sources: Record<SourceId, SourceState>;
+  /** Scheduled messages for the chat, newest last. */
+  feed?: FeedMessage[];
+}
+
+export interface MailDetail {
+  messages: MailMessage[];
+  summary?: string;
+  brief?: string[];
+  draft?: string;
+}
+
+const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const res = await fetch(path, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (res.status === 401) location.reload();
+  if (!res.ok) {
+    let message = `${res.status}`;
+    try {
+      message = ((await res.json()) as { error?: string }).error ?? message;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+};
+
+const post = <T>(path: string, body?: unknown) =>
+  json<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const api = {
+  snapshot: () => json<LiveSnapshot>("/api/snapshot"),
+  mail: (id: string) => json<MailDetail>(`/api/mail/${id}`),
+  /** Ask Hermes to read the conversation. Slow (10 to 60 seconds). */
+  brief: (id: string) => post<MailDetail>(`/api/mail/${id}/brief`),
+  /** Have Hermes go through the inbox and say what matters. Slow (30 to 120 seconds). */
+  digest: () => post<Digest>("/api/digest"),
+  /** Have Hermes write the reply now, optionally following an instruction or revising a draft. */
+  writeDraft: (id: string, instruction?: string, current?: string) =>
+    post<MailDetail>(`/api/mail/${id}/write`, { instruction, current }),
+  /** Logios statuses: open (needs Sam), waiting (on the other side), done. */
+  setStatus: (ids: string[], status: "open" | "waiting" | "done") =>
+    post<{ ok: boolean }>("/api/mail/status", { ids, status }),
+  /** Hand a reply to Logios as a draft. Nothing is sent from the board. */
+  saveDraft: (id: string, body: string) => post<{ ok: boolean; message?: string }>(`/api/mail/${id}/draft`, { body }),
+  saveSubscriptions: (subscriptions: Subscription[]) =>
+    json<{ ok: boolean }>("/api/subscriptions", { method: "PUT", body: JSON.stringify(subscriptions) }),
+};
+
+export type ChatEvent =
+  | { type: "delta"; text: string }
+  | { type: "activity"; label: string }
+  | { type: "error"; message: string }
+  /** Where the reply is right now: the first event of every connection, and the last. */
+  | { type: "state" | "done"; text?: string; activity?: string | null; done?: boolean; failed?: boolean; stopped?: boolean };
+
+/** The server no longer knows this reply (it restarted mid-reply, or the reply is too old). */
+export class LostReply extends Error {}
+
+/** Read one event stream. True when it carried the end of the reply. */
+async function readEvents(res: Response, onEvent: (e: ChatEvent) => void) {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let ended = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut: number;
+    while ((cut = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const line = frame.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      let e: ChatEvent | { type: "beat" };
+      try {
+        e = JSON.parse(line.slice(6));
+      } catch {
+        continue; // partial frame
+      }
+      if (e.type === "beat") continue;
+      if (e.type === "done" || (e.type === "state" && e.done)) ended = true;
+      onEvent(e);
+    }
+  }
+  return ended;
+}
+
+const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+
+/**
+ * Follow a named reply until it ends. The reply runs on the server whatever
+ * happens to this connection, so a dropped stream (sleep, a network change, a
+ * reload) just reconnects; each connection starts with the full state.
+ */
+export async function followReply(runId: string, onEvent: (e: ChatEvent) => void, first?: () => Promise<Response>) {
+  let failures = 0;
+  let open = first;
+  for (;;) {
+    try {
+      const res = await (open ? open() : fetch(`/api/chat/runs/${encodeURIComponent(runId)}`));
+      if (res.ok && res.body) {
+        // The server has the reply now: follow it from here on.
+        open = undefined;
+        failures = 0;
+        if (await readEvents(res, onEvent)) return;
+      } else if (res.status === 404 && !open) {
+        throw new LostReply("This reply was lost. Try again.");
+      } else if (res.status < 500) {
+        throw new LostReply(`Hermes did not answer (${res.status}).`);
+      } else {
+        throw new Error(`Hermes did not answer (${res.status}).`);
+      }
+    } catch (e) {
+      if (e instanceof LostReply) throw e;
+      // The board is restarting or the network dropped. Starting the same
+      // reply twice is safe: the server treats it as a reconnect.
+      if (++failures > 8) throw new Error("Hermes isn't reachable right now.");
+    }
+    await wait(Math.min(1000 * 2 ** failures, 15e3));
+  }
+}
+
+/** Send a message to Hermes as a named reply and stream it. */
+export function streamChat(text: string, runId: string, onEvent: (e: ChatEvent) => void) {
+  return followReply(runId, onEvent, () =>
+    fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // quiet: the board shows the end itself; the phone isn't told about it.
+      body: JSON.stringify({ text, id: runId, quiet: true }),
+    }),
+  );
+}

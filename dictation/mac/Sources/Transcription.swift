@@ -1,0 +1,207 @@
+import Foundation
+import Security
+
+enum DictationError: String, Error {
+  case setup = "Run Scripts/pair to connect the server"
+  case unreachable = "Server unavailable"
+  case denied = "Server rejected access. Pair again"
+  case empty = "No speech detected"
+  case local = "Local Whisper unavailable"
+  case failed = "Could not transcribe"
+  case tooLong = "Recording exceeds the limit"
+}
+
+struct ResultText {
+  let text: String
+  let local: Bool
+}
+
+struct Connection {
+  let endpoint: URL
+  let token: String
+  let certificate: Data
+
+  static func load() throws -> Connection {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support/Logios Dictation")
+    func read(_ name: String) throws -> String {
+      try String(contentsOf: home.appendingPathComponent(name), encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    guard let raw = try? read("url"), let endpoint = URL(string: raw),
+      endpoint.scheme == "https", endpoint.host != nil, endpoint.user == nil,
+      endpoint.password == nil, endpoint.query == nil, endpoint.fragment == nil,
+      let token = try? read("token"), !token.isEmpty, !token.contains(where: { $0.isWhitespace }),
+      let der = try? Data(contentsOf: home.appendingPathComponent("server.der")),
+      SecCertificateCreateWithData(nil, der as CFData) != nil
+    else { throw DictationError.setup }
+    return Connection(endpoint: endpoint, token: token, certificate: der)
+  }
+
+  func request(_ audio: Data, language: String, clean: Bool, accurate: Bool = false) -> URLRequest {
+    let boundary = UUID().uuidString
+    var body = Data()
+    let fields = [
+      ("model", accurate ? "2b" : "whisper-1"), ("response_format", "json"),
+      ("transcript_mode", clean ? "clean" : "verbatim"), ("language", language),
+    ]
+    for (key, value) in fields where !value.isEmpty {
+      body.append(
+        Data(
+          "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n"
+            .utf8))
+    }
+    body.append(
+      Data(
+        "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+          .utf8))
+    body.append(audio)
+    body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    request.setValue(
+      "multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
+    request.httpBody = body
+    return request
+  }
+}
+
+// Trust only the specific certificate copied from the server through SSH.
+// This never changes the Mac's or another app's trust settings.
+final class PinnedTLS: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  let connection: Connection
+  init(_ connection: Connection) { self.connection = connection }
+  func urlSession(
+    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    let space = challenge.protectionSpace
+    guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+      space.host == connection.endpoint.host, let trust = space.serverTrust,
+      let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
+      SecCertificateCopyData(leaf) as Data == connection.certificate,
+      SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
+      SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+      SecTrustEvaluateWithError(trust, nil)
+    else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    completionHandler(.useCredential, URLCredential(trust: trust))
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+enum Transcriber {
+  enum Route: String, CaseIterable {
+    case auto = "Server with Mac fallback"
+    case server = "Server only"
+    case mac = "Mac only"
+  }
+  static let whisper = ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
+    .first(where: FileManager.default.isExecutableFile(atPath:))
+  static let model = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+    ".cache/whisper/ggml-small.bin")
+  static var offlineReady: Bool {
+    whisper != nil && FileManager.default.isReadableFile(atPath: model.path)
+  }
+
+  // The GPU gateway can briefly report pressure just after a previous decode.
+  // Never resend an ambiguous timeout or an authentication failure.
+  static func send(_ request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
+    for attempt in 0...2 {
+      let result = try await session.data(for: request)
+      let status = (result.1 as? HTTPURLResponse)?.statusCode
+      if attempt == 2 || (status != 429 && status != 503) { return result }
+      try await Task.sleep(for: .milliseconds(attempt == 0 ? 240 : 480))
+    }
+    throw DictationError.unreachable
+  }
+
+  // Previews stay in memory and yield immediately on a busy server. Only a
+  // final request can retry or fall back to the offline recognizer.
+  static func remote(
+    _ audio: Data, language: String, clean: Bool, accurate: Bool, preview: Bool = false
+  ) async throws -> ResultText {
+    let connection = try Connection.load()
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 10
+    config.timeoutIntervalForResource = preview ? 5 : 35
+    config.urlCache = nil
+    config.httpCookieStorage = nil
+    let session = URLSession(
+      configuration: config, delegate: PinnedTLS(connection), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    let request = connection.request(
+      audio, language: language, clean: clean, accurate: accurate)
+    try Task.checkCancellation()
+    let (data, response) =
+      try await preview ? session.data(for: request) : send(request, session: session)
+    let code = (response as? HTTPURLResponse)?.statusCode
+    switch code {
+    case 200:
+      struct Transcript: Decodable { let text: String }
+      let value = try JSONDecoder().decode(Transcript.self, from: data)
+      return try result(value.text, local: false)
+    case 401, 403: throw DictationError.denied
+    case 413: throw DictationError.tooLong
+    case 429, 502, 503, 504: throw DictationError.unreachable
+    default: throw DictationError.failed
+    }
+  }
+
+  static func transcribe(
+    _ file: URL, language: String, clean: Bool, route: Route, accurate: Bool = false
+  ) async throws -> ResultText {
+    if route != .mac {
+      do {
+        return try await remote(
+          Data(contentsOf: file), language: language, clean: clean, accurate: accurate)
+      } catch {
+        try Task.checkCancellation()
+        let problem = error as? DictationError ?? .unreachable
+        if route == .server || problem == .empty || !offlineReady { throw problem }
+      }
+    }
+    guard let whisper, offlineReady else { throw DictationError.local }
+    let proc = Process()
+    let pipe = Pipe()
+    proc.executableURL = URL(fileURLWithPath: whisper)
+    proc.arguments = [
+      "-m", model.path, "-l", language.isEmpty ? "auto" : language,
+      "-np", "-nt", "-t", "4", "-f", file.path,
+    ]
+    proc.standardOutput = pipe
+    proc.standardError = FileHandle.nullDevice
+    try Task.checkCancellation()
+    try proc.run()
+    // Register after launch so cancellation during run() also sees a live child.
+    let data = await withTaskCancellationHandler {
+      let output = pipe.fileHandleForReading.readDataToEndOfFile()
+      proc.waitUntilExit()
+      return output
+    } onCancel: {
+      if proc.isRunning { proc.terminate() }
+    }
+    try Task.checkCancellation()
+    guard proc.terminationStatus == 0 else { throw DictationError.local }
+    return try result(String(decoding: data, as: UTF8.self), local: true)
+  }
+
+  static func result(_ raw: String, local: Bool) throws -> ResultText {
+    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !["[blank_audio]", "[silence]", "(silence)"].contains(text.lowercased())
+    else {
+      throw DictationError.empty
+    }
+    return ResultText(text: text, local: local)
+  }
+}

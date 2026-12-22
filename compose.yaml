@@ -1,0 +1,75 @@
+services:
+  board:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports: ["127.0.0.1:${LOGIOS_PORT:-8787}:8787"]
+    volumes: [board:/state]
+    environment:
+      LOGIOS_SERVICES: ${COMPOSE_PROFILES:-}
+      HERMES_KEY: ${LOGIOS_HERMES_KEY:-}
+      SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
+      LOGIOS_ORIGIN: ${LOGIOS_ORIGIN:-}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  ollama:
+    image: ollama/ollama:0.13.5
+    profiles: [ai]
+    restart: unless-stopped
+    volumes: [models:/root/.ollama]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "12288"
+      OLLAMA_NUM_PARALLEL: "1"
+    cpus: 4
+  seed:
+    image: node:24-bookworm-slim
+    profiles: [ai]
+    volumes: [agent:/opt/data, "./deploy/hermes.yaml:/defaults.yaml:ro"]
+    command: ["sh", "-ec", "test -e /opt/data/config.yaml || cp /defaults.yaml /opt/data/config.yaml"]
+  hermes:
+    image: nousresearch/hermes-agent:v1.0.8
+    profiles: [ai]
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${LOGIOS_HERMES_KEY:-}
+      OPENAI_BASE_URL: http://ollama:11434/v1
+      OPENAI_API_KEY: ollama
+    volumes: [agent:/opt/data]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.6.8
+    profiles: [automation]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${LOGIOS_N8N_PORT:-5679}:5678"]
+    volumes: [workflows:/home/node/.n8n]
+    environment:
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+  speech:
+    build: ./deploy/speech
+    profiles: [voice]
+    restart: unless-stopped
+    volumes: [speech:/models]
+    environment:
+      SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
+    cpus: 2
+volumes:
+  board:
+  models:
+  agent:
+  workflows:
+  speech:

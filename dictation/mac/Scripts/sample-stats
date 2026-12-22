@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Summarize local test samples without displaying speech or transcripts."""
+import collections
+import pathlib
+import plistlib
+import statistics
+
+folder = pathlib.Path.home() / "Library/Application Support/Logios Dictation/Test Samples.noindex"
+counts = collections.Counter()
+times = collections.defaultdict(list)
+for path in folder.glob("*.logiossample"):
+    if path.is_symlink() or not path.is_file():
+        continue
+    try:
+        with path.open("rb") as stream:
+            sample = plistlib.load(stream)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        counts["Unreadable"] += 1
+        continue
+    counts[sample.get("status", "Unknown")] += 1
+    for stage in ("recognitionMS", "editingMS"):
+        if stage in sample:
+            times[stage].append(sample[stage])
+print(sum(counts.values()), "saved samples")
+for status, count in counts.most_common():
+    print(count, status)
+for stage, values in times.items():
+    print(stage, "median", statistics.median(values), "ms")

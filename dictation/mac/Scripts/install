@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app="$HOME/Applications/Logios Dictation.app"
+if pgrep -x LogiosDictation >/dev/null; then
+  echo 'Quit Logios Dictation before updating.' >&2
+  exit 1
+fi
+Scripts/build
+mkdir -p "$HOME/Applications"
+ditto ".build/Logios Dictation.app" "$app"
+codesign --verify --strict "$app"
+open "$app" --args "$@"

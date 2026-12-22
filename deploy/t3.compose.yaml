@@ -1,0 +1,11 @@
+services:
+  board:
+    environment:
+      LOGIOS_T3_REPORT: /reports/threads.json
+    volumes:
+      - type: bind
+        source: ${LOGIOS_REPORT_DIR:?Set the absolute path to the dedicated report directory}
+        target: /reports
+        read_only: true
+        bind:
+          create_host_path: false
