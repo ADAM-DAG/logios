@@ -1,0 +1,203 @@
+:root {
+  color-scheme: dark;
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  background: #000;
+  color: #f4f4f4;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+main {
+  width: min(580px, 100%);
+  margin: clamp(20px, 7vh, 80px) auto;
+  padding: 0 20px 36px;
+}
+header,
+label,
+.step,
+footer {
+  display: flex;
+  align-items: center;
+}
+header {
+  margin: 0 0 42px -7px;
+  gap: 6px;
+  color: #919191;
+}
+header strong {
+  font: 600 19px monospace;
+  letter-spacing: -0.08em;
+  color: white;
+}
+code,
+pre,
+header span {
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  color: #aaa;
+}
+code {
+  margin-left: auto;
+  white-space: nowrap;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: clamp(23px, 5vw, 29px);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+p {
+  margin: 6px 0 22px;
+  color: #b8b8b8;
+}
+.card {
+  background: #101010;
+  border: 1px solid #252525;
+  border-radius: 14px;
+  overflow: hidden;
+}
+label,
+.step {
+  padding: 16px 18px;
+  gap: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+label:hover {
+  background: #171717;
+}
+label:has(:disabled) {
+  color: #999;
+  cursor: default;
+}
+input {
+  width: 17px;
+  height: 17px;
+  accent-color: white;
+  margin: 0;
+  flex-shrink: 0;
+}
+#options {
+  padding-left: 30px;
+}
+#options label,
+.card > label:not(:first-child),
+.step + .step {
+  border-top: 1px solid #252525;
+}
+#options label {
+  padding-block: 12px;
+}
+small {
+  display: block;
+  color: #a2a2a2;
+  font-size: 13px;
+  font-weight: 400;
+}
+.hint,
+details {
+  margin: 14px 0;
+  color: #a8a8a8;
+  font-size: 13px;
+}
+summary,
+button {
+  cursor: pointer;
+}
+a {
+  color: white;
+}
+footer {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 24px;
+  gap: 12px;
+}
+button {
+  color: #ccc;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 550;
+  background: #171717;
+  padding: 10px 16px;
+}
+button:hover {
+  opacity: 0.82;
+}
+.primary {
+  margin-left: auto;
+  background: white;
+  color: #101010;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+#failure {
+  color: #ffbd85;
+  margin-top: 18px;
+}
+.step {
+  cursor: auto;
+}
+.step:before {
+  content: "✓";
+  color: #6ed69d;
+}
+.running:before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid #555;
+  border-top-color: white;
+  border-radius: 100%;
+  animation: spin 1s linear infinite;
+}
+.failed:before {
+  content: "!";
+  color: #ffbd85;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 480px) {
+  footer:has(#stop:not([hidden])) #install {
+    width: 100%;
+  }
+  header {
+    margin-bottom: 26px;
+  }
+  #options {
+    padding-left: 12px;
+  }
+  #options code {
+    display: none;
+  }
+  label {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+  code {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .running:before {
+    animation: none;
+  }
+}

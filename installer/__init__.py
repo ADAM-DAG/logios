@@ -1,0 +1,385 @@
+"""A short-lived, loopback-only installer. Docker access stays on the host."""
+
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = Path(os.environ.get("LOGIOS_CONFIG", Path.home() / ".config/logios")).resolve()
+SETTINGS = CONFIG / "stack.env"
+TOKEN = secrets.token_urlsafe(32)
+LOCK = threading.Lock()
+STATUS = dict(stage="choose", steps=[], error="")
+CHILD = None
+PORT = int(os.environ.get("LOGIOS_SETUP_PORT", "8786"))
+ORIGIN = f"http://127.0.0.1:{PORT}"
+PREVIEW = dict(
+    os.environ,
+    HOST="127.0.0.1",
+    LOGIOS_HOME=os.environ.get(
+        "LOGIOS_HOME", str(Path.home() / ".local/share/logios-preview")
+    ),
+)
+
+
+def probe(*cmd):
+    try:
+        return subprocess.check_output(
+            cmd, cwd=ROOT, timeout=8, stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def settings():
+    if not SETTINGS.exists():
+        return {}
+    return dict(
+        line.split("=", 1)
+        for line in SETTINGS.read_text().splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+
+
+def available(port):
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def port(name, default):
+    return int(settings().get(name, os.environ.get(name, default)))
+
+
+def checks():
+    docker = probe("docker", "info", "--format", "{{.ServerVersion}}")
+    compose = probe("docker", "compose", "version", "--short")
+    node = probe("node", "-p", "process.versions.node")
+    return dict(
+        os=("macOS" if sys.platform == "darwin" else platform.system())
+        + " · "
+        + platform.machine(),
+        docker=docker if compose else "",
+        compose=compose,
+        node=(
+            node
+            if node and int(node.split(".")[0]) >= 24 and shutil.which("npm")
+            else ""
+        ),
+        t3=(Path.home() / ".t3/userdata").is_dir(),
+        disk=shutil.disk_usage(ROOT).free // 2**30,
+        existing=SETTINGS.exists(),
+        selected=settings().get("COMPOSE_PROFILES", "").split(","),
+        port=port("LOGIOS_PORT", 8787),
+        automation=port("LOGIOS_N8N_PORT", 5679),
+    )
+
+
+def step(title):
+    STATUS["steps"] = [*STATUS["steps"], title]
+
+
+def run(*cmd, env=None, capture=False, timeout=3600):
+    result = subprocess.run(
+        cmd,
+        cwd=ROOT,
+        env=env,
+        timeout=timeout,
+        check=True,
+        stdout=subprocess.PIPE if capture else None,
+        text=True,
+    )
+    return result.stdout.strip() if capture else None
+
+
+def cli(*args, capture=False):
+    return run(sys.executable, "logios.py", *args, capture=capture)
+
+
+def stop():
+    try:
+        step("Stopping containers and preserving volumes")
+        cli("stop")
+        STATUS.update(stage="stopped")
+    except Exception:
+        STATUS.update(
+            stage="failed",
+            error="Could not stop the stack. Check Docker in your terminal.",
+        )
+
+
+def install(mode, choices, reports):
+    global CHILD
+    try:
+        step("Checking your host")
+        host = checks()
+        board = host["port"]
+        if mode == "preview":
+            if not host["node"]:
+                raise ValueError("Install Node.js 24+ and npm, then check again.")
+            if not available(board):
+                board = next(p for p in range(8790, 8820) if available(p))
+            if reports and host["t3"]:
+                PREVIEW["LOGIOS_T3_DIR"] = str(Path.home() / ".t3")
+            elif "LOGIOS_T3_DIR" not in os.environ:
+                PREVIEW.pop("LOGIOS_T3_DIR", None)
+            PREVIEW["PORT"] = str(board)
+            step("Installing dashboard dependencies")
+            npm = shutil.which("npm")
+            command = (
+                ["install", "--no-save"] if (ROOT / "node_modules").exists() else ["ci"]
+            )
+            run(npm, *command, "--no-fund", "--no-audit", "--ignore-scripts")
+            step("Building the dashboard")
+            run(npm, "run", "build")
+            step("Starting the local server")
+            CHILD = subprocess.Popen(
+                ["node", "server/index.mjs"], cwd=ROOT, env=PREVIEW
+            )
+            for _ in range(100):
+                if CHILD.poll() is not None:
+                    raise ValueError(
+                        "The dashboard stopped. Check the terminal, then retry."
+                    )
+                try:
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{board}/api/health", timeout=1
+                    ) as res:
+                        if json.load(res).get("ok"):
+                            break
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                raise ValueError("The dashboard did not start. Check the terminal.")
+        else:
+            if not host["docker"]:
+                raise ValueError(
+                    "Start Docker with the Compose plugin, then check again."
+                )
+            if (not host["existing"] and not available(board)) or (
+                "automation" in choices
+                and "automation" not in host["selected"]
+                and not available(host["automation"])
+            ):
+                raise ValueError(
+                    "A service port is busy. Set LOGIOS_PORT or LOGIOS_N8N_PORT in the terminal and reopen setup."
+                )
+            step("Building Logios and starting containers")
+            if host["existing"]:
+                if set(choices) == set(filter(None, host["selected"])):
+                    cli("start")
+                else:
+                    cli(
+                        "configure",
+                        "--services",
+                        ",".join(choices) or "core",
+                        "--defer-model",
+                    )
+            else:
+                cli(
+                    "install",
+                    "--services",
+                    ",".join(choices) or "core",
+                    "--defer-model",
+                )
+            if "ai" in choices:
+                step("Preparing Qwen3 in Ollama")
+                cli("model", "--defer-model")
+            step("Waiting for service health checks")
+            for _ in range(45):
+                try:
+                    cli("check", capture=True)
+                    break
+                except subprocess.CalledProcessError:
+                    time.sleep(4)
+            else:
+                try:
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{board}/api/health", timeout=3
+                    ) as res:
+                        if not json.load(res).get("ok"):
+                            raise ValueError("Check Docker and retry.")
+                except OSError:
+                    raise ValueError(
+                        "Dashboard unreachable. Check Docker and your port settings, then retry."
+                    )
+                STATUS["warning"] = (
+                    "Some services are still offline. Inspect them under Services."
+                )
+        STATUS.update(stage="ready", mode=mode, board=board)
+    except ValueError as exc:
+        STATUS.update(stage="failed", error=str(exc))
+    except Exception:
+        STATUS.update(
+            stage="failed",
+            error="Setup stopped. Review the terminal output, fix the problem and retry. Existing volumes are preserved.",
+        )
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, data, kind="application/json", status=200):
+        if kind == "application/json":
+            data = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        files = {
+            "/": ("installer/index.html", "text/html; charset=utf-8"),
+            "/setup.js": ("installer/setup.js", "text/javascript"),
+            "/style.css": ("installer/style.css", "text/css"),
+            "/icon.svg": ("public/icon.svg", "image/svg+xml"),
+        }
+        if self.path not in files or self.headers.get("Host") != ORIGIN[7:]:
+            return self.send({}, status=404)
+        path, kind = files[self.path]
+        self.send((ROOT / path).read_bytes(), kind)
+
+    def do_POST(self):
+        if (
+            self.headers.get("Host") != ORIGIN[7:]
+            or self.headers.get("Origin") != ORIGIN
+            or not hmac.compare_digest(
+                self.headers.get("X-Setup", "").encode(), TOKEN.encode()
+            )
+        ):
+            return self.send({}, status=403)
+        if self.path == "/checks":
+            return self.send(checks())
+        if self.path == "/status":
+            return self.send(STATUS.copy())
+        with LOCK:
+            if self.path == "/open" and STATUS["stage"] == "ready":
+                try:
+                    ticket = (
+                        run(
+                            "node",
+                            "server/key.mjs",
+                            "ticket",
+                            env=PREVIEW,
+                            capture=True,
+                        )
+                        if STATUS["mode"] == "preview"
+                        else cli("ticket", capture=True)
+                    )
+                    if len(ticket) != 64:
+                        raise ValueError()
+                except Exception:
+                    return self.send({}, status=503)
+                origin = (
+                    settings().get("LOGIOS_ORIGIN", os.environ.get("LOGIOS_ORIGIN"))
+                    if STATUS["mode"] == "docker"
+                    else None
+                )
+                if origin:
+                    # Never forward a local sign-in ticket to a configurable origin.
+                    if not origin.startswith("https://"):
+                        return self.send({}, status=400)
+                    self.send(dict(url=origin))
+                    STATUS["stage"] = "opened"
+                    return
+                self.send(
+                    dict(url=f"http://127.0.0.1:{STATUS['board']}/#ticket=" + ticket)
+                )
+                STATUS["stage"] = "opened"
+                return
+            if (
+                self.path == "/stop"
+                and SETTINGS.exists()
+                and STATUS["stage"] in ("choose", "failed", "stopped")
+            ):
+                STATUS.update(stage="installing", steps=[], error="")
+                threading.Thread(target=stop, daemon=True).start()
+                return self.send({"ok": True})
+            if self.path != "/install" or STATUS["stage"] not in (
+                "choose",
+                "failed",
+                "stopped",
+            ):
+                return self.send({}, status=409)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length < 1024:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(length))
+                mode, choices = data["mode"], data["choices"]
+                if (
+                    mode not in ("docker", "preview")
+                    or not isinstance(choices, list)
+                    or not set(choices) <= {"ai", "voice", "automation"}
+                ):
+                    raise ValueError()
+            except (TypeError, KeyError, ValueError):
+                return self.send({}, status=400)
+            STATUS.update(stage="installing", steps=[], error="")
+            threading.Thread(
+                target=install,
+                args=(mode, choices, data.get("reports") is True),
+                daemon=True,
+            ).start()
+            self.send({"ok": True})
+
+
+def launch():
+    os.umask(0o077)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        sys.exit(f"Port {PORT} unavailable. Set LOGIOS_SETUP_PORT to a free port.")
+    url = ORIGIN + "/#" + TOKEN
+    print("Private setup link (do not share):", url, flush=True)
+    remote = os.getenv("SSH_CONNECTION") or os.getenv("LOGIOS_NO_BROWSER")
+    if remote:
+        board = port("LOGIOS_PORT", 8787)
+        automation = port("LOGIOS_N8N_PORT", 5679)
+        print(
+            f"From your computer: ssh -N -L {PORT}:127.0.0.1:{PORT} -L {board}:127.0.0.1:{board} -L {automation}:127.0.0.1:{automation} user@server",
+            flush=True,
+        )
+    else:
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    try:
+        server.timeout = 1
+        deadline = time.monotonic() + 1800
+        while time.monotonic() < deadline:
+            server.handle_request()
+            if STATUS["stage"] == "opened":
+                break
+            if STATUS["stage"] == "installing":
+                deadline = time.monotonic() + 1800
+        server.server_close()
+        if CHILD:
+            CHILD.wait()
+    except KeyboardInterrupt:
+        if CHILD and CHILD.poll() is None:
+            CHILD.terminate()
+    finally:
+        server.server_close()

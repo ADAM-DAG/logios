@@ -155,7 +155,7 @@ interface Actions {
   updateSubscription: (id: string, patch: Partial<Subscription>) => void;
   removeSubscription: (id: string) => void;
 
-  sendChat: (text: string) => void;
+  sendChat: (text: string, images?: string[]) => void;
   clearChat: () => void;
 
   /** Have Hermes go through the inbox again and rewrite the briefing (30 to 120 seconds). */
@@ -270,7 +270,9 @@ export const useStore = create<Store>((set, get) => ({
     }));
     if (get().live) {
       list.forEach((id) => justResolved.set(id, Date.now()));
-      api.setStatus(list, tifmailStatus[state]).catch((e: Error) => get().toast(`Logios refused the change: ${e.message}`));
+      api
+        .setStatus(list, tifmailStatus[state])
+        .catch((e: Error) => get().toast(`Logios refused the change: ${e.message}`));
     }
     get().toast(message, () => {
       list.forEach((id) => justResolved.delete(id));
@@ -428,7 +430,7 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
-  sendChat: (text) => {
+  sendChat: (text, images) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const mine: ChatMessage = { id: uid(), role: "me", at: Date.now(), parts: [{ type: "text", text: trimmed }] };
@@ -449,7 +451,7 @@ export const useStore = create<Store>((set, get) => ({
     const runId = `web-${uid()}${uid()}`;
     set((s) => ({ chat: s.chat.map((m) => (m.id === mine.id ? { ...m, runId } : m)) }));
     write(CHAT_KEY, get().chat.slice(-80));
-    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent));
+    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images));
   },
   clearChat: () => {
     chatEpoch += 1;
@@ -464,7 +466,10 @@ export const useStore = create<Store>((set, get) => ({
     set({ digestState: "loading" });
     if (!get().live) {
       // Sample data: pretend to think, then stamp the same briefing as fresh.
-      window.setTimeout(() => set((s) => ({ digestState: "idle", digest: s.digest && { ...s.digest, at: Date.now() } })), 1600);
+      window.setTimeout(
+        () => set((s) => ({ digestState: "idle", digest: s.digest && { ...s.digest, at: Date.now() } })),
+        1600,
+      );
       return;
     }
     digestPending = true;
@@ -555,7 +560,14 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
   const patch = (fn: (m: ChatMessage) => ChatMessage) => {
     if (epoch !== chatEpoch) return;
     if (!find()) {
-      const reply: ChatMessage = { id: uid(), runId, role: "hermes", at: Date.now(), parts: [{ type: "text", text: "" }], streaming: true };
+      const reply: ChatMessage = {
+        id: uid(),
+        runId,
+        role: "hermes",
+        at: Date.now(),
+        parts: [{ type: "text", text: "" }],
+        streaming: true,
+      };
       set((s) => ({ chat: [...s.chat, reply], hermesTyping: false }));
     }
     set((s) => ({ chat: s.chat.map((m) => (m.role === "hermes" && m.runId === runId ? fn(m) : m)) }));
@@ -594,7 +606,10 @@ function resumeHermes() {
   const runId = last?.runId;
   // Older chats saved before replies had names: just stop the spinner.
   const stale = chat.some((m) => m.streaming && m.runId !== runId);
-  if (stale) useStore.setState((s) => ({ chat: s.chat.map((m) => (m.streaming && m.runId !== runId ? { ...m, streaming: false } : m)) }));
+  if (stale)
+    useStore.setState((s) => ({
+      chat: s.chat.map((m) => (m.streaming && m.runId !== runId ? { ...m, streaming: false } : m)),
+    }));
   if (!runId) return;
   const answered = chat.some((m) => m.role === "hermes" && m.runId === runId && !m.streaming);
   if (!answered) followHermes(runId, (onEvent) => followReply(runId, onEvent));
@@ -613,7 +628,10 @@ export function startLiveSync() {
     .catch(() => false)
     .then((ok) => {
       useStore.setState({ booted: true });
-      if (!ok) { window.setTimeout(startLiveSync, 5000); return; }
+      if (!ok) {
+        window.setTimeout(startLiveSync, 5000);
+        return;
+      }
       window.setInterval(tick, 20e3);
       document.addEventListener("visibilitychange", tick);
     });

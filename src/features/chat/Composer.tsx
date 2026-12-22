@@ -1,4 +1,4 @@
-import { ArrowUp, AudioLines, Loader } from "lucide-react";
+import { ArrowUp, AudioLines, Loader, ImagePlus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   forwardRef,
@@ -53,6 +53,8 @@ export const Composer = forwardRef<
 >(function Composer({ phone, offline }, ref) {
   const live = useStore((s) => s.live);
   const commands = live ? LIVE_COMMANDS : COMMANDS;
+  const photo = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState("");
   const audio = useRef<HTMLInputElement>(null);
   const [converting, setConverting] = useState(false);
   async function transcribe(file: File) {
@@ -116,9 +118,13 @@ export const Composer = forwardRef<
   }, [slash?.[1], value.startsWith("/")]);
 
   const send = (text = value) => {
-    if (!text.trim()) return;
+    if (!text.trim() && !image) return;
     // While Hermes is still replying this queues and goes out as the next turn.
-    sendOrQueue(text);
+    sendOrQueue(
+      text.trim() || "Describe this image.",
+      image ? [image] : undefined,
+    );
+    setImage("");
     setValue("");
   };
 
@@ -169,7 +175,7 @@ export const Composer = forwardRef<
     }
   };
 
-  const empty = value.trim() === "";
+  const empty = !image && value.trim() === "";
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
@@ -235,6 +241,52 @@ export const Composer = forwardRef<
           }
         }}
       >
+        <input
+          type="file"
+          ref={photo}
+          hidden
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            if (
+              file.size > 4400000 ||
+              !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+            ) {
+              useStore
+                .getState()
+                .toast("Choose a JPEG, PNG or WebP under 4.4 MB.");
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = () => setImage(String(reader.result));
+            reader.readAsDataURL(file);
+          }}
+        />
+        <button
+          type="button"
+          className="p-1 text-t2"
+          aria-label={image ? "Remove photo" : "Attach photo"}
+          title={image ? "Remove photo" : "Attach photo"}
+          onClick={() => (image ? setImage("") : photo.current?.click())}
+        >
+          {image ? (
+            <span className="relative block">
+              <img
+                alt=""
+                className="size-8 rounded-md object-cover"
+                src={image}
+              />
+              <X
+                size={14}
+                className="absolute -right-1 -top-1 rounded-full bg-card"
+              />
+            </span>
+          ) : (
+            <ImagePlus size={16} />
+          )}
+        </button>
         <input
           ref={audio}
           type="file"

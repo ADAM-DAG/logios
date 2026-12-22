@@ -93,7 +93,14 @@ export type ChatEvent =
   | { type: "activity"; label: string }
   | { type: "error"; message: string }
   /** Where the reply is right now: the first event of every connection, and the last. */
-  | { type: "state" | "done"; text?: string; activity?: string | null; done?: boolean; failed?: boolean; stopped?: boolean };
+  | {
+      type: "state" | "done";
+      text?: string;
+      activity?: string | null;
+      done?: boolean;
+      failed?: boolean;
+      stopped?: boolean;
+    };
 
 /** The server no longer knows this reply (it restarted mid-reply, or the reply is too old). */
 export class LostReply extends Error {}
@@ -164,13 +171,13 @@ export async function followReply(runId: string, onEvent: (e: ChatEvent) => void
 }
 
 /** Send a message to Hermes as a named reply and stream it. */
-export function streamChat(text: string, runId: string, onEvent: (e: ChatEvent) => void) {
+export function streamChat(text: string, runId: string, onEvent: (e: ChatEvent) => void, images?: string[]) {
   return followReply(runId, onEvent, () =>
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // quiet: the board shows the end itself; the phone isn't told about it.
-      body: JSON.stringify({ text, id: runId, quiet: true }),
+      body: JSON.stringify({ text, id: runId, quiet: true, images }),
     }),
   );
 }

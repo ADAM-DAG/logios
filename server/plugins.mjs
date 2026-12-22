@@ -1,7 +1,8 @@
+import { collect } from "./mail.mjs";
 import os from "node:os";
 import { readFileSync, statfsSync } from "node:fs";
 import { home, state } from "./state.mjs";
-import { readThreads } from "./t3.mjs";
+import { localReport, mergeLimits } from "./telemetry.mjs";
 
 const profiles = process.env.LOGIOS_SERVICES?.split(",") ?? [];
 export const managed = {};
@@ -83,6 +84,18 @@ export async function inspect(id, settings = config(id)) {
     managed: !!managed[id] && !state.plugins[id],
     status: "unknown",
   };
+  if (id === "mail" && (!settings || settings === state.plugins.mail)) {
+    const { mailboxes } = await collect();
+    const count = mailboxes.filter((m) => m.online).length;
+    return {
+      ...info,
+      mailboxes,
+      status: !mailboxes.length ? "unknown" : count ? "up" : "down",
+      detail: mailboxes.length
+        ? count + " of " + mailboxes.length + " inboxes online"
+        : detail,
+    };
+  }
   if (!settings) return info;
   const start = Date.now();
   try {
@@ -118,7 +131,8 @@ export const services = () =>
   Promise.all(Object.keys(plugins).map((id) => inspect(id)));
 // Sample across requests. Load average also includes tasks waiting for CPU or I/O.
 function cpuTimes() {
-  let total = 0, idle = 0;
+  let total = 0,
+    idle = 0;
   for (const { times } of os.cpus()) {
     total += times.user + times.nice + times.sys + times.idle + times.irq;
     idle += times.idle;
@@ -130,7 +144,11 @@ let cpuFraction;
 function measureCpu() {
   const next = cpuTimes();
   const elapsed = next.total - previous.total;
-  if (elapsed > 0) cpuFraction = Math.max(0, Math.min(1, 1 - (next.idle - previous.idle) / elapsed));
+  if (elapsed > 0)
+    cpuFraction = Math.max(
+      0,
+      Math.min(1, 1 - (next.idle - previous.idle) / elapsed),
+    );
   previous = next;
 }
 setInterval(measureCpu, 3000).unref();
@@ -149,12 +167,20 @@ export async function snapshot() {
         : {}),
     };
   }
+  let detected = [],
+    peers = [],
+    projects = [];
   let code = { threads: [], startedToday: 0, settledTotal: 0 };
   if (process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT) {
     try {
       const report = process.env.LOGIOS_T3_REPORT
         ? JSON.parse(readFileSync(process.env.LOGIOS_T3_REPORT, "utf8"))
-        : readThreads(process.env.LOGIOS_T3_DIR, "server");
+        : localReport(process.env.LOGIOS_T3_DIR);
+      detected = report.limits ?? [];
+      projects = report.projects ?? [];
+      peers = report.peers ?? [];
+      if (report.tailnetError) sources.tailscale.ok = false;
+      if (report.codeAvailable === false) sources.t3.ok = false;
       if (report.at && now - report.at > 300000)
         sources.t3 = {
           ok: false,
@@ -167,13 +193,21 @@ export async function snapshot() {
         startedToday,
         settledTotal,
         usage: Array.from({ length: 14 }, (_, index) => {
-          const date = new Date(now);
-          date.setDate(date.getDate() + index - 13);
-          date.setHours(0, 0, 0, 0);
+          // Group by the reporter's midnight even when Docker runs in UTC.
+          const stamp =
+            (report.midnight ?? new Date(now).setHours(0, 0, 0, 0)) +
+            (index - 13) * 86400000;
+          const byDay = (data) =>
+            Object.entries(data ?? {}).find(
+              ([key]) => Math.abs(Number(key) - stamp) < 43200000,
+            );
+          const starts = byDay(startedByDay),
+            totals = byDay(report.totals);
+          const date = Number(starts?.[0] ?? totals?.[0] ?? stamp);
           return {
             date: +date,
-            threadsStarted: startedByDay[+date] ?? 0,
-            tokens: {},
+            threadsStarted: starts?.[1] ?? 0,
+            tokens: totals?.[1] ?? {},
           };
         }),
       };
@@ -203,11 +237,11 @@ export async function snapshot() {
     ip: "",
     online: true,
     stats,
-    services: checks.filter((x) => x.status !== "unknown"),
+    services: checks
+      .filter((x) => x.status !== "unknown")
+      .map(({ mailboxes, ...service }) => service),
   };
-  const { inbox } = await import("./mail.mjs");
-  const all =
-    config("mail") && sources.mail.ok ? await inbox(config("mail")) : [];
+  const { rows: all } = await collect();
   const mails = all.filter(
     (m) => !state.status[m.id] || state.status[m.id] === "open",
   );
@@ -216,10 +250,10 @@ export async function snapshot() {
     generatedAt: now,
     usage: [],
     ...code,
-    machines: [machine],
-    subscriptions: state.subscriptions,
+    machines: [machine, ...peers],
+    subscriptions: mergeLimits(state.subscriptions, detected),
     sources,
-    projects: [],
+    projects,
     mails,
     drafts: Object.values(state.drafts),
     mailCounts: { needs, fyi: mails.length - needs },
@@ -229,6 +263,6 @@ export async function snapshot() {
     handled: [],
     digest: state.digest ?? null,
     digestRunning: false,
-    feed: [],
+    feed: state.feed ?? [],
   };
 }

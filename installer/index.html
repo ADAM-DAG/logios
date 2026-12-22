@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Logios · Setup</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/setup.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img alt="" src="/icon.svg" width="38" height="38" /><strong
+          >logios</strong
+        ><span> / setup</span><code id="host">localhost</code>
+      </header>
+      <div id="check" role="status">Checking this machine…</div>
+      <section id="choose" hidden>
+        <h1>What should run here?</h1>
+        <p id="intro">
+          The dashboard is always included. Pick the services you want to host.
+        </p>
+        <div class="card">
+          <label
+            ><input name="mode" type="radio" value="docker" /><span
+              >Self-hosted server<small id="docker">Docker Compose</small></span
+            ><code id="engine"></code
+          ></label>
+          <div id="options">
+            <label
+              ><input type="checkbox" value="ai" checked /><span
+                >Local AI<small
+                  >Hermes and Ollama · chat and images</small
+                ></span
+              ><code>4B + 2B</code></label
+            >
+            <label
+              ><input type="checkbox" value="voice" checked /><span
+                >Dictation<small>Whisper for web, Mac and mobile</small></span
+              ><code>CPU</code></label
+            >
+            <label
+              ><input type="checkbox" value="automation" checked /><span
+                >Automations<small>Private n8n workflow editor</small></span
+              ><code id="n8n"></code
+            ></label>
+          </div>
+          <label
+            ><input type="radio" name="mode" value="preview" /><span
+              >Dashboard only<small
+                >Run locally and connect existing services.</small
+              ></span
+            ><code id="node"></code
+          ></label>
+          <label id="reports" hidden
+            ><input type="checkbox" id="t3" /><span
+              >Read local T3 activity<small
+                >Show thread titles, usage and limits in Logios.</small
+              ></span
+            ><code>Opt-in</code></label
+          >
+        </div>
+        <p class="hint" id="hint"></p>
+        <details>
+          <summary>System details</summary>
+          <pre id="details"></pre>
+          <p>
+            Need a runtime? Install
+            <a
+              href="https://docs.docker.com/get-started/get-docker/"
+              target="_blank"
+              rel="noreferrer"
+              >Docker with Compose</a
+            >
+            or
+            <a
+              href="https://nodejs.org/en/download"
+              target="_blank"
+              rel="noreferrer"
+              >Node.js 24+</a
+            >.
+          </p>
+        </details>
+        <footer>
+          <button id="refresh">Check again</button
+          ><button id="stop" hidden>Stop stack</button
+          ><button class="primary" id="install">Install Logios →</button>
+        </footer>
+      </section>
+      <section id="progress" hidden aria-live="polite">
+        <h1 id="title">Setting up Logios</h1>
+        <p id="status">
+          Keep this terminal open. Downloads can take a few minutes.
+        </p>
+        <div class="card" id="steps"></div>
+        <details>
+          <summary>Installation details</summary>
+          <pre id="log"></pre>
+        </details>
+        <footer>
+          <button id="back" hidden>Review setup</button
+          ><button class="primary" id="open" hidden>Open Logios →</button>
+        </footer>
+      </section>
+      <p id="failure" role="alert"></p>
+    </main>
+  </body>
+</html>

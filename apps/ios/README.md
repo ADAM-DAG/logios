@@ -9,8 +9,10 @@ The dashboard uses SwiftUI, iOS 26 or newer, Swift 6, Xcode and XcodeGen. It inc
 3. For a device, replace `org.example.logios` throughout this directory with a unique reverse-domain ID before generation. Set your team on both targets and register the same App Group in both. Configure the Push Notifications capability for the signed targets. Without push entitlements, remove the aps-environment entries from both entitlements files for a local build. Build and run on your phone.
 4. Enter the private origin and the key from `python3 logios.py key`. The app and widget use the shared group for Keychain access. Use the gear on Home to reconnect. Use a separate install for a different owner. Cached snapshots, chats and drafts can survive a change of server.
 
-## Optional incoming mail notifications
+## Optional notifications and live updates
 
 In the server's private configuration directory, place your Apple APNs signing key as `apns.p8` and an `apns.json` object with string fields `team`, `keyId`, and `bundle` (the main app's bundle ID). Protect both files, then run `python3 logios.py provision` on the server. Open Mail and allow notifications. After granting access, reopen the app if you provisioned push later. A generic alert is sent for new unread messages detected after the initial inbox poll. No message bodies are included.
 
-The portable backend supports the snapshot, plain-text mail, local reply drafts, signed actions, notifications for new mail and text chat. Custom HTML widgets, media chat, Live Activity updates and scheduled briefings from the original personal backend are not connected in this preview. A self-signed local build is not a distribution channel. No App Store or TestFlight upload is needed to test from Xcode.
+Use **Services → iPhone & notifications → Send test notification** to check Apple acceptance. WidgetKit subscriptions, Live Activity updates, scheduled briefing alerts and workflow failure notices also use your Apple credentials. Test delivery on a physical device. A reply preview can appear on the lock screen. Keep notifications private if your messages are sensitive.
+
+The server supports text and photo chat, rendered Home widgets, multiple inboxes, scheduled briefings and signed replies. Widgets render a limited set of text tags. The app can be built directly from Xcode. No App Store or TestFlight upload is needed to test on your own device.

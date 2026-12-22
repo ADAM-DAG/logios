@@ -10,12 +10,20 @@ import {
 } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
+import { Preferences, type Options } from "./Preferences";
 import { App } from "./App";
 
 type Service = {
   id: string;
   name: string;
   status: "unknown" | "up" | "down";
+  mailboxes?: {
+    id: string;
+    label: string;
+    user: string;
+    online: boolean;
+    sending: boolean;
+  }[];
   managed: boolean;
   detail: string;
 };
@@ -38,18 +46,30 @@ async function change(path: string, body: object = {}, method = "POST") {
   return r.json();
 }
 
-function Connection({ item, refresh }: { item: Service; refresh: () => void }) {
+function Connection({
+  item,
+  refresh,
+  n8nPort,
+}: {
+  item: Service;
+  refresh: () => void;
+  n8nPort?: number;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const Icon = icons[item.id];
   const mail = item.id === "mail";
-  async function save(values: object, method: string) {
+  async function save(
+    values: object,
+    method: string,
+    path = "services/" + item.id,
+  ) {
     setBusy(true);
     setError("");
     try {
-      await change("services/" + item.id, values, method);
-      setOpen(false);
+      await change(path, values, method);
+      setOpen(item.id === "mail");
       refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -91,30 +111,87 @@ function Connection({ item, refresh }: { item: Service; refresh: () => void }) {
           className="grid gap-3 px-5 pb-5"
           onSubmit={(e) => {
             e.preventDefault();
-            void save(Object.fromEntries(new FormData(e.currentTarget)), "PUT");
+            const form = e.currentTarget;
+            void save(Object.fromEntries(new FormData(form)), "PUT").then(
+              () => {
+                const password = form.querySelectorAll<HTMLInputElement>(
+                  "input[type=password]",
+                );
+                password.forEach((p) => (p.value = ""));
+              },
+            );
           }}
         >
           {item.managed && (
             <p className="text-t2 text-sm">
               Managed by Docker Compose.{" "}
               {item.id === "n8n"
-                ? "Use the n8n editor on port 5679 to create workflows. Add an API key to show active workflow counts."
+                ? "Use the n8n editor to create workflows. Add an API key to show active workflow counts."
                 : "Enter another server to override this connection."}
             </p>
           )}
+          {item.id === "n8n" &&
+            item.managed &&
+            n8nPort &&
+            ["127.0.0.1", "localhost"].includes(location.hostname) && (
+              <a
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm underline"
+                href={"http://localhost:" + n8nPort}
+              >
+                Open n8n and create your owner account ↗
+              </a>
+            )}
           {mail ? (
             <>
+              {item.mailboxes?.map((box) => (
+                <div
+                  key={box.id}
+                  className="flex items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate">{box.label}</div>
+                    <div className="truncate text-xs text-t2">
+                      {box.online ? "Online" : "Offline"} ·{" "}
+                      {box.sending ? "SMTP configured" : "Read only"} ·{" "}
+                      {box.user}
+                    </div>
+                  </div>
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Disconnect " +
+                            box.user +
+                            "? Saved drafts stay on the server.",
+                        )
+                      )
+                        void save({}, "DELETE", "mailboxes/" + box.id);
+                    }}
+                  >
+                    Disconnect
+                  </Button>
+                </div>
+              ))}
+              <h3 className="font-medium">Add or update an inbox</h3>
               <p className="text-sm text-t2">
-                IMAP over TLS on port 993. The latest 25 messages are read
-                without changing their flags. Saving a different account clears
-                local drafts and triage.
+                Read the latest 25 messages per inbox. Logios leaves your mail
+                flags unchanged.
               </p>
+              <input
+                className={field}
+                name="label"
+                aria-label="Mailbox label"
+                placeholder="Label, e.g. Work"
+              />
               <input
                 required
                 className={field}
                 name="host"
                 aria-label="IMAP host"
-                placeholder="imap.example.org"
+                placeholder="IMAP host · port 993"
               />
               <input
                 required
@@ -144,6 +221,34 @@ function Connection({ item, refresh }: { item: Service; refresh: () => void }) {
             aria-label="Credential"
             placeholder={mail ? "App password" : "API key, if required"}
           />
+          {mail && (
+            <details>
+              <summary className="cursor-pointer text-sm text-t2">
+                Outgoing mail · optional
+              </summary>
+              <div className="mt-3 grid gap-2">
+                <input
+                  name="smtpHost"
+                  className={field}
+                  placeholder="SMTP host · port 465"
+                  aria-label="SMTP host"
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  name="smtpSecret"
+                  className={field}
+                  placeholder="Same password as IMAP by default"
+                  aria-label="SMTP password"
+                />
+                <p className="text-sm text-t2">
+                  Enter your email as the IMAP username. Only a trusted iPhone
+                  can send replies. Saving tests the connection without sending
+                  a message.
+                </p>
+              </div>
+            </details>
+          )}
           <p className="text-xs text-t3">
             Saved on this server. Use only a server you trust.
           </p>
@@ -156,18 +261,12 @@ function Connection({ item, refresh }: { item: Service; refresh: () => void }) {
             <Button disabled={busy} type="submit" variant="solid" size="md">
               {busy ? "Checking…" : "Test and save"}
             </Button>
-            {!item.managed && item.status !== "unknown" && (
+            {!mail && !item.managed && item.status !== "unknown" && (
               <Button
                 disabled={busy}
                 size="md"
                 onClick={() => {
-                  if (
-                    !mail ||
-                    confirm(
-                      "Disconnect mail and clear local drafts and triage?",
-                    )
-                  )
-                    void save({}, "DELETE");
+                  void save({}, "DELETE");
                 }}
               >
                 Disconnect
@@ -182,6 +281,7 @@ function Connection({ item, refresh }: { item: Service; refresh: () => void }) {
 
 export function Setup() {
   const [screen, setScreen] = useState("loading");
+  const [prefs, setPrefs] = useState<Options>();
   const [items, setItems] = useState<Service[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -196,6 +296,7 @@ export function Setup() {
       if (!res.ok) throw Error();
       const data = await res.json();
       setItems(data.services);
+      setPrefs(data.preferences);
       if (force || !data.ready || location.hash === "#services")
         setScreen("services");
       else {
@@ -209,7 +310,13 @@ export function Setup() {
     }
   }
   useEffect(() => {
-    void load();
+    const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})$/)?.[1];
+    if (ticket) {
+      history.replaceState(null, "", "/");
+      void change("login", { ticket })
+        .then(() => load())
+        .catch(() => setScreen("login"));
+    } else void load();
   }, []);
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -244,7 +351,7 @@ export function Setup() {
           <form onSubmit={login} className="grid gap-4">
             <h1 className="text-2xl font-medium">Connect to your server</h1>
             <p className="text-t2">
-              Paste the key from the preview terminal, or run{" "}
+              Reopen the installer for automatic sign-in or run{" "}
               <code className="text-t1">python3 logios.py key</code> on your
               server.
             </p>
@@ -289,15 +396,38 @@ export function Setup() {
             <p className="text-t2 mb-5">
               Connect what you use. You can change these settings anytime.
             </p>
+            {items.some((x) => x.id === "n8n" && x.managed) &&
+              prefs?.n8nPort &&
+              ["127.0.0.1", "localhost"].includes(location.hostname) && (
+                <p className="mb-4 text-sm text-t2">
+                  First time using automations?{" "}
+                  <a
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline text-t1"
+                    href={"http://localhost:" + prefs.n8nPort}
+                  >
+                    Create your n8n owner account ↗
+                  </a>
+                </p>
+              )}
             <Card flush className="divide-y divide-line overflow-hidden">
               {items.map((item) => (
                 <Connection
                   key={item.id}
                   item={item}
+                  n8nPort={prefs?.n8nPort}
                   refresh={() => load(true)}
                 />
               ))}
             </Card>
+            {prefs && (
+              <Preferences
+                options={prefs}
+                change={change}
+                refresh={() => load(true)}
+              />
+            )}
             <div className="mt-6 flex justify-between">
               <Button
                 size="md"

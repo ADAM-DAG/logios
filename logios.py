@@ -10,10 +10,37 @@ import time
 
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
-parser.add_argument("command", choices=["install", "start", "stop", "status", "key", "rotate", "model", "check", "update", "trust", "revoke", "provision"])
+parser.add_argument(
+    "command",
+    nargs="?",
+    default="setup",
+    choices=[
+        "setup",
+        "configure",
+        "ticket",
+        "install",
+        "start",
+        "stop",
+        "status",
+        "key",
+        "rotate",
+        "model",
+        "check",
+        "update",
+        "trust",
+        "revoke",
+        "provision",
+    ],
+)
 parser.add_argument("--services", help="comma-separated ai,voice,automation or core")
 parser.add_argument("--phone", default="")
+parser.add_argument("--defer-model", action="store_true", help=argparse.SUPPRESS)
 args = parser.parse_args()
+if args.command == "setup":
+    from installer import launch
+
+    launch()
+    sys.exit(0)
 os.umask(0o077)
 home = Path(os.environ.get("LOGIOS_CONFIG", Path.home() / ".config/logios")).resolve()
 if root == home or root in home.parents:
@@ -25,11 +52,39 @@ if args.command == "install":
         sys.exit("Already installed. Use start or update.")
     selection = args.services
     if not selection:
-        selection = input("Services [ai,voice,automation] or core for just the dashboard: ").strip() or "ai,voice,automation"
-    if not set(selection.split(",")) <= {"ai", "voice", "automation"} and selection != "core":
+        selection = (
+            input(
+                "Services [ai,voice,automation] or core for just the dashboard: "
+            ).strip()
+            or "ai,voice,automation"
+        )
+    if (
+        not set(selection.split(",")) <= {"ai", "voice", "automation"}
+        and selection != "core"
+    ):
         sys.exit("Unknown service")
+    overrides = {}
+    for name in ("LOGIOS_PORT", "LOGIOS_N8N_PORT", "LOGIOS_PROJECT"):
+        if name not in os.environ:
+            continue
+        value = os.environ[name]
+        if name == "LOGIOS_PROJECT":
+            if (
+                not value
+                or not value[0].isalnum()
+                or not all(
+                    c.isascii() and (c.islower() or c.isdigit() or c in "-_")
+                    for c in value
+                )
+            ):
+                sys.exit("Invalid " + name)
+        elif not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 65535:
+            sys.exit("Invalid " + name)
+        overrides[name] = value
     with settings.open("x") as f:
         print("COMPOSE_PROFILES=" + ("" if selection == "core" else selection), file=f)
+        for name, value in overrides.items():
+            print(name + "=" + value, file=f)
         for name in ("HERMES", "SPEECH"):
             print(f"LOGIOS_{name}_KEY={secrets.token_hex(32)}", file=f)
 if not settings.exists():
@@ -39,7 +94,16 @@ for line in settings.read_text().splitlines():
     if line and not line.startswith("#"):
         k, v = line.split("=", 1)
         env[k] = v
-base = ["docker", "compose", "-f", "compose.yaml", "-p", env.get("LOGIOS_PROJECT", "logios"), "--env-file", str(settings)]
+base = [
+    "docker",
+    "compose",
+    "-f",
+    "compose.yaml",
+    "-p",
+    env.get("LOGIOS_PROJECT", "logios"),
+    "--env-file",
+    str(settings),
+]
 
 
 if env.get("LOGIOS_REPORT_DIR"):
@@ -50,32 +114,97 @@ def compose(*words):
     subprocess.run(base + list(words), cwd=root, env=env, check=True)
 
 
+def configure(selection):
+    if not selection or (
+        selection != "core"
+        and not set(selection.split(",")) <= {"ai", "automation", "voice"}
+    ):
+        sys.exit("Choose ai, voice, automation, or core.")
+    updated = "" if selection == "core" else selection
+    removed = set(env["COMPOSE_PROFILES"].split(",")) - set(updated.split(","))
+    groups = {"ai": ["hermes", "ollama"], "voice": ["speech"], "automation": ["n8n"]}
+    stop = [name for group in removed for name in groups.get(group, [])]
+    if stop:
+        compose("stop", *stop)
+    text = settings.read_text().splitlines()
+    temp = settings.with_name("stack-" + secrets.token_hex(8) + ".tmp")
+    with temp.open("x") as f:
+        for line in text:
+            print(
+                (
+                    "COMPOSE_PROFILES=" + updated
+                    if line.startswith("COMPOSE_PROFILES=")
+                    else line
+                ),
+                file=f,
+            )
+    temp.replace(settings)
+    env["COMPOSE_PROFILES"] = updated
+
+
 def pull_model():
-    compose("exec", "-T", "ollama", "ollama", "pull", "qwen3:4b-instruct-2507-q4_K_M")
+    for model in ("qwen3:4b-instruct-2507-q4_K_M", "qwen3-vl:2b"):
+        if (
+            args.defer_model
+            and subprocess.run(
+                base + ["exec", "-T", "ollama", "ollama", "show", model],
+                cwd=root,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode
+            == 0
+        ):
+            continue
+        compose("exec", "-T", "ollama", "ollama", "pull", model)
 
 
 try:
-    if args.command in ("install", "start", "update"):
+    if args.command == "configure":
+        configure(args.services)
+    if args.command in ("install", "start", "configure", "update"):
         compose("up", "-d", "--build")
         for _ in range(60):
-            result = subprocess.run(base + ["exec", "-T", "board", "node", "server/key.mjs", "check"], cwd=root, env=env, stderr=subprocess.DEVNULL)
+            result = subprocess.run(
+                base + ["exec", "-T", "board", "node", "server/key.mjs", "check"],
+                cwd=root,
+                env=env,
+                stderr=subprocess.DEVNULL,
+            )
             if result.returncode == 0:
                 break
             time.sleep(1)
         else:
             sys.exit("Board not ready. Check status and Docker logs.")
-        print("Open http://localhost:" + env.get("LOGIOS_PORT", "8787") + " and run python3 logios.py key in a private terminal.", flush=True)
-        if "ai" in env["COMPOSE_PROFILES"] and args.command == "install":
+        print(
+            "Open http://localhost:"
+            + env.get("LOGIOS_PORT", "8787")
+            + " and run python3 logios.py key in a private terminal.",
+            flush=True,
+        )
+        if (
+            "ai" in env["COMPOSE_PROFILES"]
+            and args.command in ("install", "configure")
+            and not args.defer_model
+        ):
             pull_model()
-    elif args.command in ("key", "rotate", "trust", "revoke"):
-        compose("exec", "-T", "board", "node", "server/key.mjs", args.command, args.phone)
+    elif args.command in ("key", "rotate", "trust", "revoke", "ticket"):
+        compose(
+            "exec", "-T", "board", "node", "server/key.mjs", args.command, args.phone
+        )
     elif args.command == "provision":
         for name in ("apns.p8", "apns.json", "smtp.json"):
             file = home / name
             if file.is_file():
                 with file.open("rb") as stream:
-                    subprocess.run(base + ["exec", "-T", "board", "node", "server/provision.mjs", name],
-                                   cwd=root, env=env, stdin=stream, check=True)
+                    subprocess.run(
+                        base
+                        + ["exec", "-T", "board", "node", "server/provision.mjs", name],
+                        cwd=root,
+                        env=env,
+                        stdin=stream,
+                        check=True,
+                    )
                 print("Installed", name)
     elif args.command == "model":
         pull_model()

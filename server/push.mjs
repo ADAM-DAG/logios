@@ -13,8 +13,9 @@ export async function registerPush(c) {
     return c.json({ error: "Invalid device" }, 400);
   if (!read("apns.json", null))
     return c.json({ error: "Push is disabled" }, 409);
-  state.devices = [
-    ...state.devices.filter((d) => d.token !== token),
+  const field = c.req.path.includes("/widgets/") ? "widgetDevices" : "devices";
+  state[field] = [
+    ...(state[field] ?? []).filter((d) => d.token !== token),
     { token, env },
   ].slice(-10);
   persist();
@@ -22,7 +23,7 @@ export async function registerPush(c) {
 }
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-async function send(device, body) {
+async function send(device, body, type = "alert", payload) {
   const { team, keyId, bundle } = read("apns.json");
   const data =
     encode({ alg: "ES256", kid: keyId }) +
@@ -44,17 +45,20 @@ async function send(device, body) {
       const req = client.request({
         ":method": "POST",
         ":path": "/3/device/" + device.token,
-        "apns-topic": bundle,
-        "apns-push-type": "alert",
+        "apns-topic": type === "alert" ? bundle : bundle + ".push-type." + type,
+        "apns-priority": type === "alert" ? "10" : "5",
+        "apns-push-type": type,
         authorization: "bearer " + data + "." + signature,
       });
       req.on("error", reject);
       req.on("response", (headers) => resolve(headers[":status"] === 200));
       req.end(
-        JSON.stringify({
-          aps: { alert: { title: "Logios", body }, sound: "default" },
-          route: "home",
-        }),
+        JSON.stringify(
+          payload ?? {
+            aps: { alert: { title: "Logios", body }, sound: "default" },
+            route: "home",
+          },
+        ),
       );
     });
   } finally {
@@ -69,4 +73,29 @@ export async function broadcast(body) {
 }
 export async function notify(c) {
   return c.json({ sent: await broadcast("Notifications are connected.") });
+}
+
+export async function pushWidgets() {
+  return Promise.allSettled(
+    (state.widgetDevices ?? []).map((d) =>
+      send(d, null, "widgets", { aps: { "content-changed": true } }),
+    ),
+  );
+}
+export async function activity(device, run) {
+  if (!device || !read("apns.json", null)) return;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const aps = {
+    timestamp,
+    event: run.done ? "end" : "update",
+    "content-state": {
+      activity: run.done ? null : "Writing",
+      preview: run.done ? run.text.slice(0, 160) : "",
+      done: run.done,
+      failed: run.failed,
+      stopped: run.stopped ?? false,
+    },
+  };
+  if (run.done) aps["dismissal-date"] = timestamp + 90;
+  await send(device, null, "liveactivity", { aps });
 }

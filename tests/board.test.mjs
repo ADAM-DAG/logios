@@ -65,6 +65,74 @@ test("private install, login, connectors, media, persistent state and revocation
     ).status,
     403,
   );
+  const ticket = execFileSync(process.execPath, ["server/key.mjs", "ticket"], {
+    env,
+    encoding: "utf8",
+  }).trim();
+  const redeem = () =>
+    api("login", { method: "POST", body: JSON.stringify({ ticket }) });
+  assert.equal((await redeem()).status, 200);
+  assert.equal((await redeem()).status, 401);
+  const write = (path, data, method = "PUT") =>
+    api(path, { method, headers, body: JSON.stringify(data) });
+  assert.equal(
+    (await write("schedule", { times: ["25:03"], zone: "UTC" })).status,
+    400,
+  );
+  assert.equal(
+    (await write("schedule", { times: ["08:30"], zone: "Europe/Amsterdam" }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await write(
+        "push/widgets/register",
+        { token: "a".repeat(64), env: "sandbox" },
+        "POST",
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await write("widgets/demo", {
+        title: "Note",
+        html: '<script>unsafe()</script><h1 onclick="unsafe()">Focus</h1><p>One thing</p>',
+      })
+    ).status,
+    200,
+  );
+  const page = await (await api("widgets/demo/page", { headers })).text();
+  assert.match(page, /Focus/);
+  assert.doesNotMatch(page, /unsafe|script|onclick/);
+  const png = Buffer.from(
+    await (
+      await api("widgets/demo/image?family=medium", { headers })
+    ).arrayBuffer(),
+  );
+  assert.equal(png.toString("ascii", 1, 4), "PNG");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1092, 510]);
+  assert.equal(
+    (await write("home/widgets", { items: [{ id: "demo", size: "large" }] }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await write("home/widgets", { items: [{ id: "gone", size: "small" }] }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (
+      await write(
+        "chat",
+        { id: "test-media", text: "photo", images: ["https://example.org"] },
+        "POST",
+      )
+    ).status,
+    400,
+  );
   const put = (id, data) =>
     api("services/" + id, {
       headers,
@@ -116,6 +184,15 @@ test("private install, login, connectors, media, persistent state and revocation
   await once(child, "exit");
   await start();
   assert.equal((await (await api("services", { headers })).json()).ready, true);
+  assert.equal(
+    (await (await api("widgets", { headers })).json()).home[0].size,
+    "large",
+  );
+  assert.equal(
+    (await (await api("services", { headers })).json()).preferences.schedule
+      .times[0],
+    "08:30",
+  );
   execFileSync(process.execPath, ["server/key.mjs", "rotate"], {
     env,
     stdio: "ignore",
@@ -182,6 +259,26 @@ test("T3 report reads thread metadata without including payloads or workspace pa
     INSERT INTO orchestration_v2_projection_runs VALUES('id','running',1);
   `);
   db.close();
+  const { writeFileSync } = await import("node:fs");
+  mkdirSync(join(dir, "caches"));
+  writeFileSync(
+    join(dir, "caches/codex.json"),
+    JSON.stringify({
+      enabled: true,
+      auth: { status: "authenticated", label: "Pro not-for-export" },
+      usageLimits: {
+        checkedAt: new Date(),
+        windows: [{ id: "week", usedPercent: 35 }],
+      },
+    }),
+  );
+  const row = [Date.now(), 0, 0, 10, 0, 5, 2, 0, "event"];
+  writeFileSync(
+    join(dir, "userdata/usage-scan-cache-v1.json"),
+    JSON.stringify({
+      files: { "not-for-export": { p: "codex", r: [row, row] } },
+    }),
+  );
   const out = join(dir, "reports");
   execFileSync(process.execPath, ["server/report.mjs"], {
     env: { LOGIOS_T3_DIR: dir, LOGIOS_REPORT_DIR: out },
@@ -191,5 +288,39 @@ test("T3 report reads thread metadata without including payloads or workspace pa
     !report.includes("not-for-export") &&
       !report.includes("/private/workspace"),
   );
+  assert.equal(JSON.parse(report).limits[0].windows[0].used, 0.35);
+  assert.equal(Object.values(JSON.parse(report).totals)[0].chatgpt, 17);
   assert.equal(JSON.parse(report).threads[0].status, "running");
+});
+
+test("one unavailable inbox leaves other accounts readable", async () => {
+  process.env.LOGIOS_HOME = mkdtempSync(join(tmpdir(), "logios-accounts-"));
+  const { collect, accountId } = await import("../server/mail.mjs");
+  const accounts = ["A", "B", "C"].map((user) => ({
+    host: "imap.example.org",
+    user,
+    secret: "not-for-export",
+  }));
+  const result = await collect(accounts, async ({ user }) => {
+    if (user === "B") throw Error();
+    return [{ receivedAt: user === "A" ? 1 : 2 }];
+  });
+  assert.deepEqual(
+    result.mailboxes.map((m) => m.online),
+    [true, false, true],
+  );
+  assert.deepEqual(
+    result.rows.map((m) => m.account),
+    [accountId(accounts[2]), accountId(accounts[0])],
+  );
+  assert(!JSON.stringify(result).includes("not-for-export"));
+});
+test("briefings use the configured local time and run once per minute", async () => {
+  const { due } = await import("../server/briefings.mjs");
+  const schedule = { times: ["08:00"], zone: "Europe/Amsterdam" };
+  const at = Date.parse("2026-07-14T06:00:10Z");
+  schedule.last = due(schedule, at);
+  assert.equal(schedule.last, "2026-07-14T08:00");
+  assert.equal(due(schedule, at + 15000), undefined);
+  assert.equal(due(schedule, at + 86400000), "2026-07-15T08:00");
 });

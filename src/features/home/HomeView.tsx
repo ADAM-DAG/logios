@@ -1,3 +1,4 @@
+import { Widgets } from "./Widgets";
 import { motion } from "motion/react";
 import { Limits } from "@/features/limits/Limits";
 import { rise, stagger } from "@/lib/motion";
@@ -31,6 +32,7 @@ export default function HomeView() {
         </motion.div>
         <div className="mt-4 grid grid-cols-1 items-start gap-4 @min-[760px]:grid-cols-[minmax(0,1fr)_320px] @min-[960px]:grid-cols-[minmax(0,1fr)_340px] @min-[1200px]:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex min-w-0 flex-col gap-4">
+            <Widgets />
             <motion.div variants={rise}>
               <Briefing />
             </motion.div>

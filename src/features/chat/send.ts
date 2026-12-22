@@ -7,6 +7,7 @@ import { useStore, type Store } from "@/lib/store";
  * interleave two streams in one conversation.
  */
 export interface Queued {
+  images?: string[];
   id: string;
   text: string;
   at: number;
@@ -19,11 +20,11 @@ export const isBusy = (s: Pick<Store, "hermesTyping" | "chat">) =>
   s.hermesTyping || s.chat.slice(-12).some((m) => m.streaming);
 
 /** Send now, or queue behind the reply in progress. */
-export function send(text: string) {
+export function send(text: string, images?: string[]) {
   const trimmed = text.trim();
   if (!trimmed) return;
   useQueue.setState((q) => ({
-    items: [...q.items, { id: Math.random().toString(36).slice(2, 9), text: trimmed, at: Date.now() }],
+    items: [...q.items, { id: Math.random().toString(36).slice(2, 9), text: trimmed, images, at: Date.now() }],
   }));
   useStore.getState().setChatOpen(true);
   drain();
@@ -37,7 +38,7 @@ function drain() {
   if (!next) return;
   draining = true;
   useQueue.setState({ items: rest });
-  s.sendChat(next.text);
+  s.sendChat(next.text, next.images);
   draining = false;
 }
 

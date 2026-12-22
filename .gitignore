@@ -38,3 +38,5 @@ apns.json
 settings.json
 owner
 trusted
+setup-ticket
+threads.json

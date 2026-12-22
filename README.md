@@ -4,47 +4,71 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 **Private installation preview.** Keep the board behind localhost or a private HTTPS endpoint. It is not designed for public exposure or multiple users.
 
-## Try it on a Mac
+## Start here
 
-With Node.js 24 or newer and npm installed, double-click `preview.command` or run `bash preview.command` in Terminal. Open the address it prints and paste the access key. This runs the dashboard locally with empty connections. Use the gear to connect services. Press Control-C to stop. Preview data lives in `~/.local/share/logios-preview`. Set `PORT` or `LOGIOS_HOME` before launch to override.
+Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
-## Install on a fresh host
+1. Install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
+2. On **Mac**, double-click **Start Logios.command**. On **Windows**, extract first, then open **Start Logios.cmd** with Docker Desktop set to Linux containers. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
 
-Use Python 3.9+, Docker Engine with Compose v2 or newer, and access to the internet for image and model downloads. Start with Linux x86-64. The same commands target Docker Desktop on a Mac and Linux containers under WSL2. Those platforms still need full install tests. Allow roughly 20 GB of free Docker disk space and 12 GB of available memory for the full selection. CPU inference can be slow.
+   ```sh
+   python3 logios.py
+   ```
 
-From a checkout, run these in a private terminal.
+3. Choose **Self-hosted server** for the full stack. Leave Local AI, Dictation and Automations checked, then choose **Install Logios**. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
+4. Choose **Open Logios**. On localhost a one-time ticket signs you in automatically. Create the separate n8n owner account immediately if you enabled Automations. Add a mail account if desired. Set a briefing time, try a Home widget or go straight to **Open dashboard**. The gear reopens these settings.
+5. Try **Ask** with a short message, a small photo or an audio file. The waveform transcribes audio before you send it. The first transcription downloads Whisper base. CPU inference can take several minutes.
+
+The first full install needs roughly 20 GB on the Docker host and 12 GB of available memory. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
+
+**Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" node server/key.mjs key`. This is a separate installation from Docker.
+
+**Docker** runs in the background. Reopen setup to resume, change the service selection or stop the stack. Changes preserve the volumes. The installer closes after handoff or after 30 minutes idle. Keep the terminal and its private link to yourself. If a step fails, read the last lines in Terminal, fix the problem and choose **Review setup**. To use different ports set `LOGIOS_SETUP_PORT`, `LOGIOS_PORT` and `LOGIOS_N8N_PORT` before first launch.
+
+## On a remote Linux server
+
+Run `python3 logios.py` from the extracted directory over SSH. On your computer open a second terminal and use the tunnel command printed by the launcher. Replace `user@server` with your SSH destination. The defaults are shown below.
 
 ```sh
-python3 logios.py install
-python3 logios.py key
+ssh -N -L 8786:127.0.0.1:8786 -L 8787:127.0.0.1:8787 -L 5679:127.0.0.1:5679 user@server
 ```
 
-Press Return at the prompt for the whole stack. Or enter a comma-separated selection like `ai,voice` or `core` for the board only. For unattended setup use `python3 logios.py install --services ai,voice,automation`. This builds Logios and fetches independent upstream images and models. It never imports existing accounts or workflows.
+Keep the tunnel open and open the **private setup link** from the server terminal in your local browser. Choose Self-hosted server. The [dashboard](http://127.0.0.1:8787) and [workflow editor](http://localhost:5679) stay on loopback. Do not expose the setup port to your network. After the first install you only need the dashboard and editor forwards.
 
-1. Open [Logios](http://localhost:8787). From another machine use an SSH tunnel, e.g. `ssh -N -L 8787:127.0.0.1:8787 -L 5679:127.0.0.1:5679 user@server`. Keep that shell open. Change the local ports if already occupied.
-2. Enter the key from the server. Open **Your services**, then **Refresh** after first startup. Hermes initializes its profile and n8n runs database migrations. Both can take several minutes. Mail is optional.
-3. Choose **Open dashboard**, then **Ask**. Enter a message or click the waveform to transcribe a short audio file. The first transcription downloads Whisper base. Review the transcript before sending it.
-4. If you enabled automation, open [n8n](http://localhost:5679) over the tunnel and create its separate owner account immediately. Add an n8n API key in Services to see an active workflow count. The editor manages your workflows. No personal automations are imported.
+## Terminal controls
+
+For unattended installation use `python3 logios.py install --services ai,voice,automation`. For just the dashboard in Docker use `--services core`. Sign in with the key from `python3 logios.py key` in a private terminal. No accounts, credentials or personal workflows are copied.
 
 | Command after `python3 logios.py` | Effect |
 | --- | --- |
 | `status` / `check` | List containers / probe configured services |
 | `stop` / `start` | Stop or rebuild and resume the selected stack with existing volumes |
+| `configure --services ai,voice` | Example selection. Stops unselected services and starts the chosen ones. |
 | `update` | Rebuild after you update the checkout. Back up first. Existing Hermes profiles are preserved. |
 | `model` | Retry the local model download if installation was interrupted |
 | `key` / `rotate` | Show or replace the owner key. Rotation invalidates web sessions and native sign-ins. |
 | `provision` | Load optional private SMTP and Apple files into the board volume |
 
-If an install fails after writing configuration, fix the error, run `start`, then `model` if AI was selected. The default project is `logios`. To isolate a second install, set a unique `LOGIOS_CONFIG` directory and `LOGIOS_PROJECT` name and unused `LOGIOS_PORT` and `LOGIOS_N8N_PORT` **for every command**. Keep the configuration directory outside the checkout. Docker volumes and images live on the Docker host even when the checkout is on another disk.
+If an install fails after writing configuration, fix the error, run `start`, then `model` if AI was selected. The default project is `logios`. To isolate a second install, set a unique `LOGIOS_CONFIG` directory and `LOGIOS_PROJECT` name and unused `LOGIOS_PORT` and `LOGIOS_N8N_PORT` for the first install. Continue to set `LOGIOS_CONFIG` for every command. Keep the configuration directory outside the checkout. Docker volumes and images live on the Docker host even when the checkout is on another disk.
 
 ## What connects
 
-- **AI** starts Hermes Gateway and Ollama with Qwen3 4B Instruct. The initial API tool selection is empty. Chat is text-only. Replies can be resumed for ten minutes while the board stays up. The board does not automatically give the agent access to the host, your mailbox or coding sessions.
+- **AI** starts Hermes Gateway and Ollama with Qwen3 4B Instruct and Qwen3-VL 2B for photos. The initial API tool selection is empty. Photos go to Ollama by default. If only an external Hermes is connected it receives the photo. The iPhone model picker can also select installed Ollama models. Direct model requests use one turn at a time. Replies can be resumed for ten minutes while the board stays up. The board does not automatically give the agent access to the host, your mailbox or coding sessions.
 - **Voice** runs CPU Whisper. The [GPU service](dictation/server/README.md) is a separate optional Linux deployment for CUDA and Tailscale, with Nano and 2B models. Its installation can restart an existing user service only with explicit replacement. Choose one endpoint per client.
-- **Mail** connects to one existing IMAP account over TLS on port 993. Use an app password where supported. It displays the latest 25 messages and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Model-assisted rewriting and summaries use the configured Ollama endpoint on request. No FreeScout database, OAuth setup, mail hosting or historical sync is included.
-- **Sending** is disabled unless you install `smtp.json` in the private configuration directory with string fields `host`, `user`, `password` and `from`, then run `provision`. SMTP uses TLS on port 465. Open Drafts on iPhone, compare the shown phone ID and run `python3 logios.py trust --phone PHONE_ID` on the server. Only a signed action from that phone can send a saved reply. Use `revoke` to remove trust. A reply is sent via SMTP without syncing a Sent folder.
-- **Machines** shows the runtime's CPU, memory, disk and service health. Inside Docker these are container-visible metrics. Limits are manual. There is no scraping of provider sign-ins, automatic quota feed or Tailscale inventory.
-- **Code** can show read-only T3 thread metadata. For a Mac preview set `LOGIOS_T3_DIR` to a trusted T3 data root. For Docker, use Node 24+ on the T3 host to run `node server/report.mjs` periodically. It reads T3's internal SQLite schema and exports titles, links, models and activity to `~/.config/logios/reports/threads.json`. Set `LOGIOS_REPORT_DIR` in stack.env to the absolute dedicated reports directory on the Docker host and run `start`. The board runs as UID 1000 and needs read access. Never mount your entire T3 home. Reports older than five minutes are marked stale. Token charts have no provider data in this preview.
+- **Mail** connects to up to 20 existing IMAP accounts over TLS on port 993. Use an app password where supported. It displays the latest 25 messages per inbox and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Model-assisted rewriting and summaries use the configured Ollama endpoint on request. No FreeScout database, OAuth setup, mail hosting or historical sync is included.
+- **Sending** requires outgoing mail settings. In Mail, open Outgoing mail and enter the SMTP host and an optional separate password. Saving checks the connection. For a separate sender configuration you can install `smtp.json` in the private configuration directory with string fields `host`, `user`, `password` and `from`, then run `provision`. For new drafts this file applies only when its sender matches the inbox. SMTP uses TLS on port 465. Open Drafts on iPhone, compare the shown phone ID and run `python3 logios.py trust --phone PHONE_ID` on the server. Only a signed action from that phone can send a saved reply. Use `revoke` to remove trust. A reply is sent via SMTP without syncing a Sent folder.
+- **Machines** shows the runtime's CPU, memory, disk and service health. Inside Docker these are container-visible metrics. To include Tailscale peers, opt in with the host reporter below.
+- **Daily briefings** run up to eight times per day in your selected time zone. They summarize unread subjects, waiting threads and unavailable services in Home and chat. The latest 30 remain on the server. Times missed while the board is off are skipped. Clear the schedule to disable it.
+- **Home widgets** can be edited in Services. Plain text, headings, lists and simple color attributes render to inert images in three sizes. Long content is clipped to fit. You can also ask for a widget from iOS. Scripts, remote assets and arbitrary CSS are unsupported.
+- **Automations** run in n8n. Use the editor to create workflows. Add your n8n API key in Services to see active workflow counts and receive alerts for newly detected failed executions on a configured phone.
+
+## Optional host reports
+
+The Mac dashboard can read local T3 activity when you check the opt-in box. You can also set `LOGIOS_T3_DIR` to a trusted T3 root. The read-only integration uses T3's internal SQLite tables and caches. It exports thread titles, project names, links, models, activity, token aggregates and available plan limits. It does not need provider credentials. T3 format changes can leave sections empty. Subscription details can also be added manually.
+
+For Docker, run `node server/report.mjs --watch` with Node 24+ on the T3 host. Add `--tailscale` to include visible device names, network addresses and status. This writes a private snapshot every minute to `~/.config/logios/reports/threads.json`. Keep the process running. For separate hosts, securely mirror only this file to a dedicated directory on the Docker host.
+
+Set `LOGIOS_REPORT_DIR` in the Docker host's private stack.env to that directory's absolute path and run `python3 logios.py start`. The board runs as UID 1000 and needs directory traversal and file read permission. Never mount your entire T3 home. Reports older than five minutes are marked stale.
 
 ## Phones and push
 
@@ -62,6 +86,6 @@ The board does not mount Docker's socket. Configured services receive the data s
 
 ## Development
 
-Run `npm ci`, `npm run build` and `npm test` with Node 24+. The HTTP tests use an isolated temporary state directory and a mock upstream. With a disposable Compose install and Playwright's matching Chromium available, `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Never run it against a personal inbox. See the client READMEs for platform checks.
+Run `npm ci`, `npm run build` and `npm test` with Node 24+. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, schedule a briefing, save a widget and verify photo upload. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Never run it against a personal inbox. See the client READMEs for platform checks.
 
 License selection for the new platform is pending. No new redistribution license is granted. Existing notices and licenses in the dictation directories apply to those components. External images, packages, models and trademarks remain subject to their own terms. Review them before a public release.

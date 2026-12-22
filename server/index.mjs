@@ -1,3 +1,4 @@
+import { preferences, attachBriefings } from "./briefings.mjs";
 import { attachDrafts } from "./drafts.mjs";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
@@ -16,7 +17,7 @@ import {
   snapshot,
   validate,
 } from "./plugins.mjs";
-import { inbox, invalidate } from "./mail.mjs";
+import { collect, connectMail, disconnectMail } from "./mail.mjs";
 import { attach, complete } from "./chat.mjs";
 import { registerPush, notify, broadcast } from "./push.mjs";
 
@@ -60,7 +61,11 @@ app.use("*", async (c, next) => {
 app.use("*", bodyLimit({ maxSize: 18 * 1024 * 1024 }));
 app.get("/api/health", (c) => c.json({ ok: true }));
 app.post("/api/login", async (c) => {
-  if (!equals((await c.req.json()).key, key()))
+  const input = await c.req.json();
+  const ticket = read("setup-ticket", null);
+  if (ticket && Date.now() < ticket.until && equals(input.ticket, ticket.token))
+    save("setup-ticket", null);
+  else if (!equals(input.key, key()))
     return c.json({ error: "Incorrect access key" }, 401);
   const expiry = String(Date.now() + 7 * 86400000);
   setCookie(c, "logios", expiry + "." + sign(expiry), {
@@ -86,7 +91,11 @@ app.post("/api/logout", (c) => {
   return c.json({ ok: true });
 });
 app.get("/api/services", async (c) =>
-  c.json({ ready: !!state.ready, services: await services() }),
+  c.json({
+    ready: !!state.ready,
+    preferences: preferences(),
+    services: await services(),
+  }),
 );
 app.post("/api/ready", (c) => {
   state.ready = true;
@@ -101,34 +110,39 @@ app.put("/api/services/:id", async (c) => {
     managed[id] && id === "n8n" && !input.url
       ? { ...managed[id], secret: input.secret }
       : validate(id, input);
+  if (id === "mail") {
+    try {
+      await connectMail(input, settings);
+      return c.json({ ok: true });
+    } catch {
+      return c.json(
+        {
+          error:
+            "Mail connection failed. Check IMAP, SMTP and your app password.",
+        },
+        422,
+      );
+    }
+  }
   if ((await inspect(id, settings)).status !== "up")
     return c.json(
       { error: "Could not connect. Check the address and credentials." },
       422,
     );
   state.plugins[id] = settings;
-  if (id === "mail") {
-    state.digest = null;
-    state.drafts = {};
-    state.status = {};
-    save("trusted", null);
-  }
   persist();
   return c.json({ ok: true });
 });
 app.delete("/api/services/:id", (c) => {
   const id = c.req.param("id");
+  if (id === "mail") return c.json({ error: "Choose a specific mailbox" }, 400);
   delete state.plugins[id];
-  if (id === "mail") {
-    invalidate();
-    state.digest = null;
-    state.drafts = {};
-    state.status = {};
-    save("trusted", null);
-  }
   persist();
   return c.json({ ok: true });
 });
+app.delete("/api/mailboxes/:id", (c) =>
+  disconnectMail(c.req.param("id")) ? c.json({ ok: true }) : c.notFound(),
+);
 app.get("/api/snapshot", async (c) => c.json(await snapshot()));
 app.put("/api/subscriptions", async (c) => {
   const data = await c.req.json();
@@ -137,11 +151,11 @@ app.put("/api/subscriptions", async (c) => {
     data.some((s) => !s.id || !Array.isArray(s.windows))
   )
     return c.json({ error: "Invalid subscriptions" }, 400);
-  state.subscriptions = data;
+  state.subscriptions = data.filter((s) => !s.detected);
   persist();
   return c.json({ ok: true });
 });
-app.get("/api/widgets", (c) => c.json({ widgets: [], home: [], sizes: [] }));
+app.post("/api/push/widgets/register", registerPush);
 app.get("/api/drafts", (c) => c.json({ drafts: Object.values(state.drafts) }));
 app.get("/api/drafts/:id", (c) => {
   const draft = state.drafts[c.req.param("id")];
@@ -157,30 +171,10 @@ app.post("/api/mail/status", async (c) => {
   persist();
   return c.json({ ok: true });
 });
-app.post("/api/digest", async (c) => {
-  const { mails } = await snapshot();
-  const items = mails
-    .filter((m) => m.bucket === "needs")
-    .slice(0, 8)
-    .map((m) => ({
-      id: m.id,
-      from: m.from,
-      title: m.subject,
-      why: m.summary,
-      kind: "other",
-    }));
-  state.digest = {
-    at: Date.now(),
-    headline: items.length ? "Unread mail" : "No unread mail",
-    items,
-  };
-  persist();
-  return c.json(state.digest);
-});
+attachBriefings(app);
 app.all("/api/mail/:id/:action?", async (c) => {
   const { id, action } = c.req.param();
-  const m =
-    config("mail") && (await inbox(config("mail"))).find((x) => x.id === id);
+  const m = (await collect()).rows.find((x) => x.id === id);
   if (!m) return c.notFound();
   const detail = {
     messages: [
@@ -197,6 +191,9 @@ app.all("/api/mail/:id/:action?", async (c) => {
     const draft = {
       id,
       conversation: id,
+      account: m.account,
+      mailbox: m.mailbox,
+      project: m.project,
       kind: "reply",
       to: m.address,
       toName: m.from,
@@ -265,20 +262,25 @@ serve({
   port: Number(process.env.PORT || 8787),
 });
 
-// Do not send initial inbox history or the contents of a message to APNs.
-let lastSeen;
+const prior = new Map();
 setInterval(async () => {
-  const account = config("mail");
-  if (!account || !state.devices.length) return;
+  if (!state.devices.length) return;
   try {
-    const rows = await inbox(account);
-    if (
-      lastSeen?.account === account &&
-      rows.some((m) => m.bucket === "needs" && !lastSeen.ids.has(m.id))
-    )
-      await broadcast("You have new mail.");
-    lastSeen = { account, ids: new Set(rows.map((m) => m.id)) };
+    const { rows, mailboxes } = await collect();
+    let notify = false;
+    for (const box of mailboxes.filter((m) => m.online)) {
+      const current = rows.filter((m) => m.account === box.id);
+      if (
+        prior.has(box.id) &&
+        current.some(
+          (m) => m.bucket === "needs" && !prior.get(box.id).has(m.id),
+        )
+      )
+        notify = true;
+      prior.set(box.id, new Set(current.map((m) => m.id)));
+    }
+    if (notify) await broadcast("You have new mail.");
   } catch {
-    /* Retry at the next poll. */
+    /* Retry on the next poll. */
   }
 }, 90000).unref();

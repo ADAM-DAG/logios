@@ -1,3 +1,4 @@
+import { smtpFor } from "./mail.mjs";
 import { createPublicKey, verify, createHash } from "node:crypto";
 import { createTransport } from "nodemailer";
 import { state, persist, read, randomKey } from "./state.mjs";
@@ -78,7 +79,7 @@ export function attachDrafts(app) {
       return c.json({ ok: true, draft });
     }
     if (input.action === "send") {
-      const smtp = read("smtp.json", null);
+      const smtp = smtpFor(draft);
       if (!smtp) return c.json({ error: "SMTP disabled on this server" }, 409);
       if (!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(draft.to))
         return c.json({ error: "Invalid recipient" }, 400);
