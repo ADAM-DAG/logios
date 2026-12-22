@@ -116,6 +116,25 @@ export async function inspect(id, settings = config(id)) {
 }
 export const services = () =>
   Promise.all(Object.keys(plugins).map((id) => inspect(id)));
+// Sample across requests. Load average also includes tasks waiting for CPU or I/O.
+function cpuTimes() {
+  let total = 0, idle = 0;
+  for (const { times } of os.cpus()) {
+    total += times.user + times.nice + times.sys + times.idle + times.irq;
+    idle += times.idle;
+  }
+  return { total, idle };
+}
+let previous = cpuTimes();
+let cpuFraction;
+function measureCpu() {
+  const next = cpuTimes();
+  const elapsed = next.total - previous.total;
+  if (elapsed > 0) cpuFraction = Math.max(0, Math.min(1, 1 - (next.idle - previous.idle) / elapsed));
+  previous = next;
+}
+setInterval(measureCpu, 3000).unref();
+
 export async function snapshot() {
   const checks = await services();
   const now = Date.now();
@@ -166,6 +185,7 @@ export async function snapshot() {
   const stats = {
     uptimeSec: os.uptime(),
     load: os.loadavg(),
+    cpuFraction,
     cores: os.availableParallelism(),
     memUsed: os.totalmem() - os.freemem(),
     memTotal: os.totalmem(),

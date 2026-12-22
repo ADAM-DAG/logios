@@ -27,7 +27,7 @@ function Vitals({ m }: { m: Machine }) {
   const s = m.stats;
   if (!m.online || !s) return null;
   const items = [
-    { label: "CPU", value: Math.min(1, s.load[0] / Math.max(1, s.cores)) },
+    { label: "CPU", value: s.cpuFraction ?? Math.min(1, s.load[0] / Math.max(1, s.cores)) },
     { label: "Memory", value: s.memTotal ? s.memUsed / s.memTotal : 0 },
     { label: "Disk", value: s.diskTotal ? s.diskUsed / s.diskTotal : 0 },
   ];

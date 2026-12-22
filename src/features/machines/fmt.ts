@@ -84,7 +84,7 @@ export function toneOf(fraction: number): "default" | "warn" | "bad" {
 }
 
 export function cpuOf(s: MachineStats) {
-  return s.cores > 0 ? s.load[0] / s.cores : 0;
+  return s.cpuFraction ?? Math.min(1, s.load[0] / Math.max(1, s.cores));
 }
 
 /** How the board's host reaches the machine, in words. */

@@ -229,7 +229,8 @@ struct MachineStats: Codable, Hashable, Sendable {
     var tempC: Double?
     var reportedAt: Millis
 
-    var cpu: Double { cores > 0 ? (load.first ?? 0) / cores : 0 }
+    var cpuFraction: Double? = nil
+    var cpu: Double { cpuFraction ?? min(1, (load.first ?? 0) / max(1, cores)) }
     var memory: Double { memTotal > 0 ? memUsed / memTotal : 0 }
     var disk: Double { diskTotal > 0 ? diskUsed / diskTotal : 0 }
 }

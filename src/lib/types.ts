@@ -175,6 +175,7 @@ export interface Subscription {
 /* ---------------- Machines (Tailscale) ---------------- */
 
 export interface MachineStats {
+  cpuFraction?: number;
   uptimeSec: number;
   /** 1, 5 and 15 minute load averages. */
   load: [number, number, number];
