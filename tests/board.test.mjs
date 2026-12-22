@@ -103,6 +103,18 @@ test("private install, login, connectors, media, persistent state and revocation
     ).status,
     200,
   );
+  const preview = await write(
+    "widgets/preview",
+    { html: "Title", size: "small", scheme: "light" },
+    "POST",
+  );
+  assert.equal(preview.headers.get("content-type"), "image/png");
+  assert.equal(Buffer.from(await preview.arrayBuffer()).readUInt32BE(16), 510);
+  assert.equal(
+    (await write("widgets/preview", { html: "   ", size: "small" }, "POST"))
+      .status,
+    400,
+  );
   const page = await (await api("widgets/demo/page", { headers })).text();
   assert.match(page, /Focus/);
   assert.doesNotMatch(page, /unsafe|script|onclick/);
@@ -323,4 +335,87 @@ test("briefings use the configured local time and run once per minute", async ()
   assert.equal(schedule.last, "2026-07-14T08:00");
   assert.equal(due(schedule, at + 15000), undefined);
   assert.equal(due(schedule, at + 86400000), "2026-07-15T08:00");
+});
+
+test("service overview only keeps recent checks and never exposes mailbox settings", async () => {
+  const { overview, handledMail } = await import("../server/overview.mjs");
+  const checks = [
+    {
+      id: "mail",
+      status: "up",
+      mailboxes: [{ online: false, user: "private" }],
+    },
+    { id: "n8n", status: "unknown" },
+  ];
+  const first = overview(checks, 100000, {});
+  assert.equal(first.services.length, 1);
+  assert.equal(first.services[0].partial, true);
+  assert.equal(first.samples[0].up.mail, false);
+  assert(!JSON.stringify(first).includes("private"));
+  assert.equal(overview(checks, 100001, {}).samples.length, 1);
+  assert.equal(overview(checks, 120000, {}).samples.length, 2);
+  assert.equal(overview(checks, 1500000, {}).samples.length, 1);
+  const items = handledMail(
+    [
+      { id: "a", subject: "First" },
+      { id: "b", subject: "Second" },
+      { id: "c", subject: "Third" },
+    ],
+    { a: "done", b: "waiting", c: "open" },
+  );
+  assert.deepEqual(
+    items.map((i) => [i.id, i.entries[0].id]),
+    [
+      ["waiting", "b"],
+      ["done", "a"],
+    ],
+  );
+});
+
+test("incremental replies handle UTF-8 boundaries, JSON fallbacks and interrupted streams", async () => {
+  const { readReply } = await import("../server/stream.mjs");
+  function response(value, type = "text/event-stream") {
+    const bytes = new TextEncoder().encode(value);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }),
+      { headers: { "Content-Type": type } },
+    );
+  }
+  const updates = [];
+  const part = 'data: {"choices":[{"delta":{"content":"Hey ☀"}}]}\r\n\r\n';
+  assert.equal(
+    await readReply(
+      response(
+        part +
+          'data: {"choices":[{"delta":{"content":"!"}}]}\n\ndata: [DONE]\n\n',
+      ),
+      (text) => updates.push(text),
+    ),
+    "Hey ☀!",
+  );
+  assert.deepEqual(updates, ["Hey ☀", "Hey ☀!"]);
+  assert.equal(
+    await readReply(
+      response(
+        '{"message":{"content":"Ok"}}\n{"done":true}',
+        "application/x-ndjson",
+      ),
+    ),
+    "Ok",
+  );
+  assert.equal(
+    await readReply(
+      response(
+        '{"choices":[{"message":{"content":"Ok"}}]}',
+        "application/json",
+      ),
+    ),
+    "Ok",
+  );
+  await assert.rejects(readReply(response(part)), /Interrupted/);
 });

@@ -1,3 +1,4 @@
+import {Connect} from "@/features/home/Overview";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { HBars } from "@/features/charts";
@@ -13,6 +14,11 @@ import { ThreadSheet } from "./ThreadSheet";
 
 /** Code: what is running, what waits on me, what can I close, how fast am I burning tokens. */
 export default function CodeView() {
+  const reports=useStore(s=>s.overview?.reports);
+  if(!reports)return <div className="mx-auto max-w-xl h-full px-5 pb-28 overflow-y-auto"><Connect/><Limits/></div>;
+  return <ConnectedCode/>;
+}
+function ConnectedCode(){
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <div className="@container h-full overflow-y-auto">

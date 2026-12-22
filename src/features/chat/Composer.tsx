@@ -118,6 +118,10 @@ export const Composer = forwardRef<
   }, [slash?.[1], value.startsWith("/")]);
 
   const send = (text = value) => {
+    if (offline) {
+      useStore.getState().toast("Connect a chat service before sending.");
+      return;
+    }
     if (!text.trim() && !image) return;
     // While Hermes is still replying this queues and goes out as the next turn.
     sendOrQueue(
@@ -175,7 +179,7 @@ export const Composer = forwardRef<
     }
   };
 
-  const empty = !image && value.trim() === "";
+  const empty = offline || (!image && value.trim() === "");
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
@@ -318,7 +322,7 @@ export const Composer = forwardRef<
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={offline ? "Hermes is offline" : "Message Hermes"}
+          placeholder={offline ? "Chat unavailable" : "Write a message"}
           aria-label="Message Hermes"
           aria-autocomplete="list"
           aria-controls={menuOpen ? menuId : undefined}

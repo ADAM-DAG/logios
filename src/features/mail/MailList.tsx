@@ -426,7 +426,7 @@ const Row = memo(function Row({
 function HandledList({ groups, live }: { groups: HandledGroup[]; live: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   if (groups.length === 0) {
-    return <p className="px-3 pt-3 text-sm text-t3">{live ? "Nothing closed yet today." : "Nothing handled yet."}</p>;
+    return <p className="px-3 pt-3 text-sm text-t3">{live ? "No recent mail marked done or waiting." : "Nothing handled yet."}</p>;
   }
   return (
     <div>
@@ -462,7 +462,10 @@ function HandledList({ groups, live }: { groups: HandledGroup[]; live: boolean }
                 className="overflow-hidden"
               >
                 <ul className="pb-3 pl-3 pt-0.5">
-                  {g.senders.map((s, j) => (
+                  {g.entries ? g.entries.map(m=><li key={m.id} className="flex items-center gap-3 py-2 pr-3">
+                    <div className="min-w-0 flex-1"><div className="truncate">{m.subject}</div>
+                    <div className="truncate text-xs text-t2">{m.from} · {m.project}</div></div>
+                    <Button onClick={()=>useStore.getState().reopenMail(m.id)}>Reopen</Button></li>):g.senders.map((s, j) => (
                     <motion.li
                       key={`${s}-${j}`}
                       initial={{ opacity: 0, x: -4 }}

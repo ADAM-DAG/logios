@@ -1,3 +1,4 @@
+import { overview, handledMail } from "./overview.mjs";
 import { collect } from "./mail.mjs";
 import os from "node:os";
 import { readFileSync, statfsSync } from "node:fs";
@@ -167,6 +168,20 @@ export async function snapshot() {
         : {}),
     };
   }
+  const reports = !!(process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT);
+  const mail = checks.find((x) => x.id === "mail");
+  if (mail.status === "unknown")
+    sources.mail = { ok: false, at: now, message: "Mail is not connected" };
+  if (mail.mailboxes?.some((m) => !m.online))
+    sources.mail = { ok: false, at: now, message: mail.detail };
+  const context = overview(checks, now, {
+    reports,
+    schedule: state.schedule ?? { times: [], zone: "UTC" },
+    n8nPort:
+      managed.n8n && config("n8n")?.url === managed.n8n.url
+        ? Number(process.env.N8N_PORT || 5679)
+        : undefined,
+  });
   let detected = [],
     peers = [],
     projects = [];
@@ -248,6 +263,7 @@ export async function snapshot() {
   const needs = mails.filter((m) => m.bucket === "needs").length;
   return {
     generatedAt: now,
+    overview: context,
     usage: [],
     ...code,
     machines: [machine, ...peers],
@@ -260,7 +276,7 @@ export async function snapshot() {
     mailTotalToday: all.filter(
       (m) => m.receivedAt >= new Date().setHours(0, 0, 0, 0),
     ).length,
-    handled: [],
+    handled: handledMail(all, state.status),
     digest: state.digest ?? null,
     digestRunning: false,
     feed: state.feed ?? [],

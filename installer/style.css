@@ -201,3 +201,127 @@ button:disabled {
     animation: none;
   }
 }
+nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font:
+    12px ui-monospace,
+    monospace;
+  color: #898989;
+  margin-bottom: 26px;
+}
+nav span[aria-current] {
+  color: white;
+}
+nav i {
+  height: 1px;
+  flex: 1;
+  background: #292929;
+}
+nav span.completed {
+  color: #6ed69d;
+}
+.modes > label:has(input:checked) {
+  background: #1b1b1b;
+}
+.modes > label:has(input:disabled) {
+  opacity: 0.82;
+}
+.modes > label > span {
+  font-size: 15px;
+}
+.modes > label {
+  transition: background 0.15s ease;
+}
+#ports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+#ports label {
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  cursor: default;
+}
+#ports label:hover {
+  background: none;
+}
+#ports input {
+  height: 36px;
+  width: 120px;
+  border: 1px solid #383838;
+  background: #101010;
+  border-radius: 8px;
+  font:
+    14px ui-monospace,
+    monospace;
+  padding: 0 10px;
+}
+#health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 12px;
+}
+#health span {
+  font-size: 13px;
+}
+#health span:before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 100%;
+  background: #6ed69d;
+}
+#health .bad:before {
+  background: #ffbd85;
+}
+#address {
+  font:
+    13px ui-monospace,
+    monospace;
+  color: #aaa;
+  margin: 14px 0;
+}
+#steps .step {
+  cursor: default;
+}
+#steps .step:before {
+  width: 14px;
+  flex-shrink: 0;
+}
+#steps .running:before {
+  height: 14px;
+}
+@media (max-width: 480px) {
+  nav {
+    gap: 8px;
+    font-size: 11px;
+  }
+  header {
+    margin-bottom: 24px;
+  }
+  main {
+    margin-top: 24px;
+  }
+  footer {
+    gap: 8px;
+  }
+  button {
+    padding-inline: 13px;
+  }
+  #host {
+    font-size: 10px;
+  }
+  #engine,
+  #node {
+    max-width: 90px;
+    white-space: normal;
+    text-align: right;
+  }
+}

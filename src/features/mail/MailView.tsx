@@ -1,3 +1,4 @@
+import {Connect} from "@/features/home/Overview";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback } from "react";
 import { useHotkeys } from "@/lib/hotkeys";
@@ -104,6 +105,8 @@ export default function MailView() {
     !blocked,
   );
 
+  const connected=useStore(s=>s.overview?.services.some(service=>service.id==="mail"));
+  if(!connected)return <Connect mail/>;
   if (phone) {
     return (
       <div className="absolute inset-0 overflow-hidden">

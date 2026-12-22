@@ -70,7 +70,18 @@ def checks():
     docker = probe("docker", "info", "--format", "{{.ServerVersion}}")
     compose = probe("docker", "compose", "version", "--short")
     node = probe("node", "-p", "process.versions.node")
+    resources = (
+        probe("docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}").split()
+        if docker
+        else []
+    )
     return dict(
+        resources=(
+            f"{resources[0]} CPUs · {int(resources[1])/2**30:.1f} GB RAM"
+            if len(resources) == 2 and resources[1].isdigit()
+            else ""
+        ),
+        remote=bool(os.getenv("SSH_CONNECTION")),
         os=("macOS" if sys.platform == "darwin" else platform.system())
         + " · "
         + platform.machine(),
@@ -91,6 +102,7 @@ def checks():
 
 
 def step(title):
+    STATUS["since"] = int(time.time() * 1000)
     STATUS["steps"] = [*STATUS["steps"], title]
 
 
@@ -107,8 +119,18 @@ def run(*cmd, env=None, capture=False, timeout=3600):
     return result.stdout.strip() if capture else None
 
 
-def cli(*args, capture=False):
-    return run(sys.executable, "logios.py", *args, capture=capture)
+def cli(*args, capture=False, env=None):
+    return run(sys.executable, "logios.py", *args, capture=capture, env=env)
+
+
+def health(output):
+    # Project only known status labels. Never forward process logs to the browser.
+    labels = ("Hermes", "Ollama", "Dictation", "n8n", "Mail")
+    return [
+        line
+        for line in output.splitlines()
+        if line in {f"{label} {state}" for label in labels for state in ("up", "down")}
+    ]
 
 
 def stop():
@@ -123,12 +145,19 @@ def stop():
         )
 
 
-def install(mode, choices, reports):
+def install(mode, choices, reports, ports):
     global CHILD
     try:
         step("Checking your host")
         host = checks()
         board = host["port"]
+        if mode == "docker" and not host["existing"] and not host["remote"] and ports:
+            board = ports[0]
+            host["automation"] = ports[1]
+        if mode == "docker" and "automation" in choices and board == host["automation"]:
+            raise ValueError(
+                "Choose different ports for the dashboard and n8n in System details."
+            )
         if mode == "preview":
             if not host["node"]:
                 raise ValueError("Install Node.js 24+ and npm, then check again.")
@@ -177,7 +206,7 @@ def install(mode, choices, reports):
                 and not available(host["automation"])
             ):
                 raise ValueError(
-                    "A service port is busy. Set LOGIOS_PORT or LOGIOS_N8N_PORT in the terminal and reopen setup."
+                    "A service port is busy. Choose a free port in System details or set LOGIOS_PORT and LOGIOS_N8N_PORT before starting setup."
                 )
             step("Building Logios and starting containers")
             if host["existing"]:
@@ -196,16 +225,28 @@ def install(mode, choices, reports):
                     "--services",
                     ",".join(choices) or "core",
                     "--defer-model",
+                    env=dict(
+                        os.environ,
+                        LOGIOS_PORT=str(board),
+                        LOGIOS_N8N_PORT=str(host["automation"]),
+                    ),
                 )
             if "ai" in choices:
-                step("Preparing Qwen3 in Ollama")
-                cli("model", "--defer-model")
+                for kind, title in (
+                    ("chat", "Preparing Qwen3 for chat"),
+                    ("vision", "Preparing Qwen3-VL for images"),
+                ):
+                    step(title)
+                    cli("model", "--defer-model", "--model", kind)
             step("Waiting for service health checks")
-            for _ in range(45):
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
                 try:
-                    cli("check", capture=True)
+                    result = cli("check", capture=True)
+                    STATUS["health"] = health(result)
                     break
-                except subprocess.CalledProcessError:
+                except subprocess.CalledProcessError as e:
+                    STATUS["health"] = health(e.stdout or "")
                     time.sleep(4)
             else:
                 try:
@@ -221,9 +262,30 @@ def install(mode, choices, reports):
                 STATUS["warning"] = (
                     "Some services are still offline. Inspect them under Services."
                 )
-        STATUS.update(stage="ready", mode=mode, board=board)
+        STATUS.update(
+            stage="ready",
+            mode=mode,
+            board=board,
+            address=(
+                f"127.0.0.1:{board}"
+                if mode == "preview" or not settings().get("LOGIOS_ORIGIN")
+                else "Private HTTPS enabled"
+            ),
+        )
     except ValueError as exc:
         STATUS.update(stage="failed", error=str(exc))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        phase = STATUS["steps"][-1]
+        hint = (
+            "Check the network and free space on the Docker host. Reopen setup to resume the download."
+            if "Qwen" in phase
+            else (
+                "Check your internet connection and npm installation, then retry."
+                if mode == "preview"
+                else "Check Docker, available disk space and port conflicts. See Terminal for the last error."
+            )
+        )
+        STATUS.update(stage="failed", error=hint)
     except Exception:
         STATUS.update(
             stage="failed",
@@ -316,7 +378,9 @@ class Handler(BaseHTTPRequestHandler):
                 and SETTINGS.exists()
                 and STATUS["stage"] in ("choose", "failed", "stopped")
             ):
-                STATUS.update(stage="installing", steps=[], error="")
+                STATUS.update(
+                    stage="installing", steps=[], error="", health=[], warning=""
+                )
                 threading.Thread(target=stop, daemon=True).start()
                 return self.send({"ok": True})
             if self.path != "/install" or STATUS["stage"] not in (
@@ -331,6 +395,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 data = json.loads(self.rfile.read(length))
                 mode, choices = data["mode"], data["choices"]
+                ports = data.get("ports")
+                if ports is not None and (
+                    not isinstance(ports, list)
+                    or len(ports) != 2
+                    or not all(type(p) is int and 1 <= p <= 65535 for p in ports)
+                ):
+                    raise ValueError()
                 if (
                     mode not in ("docker", "preview")
                     or not isinstance(choices, list)
@@ -339,10 +410,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
             except (TypeError, KeyError, ValueError):
                 return self.send({}, status=400)
-            STATUS.update(stage="installing", steps=[], error="")
+            STATUS.update(stage="installing", steps=[], error="", health=[], warning="")
             threading.Thread(
                 target=install,
-                args=(mode, choices, data.get("reports") is True),
+                args=(mode, choices, data.get("reports") is True, ports),
                 daemon=True,
             ).start()
             self.send({"ok": True})

@@ -24,7 +24,16 @@ function changed() {
     choices.some((x) => x.checked !== host.selected.includes(x.value))
   );
 }
+function stage(index) {
+  document.querySelectorAll("nav span").forEach((el, i) => {
+    if (i === index) el.setAttribute("aria-current", "step");
+    else el.removeAttribute("aria-current");
+    el.classList.toggle("completed", i < index);
+  });
+}
 function select() {
+  if (!host) return;
+  $("ports").hidden = !docker.checked || host.existing || host.remote;
   $("stop").hidden = !docker.checked || !host.existing;
 
   $("reports").hidden = !preview.checked || !host.t3;
@@ -55,7 +64,10 @@ async function inspect() {
   $("refresh").disabled = true;
   try {
     host = await api("checks");
+    stage(0);
     $("host").textContent = host.os;
+    $("boardPort").value = host.port;
+    $("automationPort").value = host.automation;
     $("engine").textContent = host.docker ? "v" + host.docker : "Offline";
     $("docker").textContent = host.docker
       ? host.existing
@@ -67,6 +79,7 @@ async function inspect() {
     $("details").textContent = [
       "System      " + host.os,
       "Free disk   " + host.disk + " GB on this volume",
+      ...(host.resources ? ["Docker      " + host.resources] : []),
       "Compose     " + (host.compose || "Unavailable"),
       "Dashboard   127.0.0.1:" + host.port,
     ].join("\n");
@@ -99,6 +112,17 @@ async function progress() {
   const ready = s.stage === "ready",
     error = s.stage === "failed",
     stopped = s.stage === "stopped";
+  stage(ready ? 2 : 1);
+  $("address").hidden = !ready || !s.address;
+  $("address").textContent = s.address || "";
+  $("health").replaceChildren(
+    ...(s.health || []).map((status) => {
+      const span = document.createElement("span");
+      span.textContent = status;
+      span.className = status.endsWith(" up") ? "good" : "bad";
+      return span;
+    }),
+  );
   $("title").textContent = stopped
     ? "Logios is stopped"
     : ready
@@ -127,6 +151,12 @@ async function progress() {
             : "running"
           : "");
       el.textContent = name;
+      if (el.classList.contains("running") && s.since) {
+        const code = document.createElement("code");
+        code.textContent =
+          Math.max(0, Math.floor((Date.now() - s.since) / 1000)) + "s";
+        el.append(code);
+      }
       return el;
     }),
   );
@@ -157,9 +187,16 @@ $("install").onclick = async () => {
     )
   )
     return;
+  const inputs = [$("boardPort"), $("automationPort")];
+  if (!$("ports").hidden && inputs.some((x) => !x.checkValidity())) {
+    $("ports").closest("details").open = true;
+    inputs.find((x) => !x.checkValidity()).reportValidity();
+    return;
+  }
   $("install").disabled = true;
   try {
     await api("install", {
+      ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
       reports: preview.checked && $("t3").checked,
       mode: docker.checked ? "docker" : "preview",
       choices: choices.filter((x) => x.checked).map((x) => x.value),
@@ -181,3 +218,7 @@ $("open").onclick = async () => {
 $("refresh").onclick = $("back").onclick = inspect;
 document.addEventListener("change", select);
 progress().catch(fail);
+
+$("automationPort").oninput = () => {
+  $("n8n").textContent = ":" + $("automationPort").value;
+};

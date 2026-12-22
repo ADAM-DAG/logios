@@ -15,13 +15,17 @@
           >logios</strong
         ><span> / setup</span><code id="host">localhost</code>
       </header>
+      <nav aria-label="Setup progress">
+        <span aria-current="step">01 Choose</span><i></i><span>02 Install</span
+        ><i></i><span>03 Open</span>
+      </nav>
       <div id="check" role="status">Checking this machine…</div>
       <section id="choose" hidden>
         <h1>What should run here?</h1>
         <p id="intro">
           The dashboard is always included. Pick the services you want to host.
         </p>
-        <div class="card">
+        <div class="card modes">
           <label
             ><input name="mode" type="radio" value="docker" /><span
               >Self-hosted server<small id="docker">Docker Compose</small></span
@@ -61,10 +65,28 @@
             ><code>Opt-in</code></label
           >
         </div>
-        <p class="hint" id="hint"></p>
+        <p class="hint" id="hint" role="status"></p>
         <details>
           <summary>System details</summary>
           <pre id="details"></pre>
+          <div id="ports" hidden>
+            <label
+              >Dashboard port<input
+                type="number"
+                id="boardPort"
+                required
+                min="1"
+                max="65535"
+            /></label>
+            <label
+              >n8n port<input
+                type="number"
+                id="automationPort"
+                required
+                min="1"
+                max="65535"
+            /></label>
+          </div>
           <p>
             Need a runtime? Install
             <a
@@ -94,6 +116,8 @@
           Keep this terminal open. Downloads can take a few minutes.
         </p>
         <div class="card" id="steps"></div>
+        <div id="health"></div>
+        <p id="address" hidden></p>
         <details>
           <summary>Installation details</summary>
           <pre id="log"></pre>

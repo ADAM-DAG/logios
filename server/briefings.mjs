@@ -57,7 +57,11 @@ export function digest(data, now = Date.now()) {
     .filter((s) => s.status === "down")
     .map((s) => s.name);
   const rest = [
-    waiting ? waiting + " coding threads waiting" : null,
+    waiting
+      ? waiting +
+        (waiting === 1 ? " coding thread waiting" : " coding threads waiting")
+      : null,
+    data.overview?.services.find((s) => s.id === "mail" && s.partial)?.detail,
     unavailable.length ? "Offline: " + unavailable.join(", ") : null,
   ]
     .filter(Boolean)
@@ -68,7 +72,7 @@ export function digest(data, now = Date.now()) {
       ? "Unread mail"
       : data.sources.mail.ok
         ? "No unread mail"
-        : "Mail unavailable",
+        : data.sources.mail.message || "Mail unavailable",
     items,
     rest,
   };

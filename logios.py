@@ -33,6 +33,7 @@ parser.add_argument(
     ],
 )
 parser.add_argument("--services", help="comma-separated ai,voice,automation or core")
+parser.add_argument("--model", choices=["chat", "vision", "both"], default="both")
 parser.add_argument("--phone", default="")
 parser.add_argument("--defer-model", action="store_true", help=argparse.SUPPRESS)
 args = parser.parse_args()
@@ -143,7 +144,12 @@ def configure(selection):
 
 
 def pull_model():
-    for model in ("qwen3:4b-instruct-2507-q4_K_M", "qwen3-vl:2b"):
+    for kind, model in (
+        ("chat", "qwen3:4b-instruct-2507-q4_K_M"),
+        ("vision", "qwen3-vl:2b"),
+    ):
+        if args.command == "model" and args.model not in (kind, "both"):
+            continue
         if (
             args.defer_model
             and subprocess.run(

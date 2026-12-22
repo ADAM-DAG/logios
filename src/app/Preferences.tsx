@@ -1,3 +1,11 @@
+import {
+  CalendarClock,
+  ChevronRight,
+  LayoutGrid,
+  Smartphone,
+  Terminal,
+} from "lucide-react";
+import { selectedSection } from "@/lib/services";
 import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
@@ -11,22 +19,39 @@ export type Options = {
   origin: string | null;
   n8nPort: number;
 };
+const sectionIcons = {
+  schedule: CalendarClock,
+  widgets: LayoutGrid,
+  phone: Smartphone,
+  reports: Terminal,
+};
 function Section({
+  id,
   title,
   detail,
   children,
 }: {
+  id: keyof typeof sectionIcons;
   title: string;
   detail: string;
   children: ReactNode;
 }) {
+  const Icon = sectionIcons[id];
   return (
-    <details className="px-4">
-      <summary className="py-4 cursor-pointer font-medium">
-        {title}
-        <span className="block pl-5 text-t3 text-xs font-normal">{detail}</span>
+    <details
+      id={"setting-" + id}
+      className="group"
+      open={selectedSection === id}
+    >
+      <summary className="flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-card-hover list-none [&::-webkit-details-marker]:hidden">
+        <Icon size={19} strokeWidth={1.6} className="text-t2 shrink-0" />
+        <span className="flex-1 min-w-0">
+          <span className="block font-medium">{title}</span>
+          <span className="block text-xs text-t2 truncate">{detail}</span>
+        </span>
+        <ChevronRight size={14} className="text-t2 group-open:rotate-90" />
       </summary>
-      <div className="grid gap-3 pb-5 text-sm">{children}</div>
+      <div className="grid gap-3 px-4 pb-5 text-sm">{children}</div>
     </details>
   );
 }
@@ -50,9 +75,12 @@ export function Preferences({
   const field = "bg-bg w-full border border-line rounded-md p-2 mt-1 text-base";
   return (
     <>
-      <h2 className="mt-7 mb-3 text-lg font-medium">Personalize Logios</h2>
-      <Card flush className="divide-y divide-line">
+      <h2 className="mb-4 text-xl font-medium tracking-tight">
+        Personalize Logios
+      </h2>
+      <Card flush className="divide-y divide-line overflow-hidden">
         <Section
+          id="schedule"
           title="Daily briefings"
           detail={
             o.schedule.times.length
@@ -70,7 +98,10 @@ export function Preferences({
               className={field}
               placeholder="08:00, 17:30"
               value={times}
-              onChange={(e) => update(e.target.value)}
+              onChange={(e) => {
+                update(e.target.value);
+                tell("");
+              }}
             />
           </label>
           <label>
@@ -78,7 +109,10 @@ export function Preferences({
             <input
               className={field}
               value={zone}
-              onChange={(e) => setZone(e.target.value)}
+              onChange={(e) => {
+                setZone(e.target.value);
+                tell("");
+              }}
             />
           </label>
           <div className="flex gap-3 items-center">
@@ -115,12 +149,14 @@ export function Preferences({
           </div>
         </Section>
         <Section
+          id="widgets"
           title="Home widgets"
           detail="Show a note on your dashboard and iPhone"
         >
           <Widgets edit />
         </Section>
         <Section
+          id="phone"
           title="iPhone & notifications"
           detail={
             o.push
@@ -169,6 +205,7 @@ export function Preferences({
           <p role="status">{push}</p>
         </Section>
         <Section
+          id="reports"
           title="Usage & machines"
           detail={o.reports ? "Local reports enabled" : "Connect a T3 host"}
         >

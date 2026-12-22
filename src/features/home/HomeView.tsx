@@ -1,3 +1,5 @@
+import { Capture } from "./Capture";
+import { Day, Stack, Shortcuts } from "./Overview";
 import { Widgets } from "./Widgets";
 import { motion } from "motion/react";
 import { Limits } from "@/features/limits/Limits";
@@ -17,7 +19,9 @@ import { Usage } from "./Usage";
  * On the right, the glance: limits, machines, tokens, inbox.
  */
 export default function HomeView() {
-  // Without a briefing (Hermes down, or never asked) fall back to the plain queue.
+  const overview = useStore((s) => s.overview);
+  const mail = overview?.services.some((s) => s.id === "mail");
+  const reports = overview?.reports;
   const fallback = useStore((s) => !s.digest && s.digestState !== "loading");
   return (
     <div className="@container h-full overflow-y-auto">
@@ -28,36 +32,56 @@ export default function HomeView() {
         className="mx-auto max-w-[1280px] px-10 pb-24 pt-6 max-lg:px-6 max-sm:px-4 max-sm:pb-32 max-sm:pt-4"
       >
         <motion.div variants={rise}>
-          <Summary />
+          <Day />
+          {(reports || mail) && <Summary />}
         </motion.div>
         <div className="mt-4 grid grid-cols-1 items-start gap-4 @min-[760px]:grid-cols-[minmax(0,1fr)_320px] @min-[960px]:grid-cols-[minmax(0,1fr)_340px] @min-[1200px]:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex min-w-0 flex-col gap-4">
             <Widgets />
-            <motion.div variants={rise}>
-              <Briefing />
-            </motion.div>
-            {fallback && (
+            {mail && (
+              <>
+                <motion.div variants={rise}>
+                  <Briefing />
+                </motion.div>
+                {fallback && (
+                  <motion.div variants={rise}>
+                    <Queue />
+                  </motion.div>
+                )}
+              </>
+            )}
+            {reports && (
               <motion.div variants={rise}>
-                <Queue />
+                <Threads />
               </motion.div>
             )}
             <motion.div variants={rise}>
-              <Threads />
+              <Stack />
+            </motion.div>
+            <motion.div variants={rise}>
+              <Capture />
             </motion.div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <motion.div variants={rise}>
-              <Limits />
-            </motion.div>
-            <motion.div variants={rise}>
               <Machines />
             </motion.div>
             <motion.div variants={rise}>
-              <Usage />
+              <Shortcuts />
             </motion.div>
             <motion.div variants={rise}>
-              <MailToday />
+              <Limits />
             </motion.div>
+            {reports && (
+              <motion.div variants={rise}>
+                <Usage />
+              </motion.div>
+            )}
+            {mail && (
+              <motion.div variants={rise}>
+                <MailToday />
+              </motion.div>
+            )}
           </div>
         </div>
       </motion.div>

@@ -1,0 +1,285 @@
+import {
+  ArrowUpRight,
+  CalendarClock,
+  ChevronRight,
+  LayoutGrid,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  SlidersHorizontal,
+  Terminal,
+} from "lucide-react";
+import { useStore } from "@/lib/store";
+import { icons, settings } from "@/lib/services";
+import { Card, CardHeader, Button, IconButton, Tip, AsciiMark } from "@/ui";
+import { useNow } from "./useNow";
+
+export function Day() {
+  const now = useNow(),
+    refresh = useStore((s) => s.refresh),
+    busy = useStore((s) => s.refreshing);
+  const last = useStore((s) => s.lastSync);
+  const failed = useStore((s) => s.syncError);
+  const today = new Date(now);
+  return (
+    <div className="flex items-center justify-between gap-2 pb-1">
+      <h1 className="text-2xl tracking-tight font-medium max-sm:text-xl">
+        {today.toLocaleDateString("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        })}
+      </h1>
+      <div className="flex shrink-0 items-center gap-2 text-xs text-t2">
+        {last && !failed && (
+          <span className="max-sm:hidden">
+            Checked{" "}
+            {new Date(last).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })}
+          </span>
+        )}
+        <IconButton
+          label="Refresh dashboard"
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
+          <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
+        </IconButton>
+        <IconButton label="Customize Home" onClick={() => settings("widgets")}>
+          <SlidersHorizontal size={16} />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+export function Stack() {
+  const overview = useStore((s) => s.overview);
+  const stale = useStore((s) => s.syncError);
+  if (!overview) return null;
+  const { services, samples, n8nPort } = overview;
+  const editor =
+    n8nPort && ["localhost", "127.0.0.1"].includes(location.hostname)
+      ? "http://localhost:" + n8nPort
+      : null;
+  const up = services.filter((s) => s.status === "up" && !s.partial).length;
+  return (
+    <Card
+      role="region"
+      aria-label="Service health"
+      flush
+      className="overflow-hidden"
+    >
+      <CardHeader
+        title="Services"
+        count={services.length ? up + " / " + services.length : undefined}
+        className="mx-5 mt-5 mb-2"
+        action={
+          <Button variant="ghost" className="-mr-2" onClick={() => settings()}>
+            Manage <ChevronRight size={13} />
+          </Button>
+        }
+      />
+      <div className="divide-y divide-line">
+        {services.length === 0 && (
+          <div className="flex items-center gap-6 px-5 pb-5 pt-1">
+            <div className="flex-1">
+              <p className="text-xl font-medium tracking-tight">
+                Your dashboard is running
+              </p>
+              <p className="mt-1 mb-4 text-sm text-t2">
+                Connect an existing service or reopen setup to run one with
+                Docker.
+              </p>
+              <Button variant="solid" size="md" onClick={() => settings()}>
+                Connect a service
+              </Button>
+            </div>
+            <AsciiMark
+              rows={14}
+              className="text-[8px] text-t2 max-sm:hidden"
+              decode={false}
+            />
+          </div>
+        )}
+        {services.map((service) => {
+          const Icon = icons[service.id] || Terminal;
+          const history = samples.filter((t) => service.id in t.up).slice(-22);
+          const summary =
+            history.filter((t) => t.up[service.id]).length +
+            " of " +
+            history.length +
+            " recent checks passed";
+          return (
+            <div
+              key={service.id}
+              className="flex items-center gap-2 pr-4 hover:bg-card-hover"
+            >
+              <button
+                className="flex items-center gap-3 grow min-w-0 pl-5 py-3.5 text-left"
+                onClick={() => settings(service.id)}
+              >
+                <Icon
+                  className="shrink-0 text-t2"
+                  size={18}
+                  strokeWidth={1.6}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{service.name}</span>
+                  <span className="block truncate text-xs text-t2">
+                    {service.detail}
+                  </span>
+                </span>
+                {history.length > 1 && (
+                  <Tip label={summary}>
+                    <span
+                      className="flex items-center gap-[2px] @max-[559px]:hidden"
+                      aria-label={summary}
+                    >
+                      {history.map((sample) => (
+                        <span
+                          key={sample.at}
+                          className={
+                            "h-4 w-[3px] rounded-sm " +
+                            (sample.up[service.id] ? "bg-t3" : "bg-warn")
+                          }
+                        />
+                      ))}
+                    </span>
+                  </Tip>
+                )}
+                <span className="flex items-center justify-end gap-2 text-xs tabular-nums text-t2 min-w-16">
+                  <span
+                    className={
+                      "size-1.5 rounded-full " +
+                      (stale
+                        ? "bg-t3"
+                        : service.status === "down" || service.partial
+                          ? "bg-warn"
+                          : "bg-ok")
+                    }
+                  />
+                  {stale
+                    ? "Stale"
+                    : service.partial
+                      ? "Partial"
+                      : service.status === "down"
+                        ? "Offline"
+                        : service.latencyMs != null
+                          ? service.latencyMs + " ms"
+                          : "Online"}
+                </span>
+                {!(service.id === "n8n" && editor) && (
+                  <ChevronRight className="shrink-0 text-t3" size={14} />
+                )}
+              </button>
+              {service.id === "n8n" && editor ? (
+                <a
+                  className="p-1 text-t2 hover:text-t1"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Open n8n"
+                  href={editor}
+                >
+                  <ArrowUpRight size={16} />
+                </a>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+export function Shortcuts() {
+  const o = useStore((s) => s.overview);
+  const open = useStore((s) => s.setChatOpen);
+  const go = useStore((s) => s.go);
+  if (!o) return null;
+  const has = (id: string) => o.services.some((s) => s.id === id);
+  const chat = has("hermes") || has("ollama");
+  const rows = [
+    {
+      icon: MessageCircle,
+      title: chat ? "Ask a question" : "Connect AI",
+      action: () => (chat ? open(true) : settings("hermes")),
+    },
+    {
+      icon: Mail,
+      title: has("mail") ? "Open inbox" : "Add an inbox",
+      action: () => (has("mail") ? go("mail") : settings("mail")),
+    },
+    {
+      icon: CalendarClock,
+      title: o.schedule.times.length
+        ? "Daily briefings"
+        : "Schedule a briefing",
+      note: o.schedule.times.join(" · "),
+      action: () => settings("schedule"),
+    },
+    {
+      icon: LayoutGrid,
+      title: "Edit Home widgets",
+      action: () => settings("widgets"),
+    },
+    ...(!o.reports
+      ? [
+          {
+            icon: Terminal,
+            title: "Connect T3 Code",
+            action: () => settings("reports"),
+          },
+        ]
+      : []),
+  ];
+  return (
+    <Card flush>
+      <CardHeader title="Shortcuts" className="mx-5 mt-5 mb-2" />
+      <div className="pb-2">
+        {rows.map(({ title, icon: Icon, action, note }) => (
+          <button
+            key={title}
+            className="w-full flex items-center gap-3 px-5 py-3 hover:bg-card-hover text-sm"
+            onClick={action}
+          >
+            <Icon size={16} strokeWidth={1.6} className="text-t2" />
+            {title}
+            <span className="text-xs text-t2 truncate ml-auto max-w-24">
+              {note}
+            </span>
+            <ChevronRight size={14} className="text-t3" />
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+export function Connect({ mail = false }: { mail?: boolean }) {
+  const Icon = mail ? Mail : Terminal;
+  return (
+    <div className="flex flex-col items-center text-center max-w-sm mx-auto px-6 py-12">
+      <Icon className="text-t2 mb-4" size={28} strokeWidth={1.5} />
+      <h2 className="font-medium text-xl">
+        {mail ? "Connect your inbox" : "Connect T3 Code"}
+      </h2>
+      <p className="mt-2 text-t2 mb-5">
+        {mail
+          ? "Read recent messages and prepare replies. Your mail flags stay unchanged."
+          : "See active threads, usage and plan limits from your own machine."}
+      </p>
+      <Button
+        size="md"
+        variant="solid"
+        onClick={() => settings(mail ? "mail" : "reports")}
+      >
+        {mail ? "Add an inbox" : "Set up reports"}
+        <ChevronRight size={14} />
+      </Button>
+    </div>
+  );
+}

@@ -241,7 +241,13 @@ async function transcribe(c) {
     signal: AbortSignal.timeout(240000),
   });
   if (!response.ok) return c.json({ error: "Transcription failed" }, 422);
-  return c.json({ text: (await response.json()).text });
+  const { text } = await response.json();
+  if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text))
+    return c.json(
+      { error: "No speech detected. Check your microphone and try again." },
+      422,
+    );
+  return c.json({ text });
 }
 app.post("/api/transcribe", transcribe);
 app.post("/v1/audio/transcriptions", (c) => {

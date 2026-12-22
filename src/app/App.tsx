@@ -1,3 +1,4 @@
+import { ConnectionStatus } from "./ConnectionStatus";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Tooltip } from "radix-ui";
 import { Suspense, lazy, useEffect, useRef } from "react";
@@ -28,6 +29,7 @@ const CommandPalette = lazy(() => import("@/features/palette/CommandPalette"));
 const SubscriptionsSheet = lazy(() => import("@/features/limits/SubscriptionsSheet"));
 
 export function App() {
+  const live = useStore((s) => s.live);
   const route = useStore((s) => s.route);
   const go = useStore((s) => s.go);
   const View = views[route];
@@ -66,29 +68,34 @@ export function App() {
       <Tooltip.Provider delayDuration={450} skipDelayDuration={150}>
         <div className="flex h-dvh flex-col">
           <TopBar />
-          <div className="flex min-h-0 flex-1">
-            <main className="relative min-w-0 flex-1">
-              <AnimatePresence initial={false} custom={dir.current}>
-                <motion.div
-                  key={route}
-                  className="absolute inset-0"
-                  custom={dir.current}
-                  variants={page}
-                  initial="enter"
-                  animate="center"
-                  exit="leave"
-                >
-                  <Boundary key={route}>
-                    <Suspense fallback={null}>
-                      <View />
-                    </Suspense>
-                  </Boundary>
-                </motion.div>
-              </AnimatePresence>
-            </main>
-            <ChatFrame />
-          </div>
-          <BottomTabs />
+          <ConnectionStatus />
+          {live && (
+            <>
+              <div className="flex min-h-0 flex-1">
+                <main className="relative min-w-0 flex-1">
+                  <AnimatePresence initial={false} custom={dir.current}>
+                    <motion.div
+                      key={route}
+                      className="absolute inset-0"
+                      custom={dir.current}
+                      variants={page}
+                      initial="enter"
+                      animate="center"
+                      exit="leave"
+                    >
+                      <Boundary key={route}>
+                        <Suspense fallback={null}>
+                          <View />
+                        </Suspense>
+                      </Boundary>
+                    </motion.div>
+                  </AnimatePresence>
+                </main>
+                <ChatFrame />
+              </div>
+              <BottomTabs />
+            </>
+          )}
         </div>
         <Boundary quiet>
           <Suspense fallback={null}>

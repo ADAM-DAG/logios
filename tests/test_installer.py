@@ -1,0 +1,64 @@
+"""Exercise first-install choices without touching Docker or writing owner data."""
+
+import unittest
+from unittest.mock import patch
+
+import installer
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        for target in ("cli", "available", "checks"):
+            mock = patch.object(installer, target)
+            setattr(self, target, mock.start())
+            self.addCleanup(mock.stop)
+        self.available.return_value = True
+        self.checks.return_value = dict(
+            port=8787,
+            automation=5679,
+            existing=False,
+            remote=False,
+            docker=True,
+            selected=[],
+        )
+        self.cli.return_value = "Hermes up\nOllama up\nOther output from Docker\n"
+        self.status = patch.dict(
+            installer.STATUS, dict(stage="installing", steps=[]), clear=True
+        )
+        self.status.start()
+        self.addCleanup(self.status.stop)
+        settings = patch.object(installer, "settings", return_value={})
+        settings.start()
+        self.addCleanup(settings.stop)
+
+    def test_select_ports_and_install_models(self):
+        installer.install("docker", ["ai", "automation"], False, [9012, 9013])
+        self.assertEqual(installer.STATUS["stage"], "ready")
+        self.assertEqual(installer.STATUS["board"], 9012)
+        self.assertEqual(installer.STATUS["health"], ["Hermes up", "Ollama up"])
+        self.assertEqual(
+            [call.args[0] for call in self.cli.call_args_list],
+            ["install", "model", "model", "check"],
+        )
+        env = self.cli.call_args_list[0].kwargs["env"]
+        self.assertEqual(env["LOGIOS_PORT"], "9012")
+        self.assertEqual(env["LOGIOS_N8N_PORT"], "9013")
+
+    def test_remote_ports_match_forwarding(self):
+        self.checks.return_value.update(remote=True)
+        installer.install("docker", [], False, [9001, 9002])
+        self.assertEqual(installer.STATUS["board"], 8787)
+
+    def test_invalid_selection_never_starts_docker(self):
+        installer.install("docker", ["automation"], False, [9050, 9050])
+        self.assertEqual(installer.STATUS["stage"], "failed")
+        self.available.return_value = False
+        installer.install("docker", [], False, [9050, 9051])
+        self.assertEqual(installer.STATUS["stage"], "failed")
+        self.cli.assert_not_called()
+
+    def test_existing_install_preserves_ports(self):
+        self.checks.return_value.update(existing=True, selected=["voice"])
+        installer.install("docker", ["voice"], False, [9900, 9901])
+        self.assertEqual(installer.STATUS["board"], 8787)
+        self.assertEqual(self.cli.call_args_list[0].args, ("start",))

@@ -1,13 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react";
-import {
-  AudioLines,
-  Boxes,
-  ChevronRight,
-  Mail,
-  MessageCircle,
-  Network,
-  RefreshCw,
-} from "lucide-react";
+import { icons, selectedSection } from "@/lib/services";
+import { ChevronRight, RefreshCw, LogOut } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
@@ -26,13 +19,6 @@ type Service = {
   }[];
   managed: boolean;
   detail: string;
-};
-const icons: Record<string, typeof Mail> = {
-  mail: Mail,
-  hermes: MessageCircle,
-  ollama: Boxes,
-  n8n: Network,
-  speech: AudioLines,
 };
 const field =
   "w-full bg-bg border border-line rounded-md px-3 py-2 text-base placeholder:text-t3";
@@ -55,7 +41,7 @@ function Connection({
   refresh: () => void;
   n8nPort?: number;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(selectedSection === item.id);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const Icon = icons[item.id];
@@ -78,16 +64,16 @@ function Connection({
     }
   }
   return (
-    <div>
+    <div id={"setting-" + item.id}>
       <button
         className="flex items-center px-4 py-4 gap-3 w-full text-left hover:bg-card-hover"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <Icon size={19} className="text-t2 shrink-0" strokeWidth={1.6} />
-        <span className="flex-1">
+        <span className="min-w-0 flex-1">
           <span className="block font-medium">{item.name}</span>
-          <span className="block text-xs text-t3">{item.detail}</span>
+          <span className="block text-xs text-t2 truncate">{item.detail}</span>
         </span>
         <span className="flex items-center gap-2 text-xs text-t2">
           {item.status !== "unknown" && (
@@ -266,7 +252,8 @@ function Connection({
                 disabled={busy}
                 size="md"
                 onClick={() => {
-                  void save({}, "DELETE");
+                  if (confirm("Disconnect " + item.name + "?"))
+                    void save({}, "DELETE");
                 }}
               >
                 Disconnect
@@ -297,7 +284,12 @@ export function Setup() {
       const data = await res.json();
       setItems(data.services);
       setPrefs(data.preferences);
-      if (force || !data.ready || location.hash === "#services")
+      if (
+        force ||
+        !data.ready ||
+        location.hash === "#services" ||
+        selectedSection
+      )
         setScreen("services");
       else {
         setScreen("app");
@@ -330,18 +322,58 @@ export function Setup() {
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (screen === "services" && selectedSection) {
+      document
+        .getElementById("setting-" + selectedSection)
+        ?.scrollIntoView({ block: "start" });
+    }
+  }, [screen]);
+  async function leave(signOut = false) {
+    setBusy(true);
+    setError("");
+    try {
+      await change(signOut ? "logout" : "ready");
+      if (signOut)
+        for (const k of Object.keys(localStorage))
+          if (k.startsWith("hermes.")) localStorage.removeItem(k);
+      location.replace("/");
+    } catch {
+      setError("Could not reach Logios. Check your connection and try again.");
+      setBusy(false);
+    }
+  }
   if (screen === "app") return <App />;
   return (
     <main className="h-full overflow-y-auto px-5">
       <div
         className={
-          "mx-auto py-[max(40px,10vh)] " +
-          (screen === "services" ? "max-w-xl" : "max-w-sm")
+          "mx-auto " +
+          (screen === "services"
+            ? "max-w-[1040px] py-8 max-sm:py-5"
+            : "max-w-sm py-[max(40px,10vh)]")
         }
       >
-        <div className="mb-9 flex items-center gap-2.5 font-semibold text-lg">
+        <div className="mb-8 flex items-center gap-2.5 font-semibold text-lg">
           <Mark size={22} />
           <Wordmark />
+          {screen === "services" && (
+            <>
+              <span className="font-mono text-xs font-normal text-t2">
+                / settings
+              </span>
+              <Button
+                className="ml-auto"
+                size="md"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void leave(true)}
+              >
+                <LogOut size={14} />
+                Sign out
+              </Button>
+            </>
+          )}
         </div>
         {screen === "loading" && <p role="status">Connecting…</p>}
         {screen === "retry" && (
@@ -382,76 +414,85 @@ export function Setup() {
         )}
         {screen === "services" && (
           <>
-            <div className="flex items-center justify-between mb-2">
-              <h1 className="text-2xl font-medium">Your services</h1>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => load(true)}
-              >
-                <RefreshCw size={14} className={busy ? "animate-spin" : ""} />
-                Refresh
-              </Button>
-            </div>
-            <p className="text-t2 mb-5">
-              Connect what you use. You can change these settings anytime.
-            </p>
-            {items.some((x) => x.id === "n8n" && x.managed) &&
-              prefs?.n8nPort &&
-              ["127.0.0.1", "localhost"].includes(location.hostname) && (
-                <p className="mb-4 text-sm text-t2">
-                  First time using automations?{" "}
-                  <a
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline text-t1"
-                    href={"http://localhost:" + prefs.n8nPort}
+            <div className="grid gap-7 md:grid-cols-2 items-start">
+              <section className="min-w-0">
+                <div className="flex items-center justify-between mb-4">
+                  <h1 className="text-xl font-medium tracking-tight">
+                    Your services
+                  </h1>
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => load(true)}
                   >
-                    Create your n8n owner account ↗
-                  </a>
+                    <RefreshCw
+                      size={14}
+                      className={busy ? "animate-spin" : ""}
+                    />{" "}
+                    Refresh
+                  </Button>
+                </div>
+                <Card flush className="divide-y divide-line overflow-hidden">
+                  {items.map((item) => (
+                    <Connection
+                      key={item.id}
+                      item={item}
+                      n8nPort={prefs?.n8nPort}
+                      refresh={() => load(true)}
+                    />
+                  ))}
+                </Card>
+                <p className="my-4 text-sm text-t2">
+                  {items.filter((i) => i.status === "up").length} connected ·{" "}
+                  {items.filter((i) => i.status === "down").length} offline ·{" "}
+                  {items.filter((i) => i.status === "unknown").length} available
+                  to connect
+                </p>
+                {items.some((x) => x.id === "n8n" && x.managed) &&
+                  prefs?.n8nPort &&
+                  ["127.0.0.1", "localhost"].includes(location.hostname) && (
+                    <p className="mb-4 text-sm text-t2">
+                      First time using automations?{" "}
+                      <a
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-t1"
+                        href={"http://localhost:" + prefs.n8nPort}
+                      >
+                        Create your n8n owner account ↗
+                      </a>
+                    </p>
+                  )}
+              </section>
+              <section className="min-w-0">
+                {prefs && (
+                  <Preferences
+                    options={prefs}
+                    change={change}
+                    refresh={() => load(true)}
+                  />
+                )}
+              </section>
+            </div>
+            <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 mt-6 bg-bg border-t border-line pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <span className="text-sm text-t2 max-sm:hidden">
+                Connections are optional. Change them anytime in Settings.
+              </span>
+              {error && (
+                <p role="alert" className="text-warn">
+                  {error}
                 </p>
               )}
-            <Card flush className="divide-y divide-line overflow-hidden">
-              {items.map((item) => (
-                <Connection
-                  key={item.id}
-                  item={item}
-                  n8nPort={prefs?.n8nPort}
-                  refresh={() => load(true)}
-                />
-              ))}
-            </Card>
-            {prefs && (
-              <Preferences
-                options={prefs}
-                change={change}
-                refresh={() => load(true)}
-              />
-            )}
-            <div className="mt-6 flex justify-between">
               <Button
-                size="md"
-                variant="ghost"
-                onClick={async () => {
-                  await change("logout");
-                  for (const k of Object.keys(localStorage))
-                    if (k.startsWith("hermes.")) localStorage.removeItem(k);
-                  location.reload();
-                }}
-              >
-                Sign out
-              </Button>
-              <Button
+                className="h-10 ml-auto max-sm:w-full"
                 size="md"
                 variant="solid"
-                onClick={async () => {
-                  await change("ready");
-                  location.replace("/");
-                }}
+                disabled={busy}
+                onClick={() => void leave()}
               >
                 Open dashboard <ChevronRight size={14} />
               </Button>
-            </div>
+            </footer>
           </>
         )}
       </div>

@@ -8,6 +8,7 @@ import { useStore, type Store } from "@/lib/store";
  */
 export interface Queued {
   images?: string[];
+  model: string;
   id: string;
   text: string;
   at: number;
@@ -24,7 +25,16 @@ export function send(text: string, images?: string[]) {
   const trimmed = text.trim();
   if (!trimmed) return;
   useQueue.setState((q) => ({
-    items: [...q.items, { id: Math.random().toString(36).slice(2, 9), text: trimmed, images, at: Date.now() }],
+    items: [
+      ...q.items,
+      {
+        id: Math.random().toString(36).slice(2, 9),
+        text: trimmed,
+        images,
+        model: useStore.getState().model,
+        at: Date.now(),
+      },
+    ],
   }));
   useStore.getState().setChatOpen(true);
   drain();
@@ -38,7 +48,7 @@ function drain() {
   if (!next) return;
   draining = true;
   useQueue.setState({ items: rest });
-  s.sendChat(next.text, next.images);
+  s.sendChat(next.text, next.images, next.model);
   draining = false;
 }
 

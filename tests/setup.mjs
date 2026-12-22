@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -7,6 +8,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
+const model = createServer((req, res) => {
+  if (req.url === "/api/tags") {
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({ models: [{ name: "test-vision" }] }));
+  }
+  if (req.url === "/api/chat") {
+    res.setHeader("Content-Type", "application/x-ndjson");
+    res.write(
+      JSON.stringify({ message: { content: "Received the photo" } }) + "\n",
+    );
+    const timer = setTimeout(
+      () => res.end(JSON.stringify({ done: true })),
+      15000,
+    );
+    res.on("close", () => clearTimeout(timer));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
 const root = mkdtempSync(join(tmpdir(), "logios-onboard-"));
 const docker = process.argv.includes("--docker");
 const core = process.argv.includes("--core");
@@ -76,6 +97,7 @@ try {
     if (await page.locator("#back").isVisible())
       console.error(await page.locator("#status").textContent());
     assert.equal(await page.locator("#title").textContent(), "Logios is ready");
+    await page.screenshot({ path: "build/wizard-ready.png" });
     await page.locator("#open").click();
     await page.waitForURL((u) => u.origin !== base);
     await page.locator("input[name=key],header, h1").first().waitFor();
@@ -86,6 +108,14 @@ try {
       200,
     );
     if (!docker) {
+      model.listen(0, "127.0.0.1");
+      await once(model, "listening");
+      await page.getByText("Ollama", { exact: true }).click();
+      await page
+        .getByLabel("Server URL")
+        .fill("http://127.0.0.1:" + model.address().port);
+      await page.getByText("Test and save").click();
+      await page.getByText("test-vision", { exact: true }).waitFor();
       await page.getByText("Daily briefings", { exact: false }).first().click();
       await page.getByPlaceholder("08:00, 17:30").fill("07:30, 18:00");
       await page.getByText("Save schedule").click();
@@ -95,8 +125,18 @@ try {
       await page
         .getByLabel("Widget text")
         .fill("<h1>Focus</h1><p>Finish the first draft</p>");
+      await page.waitForFunction(
+        () =>
+          document.querySelector('img[alt="Widget preview"]')?.naturalWidth ===
+          1092,
+      );
+      await page.getByText("Light", { exact: true }).click();
+      await page.getByText("Dark", { exact: true }).waitFor();
       await page.getByText("Add to Home").click();
       await page.getByText("Daily focus", { exact: true }).waitFor();
+      await page.getByLabel("Hide Daily focus").click();
+      await page.getByLabel("Show Daily focus").click();
+      await page.getByLabel("Hide Daily focus").waitFor();
       await page.screenshot({ path: "build/wizard-preferences.png" });
       await page.getByText("Open dashboard").click();
       await page.waitForFunction(
@@ -104,7 +144,21 @@ try {
           document.querySelector('img[alt="Daily focus"]')?.naturalWidth ===
           1092,
       );
+      await page.locator("[data-splash]").waitFor({ state: "detached" });
+      await page.screenshot({ path: "build/home-phone.png" });
+      await page.setViewportSize({ width: 320, height: 718 });
+      assert(
+        await page.evaluate(
+          () => document.querySelector("main").scrollWidth <= innerWidth,
+        ),
+      );
       await page.setViewportSize({ width: 1250, height: 875 });
+      await page.route("**/api/snapshot", (route) => route.abort());
+      await page.getByLabel("Refresh dashboard").click();
+      await page.getByText(/Server unreachable/).waitFor();
+      await page.unroute("**/api/snapshot");
+      await page.getByText("Retry now").click();
+      await page.getByText(/Server unreachable/).waitFor({ state: "detached" });
       await page
         .locator("header button[aria-pressed]")
         .filter({ hasText: "Ask" })
@@ -113,14 +167,38 @@ try {
         .locator('input[accept^="image/"]')
         .setInputFiles("build/wizard-mobile.png");
       await page.getByLabel("Remove photo").waitFor();
+      await page.getByLabel("Chat model").selectOption("local:test-vision");
       const sent = page.waitForRequest((r) => r.url().endsWith("/api/chat"));
       await page.getByLabel("Send", { exact: true }).click();
       const data = (await sent).postDataJSON();
+      assert.equal(data.model, "local:test-vision");
+      await page
+        .getByText("Received the photo", { exact: false })
+        .first()
+        .waitFor();
+      const stopped = page.waitForResponse((r) => r.url().endsWith("/stop"));
+      await page.getByLabel("Stop reply").click();
+      assert.equal((await stopped).status(), 200);
+      await page.getByLabel("New conversation").waitFor();
+      await page
+        .locator("[data-chat-panel]")
+        .getByLabel("Close", { exact: true })
+        .click();
+      const note = page.getByLabel("Quick note text");
+      await note.fill("Review the draft");
+      await page.getByText("Pin", { exact: true }).click();
+      await page.locator('img[alt="Review the draft"]').waitFor();
+      await page.getByText("Add an inbox", { exact: true }).click();
+      await page.getByLabel("IMAP host").waitFor();
       assert.match(data.images[0].slice(0, 22), /^data:image\/png;base64,/);
     }
     console.log("Installer, private handoff and dashboard passed");
   }
 } finally {
+  if (model.listening) {
+    model.closeAllConnections();
+    model.close();
+  }
   server.kill("SIGINT");
   await browser.close();
 }

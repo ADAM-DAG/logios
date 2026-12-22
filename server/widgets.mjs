@@ -27,7 +27,14 @@ export function board() {
 }
 // Treat all HTML, including model output, as data. Never load a URL or run a script.
 export function blocks(html) {
-  if (typeof html !== "string" || html.length > 16000) throw Error();
+  if (typeof html !== "string" || !html.trim() || html.length > 16000)
+    throw Error();
+  if (!/<[a-z]/i.test(html))
+    return html
+      .split(/\r?\n/)
+      .map((line) => ({ text: line.trim().slice(0, 320), tag: "p" }))
+      .filter((b) => b.text)
+      .slice(0, 32);
   const result = [];
   function walk(node, depth = 0) {
     if (depth > 32 || result.length >= 32) return;
@@ -152,6 +159,7 @@ function put(id, title, html, size) {
       .trim()
       .slice(0, 60),
     html,
+    size,
     ready: true,
     version: randomUUID(),
     createdAt: state.widgets[id]?.createdAt ?? now,
@@ -163,7 +171,21 @@ function put(id, title, html, size) {
   else state.layout.push({ id, size });
   changed();
 }
+function png(c, svg) {
+  const image = new Resvg(svg, {
+    font: { fontFiles, loadSystemFonts: false },
+    fitTo: { mode: "zoom", value: 3 },
+  }).render();
+  c.header("Content-Type", "image/png");
+  return c.body(image.asPng());
+}
 export function attachWidgets(app, run, complete) {
+  app.post("/api/widgets/preview", async (c) => {
+    const { size, html, scheme } = await c.req.json();
+    if (!Object.hasOwn(dimensions, size))
+      return c.json({ error: "Unknown size" }, 400);
+    return png(c, drawing({ html }, size, scheme));
+  });
   app.get("/api/widgets", (c) => c.json(board()));
   app.put("/api/home/widgets", async (c) => {
     const { items } = await c.req.json();
@@ -218,12 +240,7 @@ export function attachWidgets(app, run, complete) {
       );
     }
     if (format !== "image") return c.notFound();
-    const image = new Resvg(svg, {
-      font: { fontFiles, loadSystemFonts: false },
-      fitTo: { mode: "zoom", value: 3 },
-    }).render();
-    c.header("Content-Type", "image/png");
-    return c.body(image.asPng());
+    return png(c, svg);
   });
   app.post("/api/widgets/ask", async (c) => {
     const { id, text, widget, size = "medium" } = await c.req.json();

@@ -1,3 +1,4 @@
+import { readReply } from "./stream.mjs";
 import { randomUUID } from "node:crypto";
 import { streamSSE } from "hono/streaming";
 import { attachWidgets } from "./widgets.mjs";
@@ -32,6 +33,7 @@ export async function complete(
   signal = AbortSignal.timeout(180000),
   images = [],
   choice,
+  publish,
 ) {
   if (choice && !(await modelOptions()).models.some((m) => m.id === choice))
     throw Error("Unavailable model");
@@ -52,7 +54,7 @@ export async function complete(
       signal,
       body: JSON.stringify({
         model: selected || process.env.LOGIOS_VISION_MODEL || "qwen3-vl:2b",
-        stream: false,
+        stream: !!publish,
         think: false,
         messages: [
           {
@@ -64,9 +66,7 @@ export async function complete(
       }),
     });
     if (!res.ok) throw Error();
-    const answer = (await res.json()).message?.content;
-    if (!answer) throw Error();
-    return answer;
+    return readReply(res, publish);
   }
   const response = await request(id, "/v1/chat/completions", {
     method: "POST",
@@ -78,7 +78,7 @@ export async function complete(
         : selected ||
           process.env.LOGIOS_MODEL ||
           "qwen3:4b-instruct-2507-q4_K_M",
-      stream: false,
+      stream: !!publish,
       ...(agent
         ? { model_options: { reasoning_effort: "none" } }
         : { think: false }),
@@ -99,9 +99,7 @@ export async function complete(
     }),
   });
   if (!response.ok) throw Error();
-  const reply = (await response.json()).choices[0].message.content;
-  if (!reply || typeof reply !== "string") throw Error();
-  return reply;
+  return readReply(response, publish);
 }
 export function attach(app) {
   function follow(c, run) {
@@ -109,18 +107,31 @@ export function attach(app) {
     return streamSSE(c, async (stream) => {
       const send = (type) =>
         stream.writeSSE({ data: JSON.stringify({ type, ...run.state }) });
+      let offset = run.state.text.length;
+      const finished = run.state.done;
       await send("state");
-      if (run.state.done) return;
-      const timer = setInterval(
-        () => stream.writeSSE({ data: '{"type":"beat"}' }).catch(() => {}),
-        12000,
-      );
-      try {
-        await run.ready;
+      if (finished) return;
+      if (run.state.done) {
         await send("done");
-      } finally {
-        clearInterval(timer);
+        return;
       }
+      let heartbeat = Date.now();
+      while (!run.state.done && !stream.aborted && !stream.closed) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (run.state.done) break;
+        const text = run.state.text.slice(offset);
+        if (text) {
+          offset += text.length;
+          await stream.writeSSE({
+            data: JSON.stringify({ type: "delta", text }),
+          });
+          heartbeat = Date.now();
+        } else if (Date.now() - heartbeat > 12000) {
+          await stream.writeSSE({ data: '{"type":"beat"}' });
+          heartbeat = Date.now();
+        }
+      }
+      if (!stream.aborted && !stream.closed) await send("done");
     });
   }
   function run(id, task, failure = "Check the agent and model in Services.") {
@@ -134,7 +145,12 @@ export function attach(app) {
     runs.set(id, job);
     job.ready = Promise.resolve()
       .then(() =>
-        task(AbortSignal.any([controller.signal, AbortSignal.timeout(600000)])),
+        task(
+          AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]),
+          (text) => {
+            state.text = text;
+          },
+        ),
       )
       .then((reply) => {
         state.text = reply;
@@ -142,7 +158,9 @@ export function attach(app) {
       .catch(() => {
         state.stopped = controller.signal.aborted;
         state.failed = !state.stopped;
-        state.text = state.stopped ? "Stopped" : failure;
+        state.text = state.stopped
+          ? state.text || "Stopped"
+          : [state.text, failure].filter(Boolean).join("\n\n");
       })
       .finally(() => {
         state.done = true;
@@ -180,13 +198,14 @@ export function attach(app) {
       c,
       run(
         id,
-        (signal) =>
+        (signal, publish) =>
           complete(
             text || "Describe this image.",
             client || session,
             signal,
             images,
             model,
+            publish,
           ),
         images.length
           ? "Image processing failed. Check the vision model in Ollama."
