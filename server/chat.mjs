@@ -3,25 +3,9 @@ import { randomUUID } from "node:crypto";
 import { streamSSE } from "hono/streaming";
 import { attachWidgets } from "./widgets.mjs";
 import { activity } from "./push.mjs";
-import { config, request } from "./plugins.mjs";
+import { request } from "./plugins.mjs";
+import { attachModels, resolveModel } from "./models.mjs";
 
-async function modelOptions() {
-  const models = [];
-  if (config("hermes")) models.push({ id: "hermes", label: "Hermes" });
-  if (config("ollama")) {
-    try {
-      const response = await request("ollama", "/api/tags");
-      if (response.ok)
-        for (const { name } of (await response.json()).models) {
-          if (typeof name === "string")
-            models.push({ id: "local:" + name, label: name });
-        }
-    } catch {
-      /* The dashboard still offers Hermes if Ollama is offline. */
-    }
-  }
-  return { provider: "Logios", models, current: models[0]?.id, efforts: [] };
-}
 let session = randomUUID();
 export function reset() {
   session = randomUUID();
@@ -35,69 +19,68 @@ export async function complete(
   choice,
   publish,
 ) {
-  if (choice && !(await modelOptions()).models.some((m) => m.id === choice))
-    throw Error("Unavailable model");
-  const selected = choice?.startsWith("local:") ? choice.slice(6) : null;
-  const agent =
-    !selected &&
-    config("hermes") &&
-    conversation &&
-    (!images.length || !config("ollama"));
-  const id = agent ? "hermes" : "ollama";
-  if (!config(id)) throw Error("Not connected");
+  const task =
+    conversation === undefined ? "mail" : images.length ? "vision" : "chat";
+  const { id, settings, name } = await resolveModel(task, choice);
+  const agent = id === "hermes";
   const headers = { "Content-Type": "application/json" };
-  if (agent) headers["X-Hermes-Session-Id"] = "logios-" + conversation;
-  if (images.length && !agent) {
-    const res = await request("ollama", "/api/chat", {
-      method: "POST",
-      headers,
-      signal,
-      body: JSON.stringify({
-        model: selected || process.env.LOGIOS_VISION_MODEL || "qwen3-vl:2b",
-        stream: !!publish,
-        think: false,
-        messages: [
-          {
-            role: "user",
-            content: text,
-            images: images.map((image) => image.split(",")[1]),
-          },
-        ],
-      }),
-    });
+  if (agent && conversation)
+    headers["X-Hermes-Session-Id"] = "logios-" + conversation;
+  if (images.length && id === "ollama") {
+    const res = await request(
+      "ollama",
+      "/api/chat",
+      {
+        method: "POST",
+        headers,
+        signal,
+        body: JSON.stringify({
+          model: name,
+          stream: !!publish,
+          think: false,
+          messages: [
+            {
+              role: "user",
+              content: text,
+              images: images.map((image) => image.split(",")[1]),
+            },
+          ],
+        }),
+      },
+      settings,
+    );
     if (!res.ok) throw Error();
     return readReply(res, publish);
   }
-  const response = await request(id, "/v1/chat/completions", {
-    method: "POST",
-    signal,
-    headers,
-    body: JSON.stringify({
-      model: agent
-        ? "hermes-agent"
-        : selected ||
-          process.env.LOGIOS_MODEL ||
-          "qwen3:4b-instruct-2507-q4_K_M",
-      stream: !!publish,
-      ...(agent
-        ? { model_options: { reasoning_effort: "none" } }
-        : { think: false }),
-      messages: [
-        {
-          role: "user",
-          content: images.length
-            ? [
-                { type: "text", text },
-                ...images.map((url) => ({
-                  type: "image_url",
-                  image_url: { url },
-                })),
-              ]
-            : text,
-        },
-      ],
-    }),
-  });
+  const response = await request(
+    id,
+    id === "compatible" ? "/chat/completions" : "/v1/chat/completions",
+    {
+      method: "POST",
+      signal,
+      headers,
+      body: JSON.stringify({
+        model: name,
+        stream: !!publish,
+        ...(id === "ollama" ? { think: false } : {}),
+        messages: [
+          {
+            role: "user",
+            content: images.length
+              ? [
+                  { type: "text", text },
+                  ...images.map((url) => ({
+                    type: "image_url",
+                    image_url: { url },
+                  })),
+                ]
+              : text,
+          },
+        ],
+      }),
+    },
+    settings,
+  );
   if (!response.ok) throw Error();
   return readReply(response, publish);
 }
@@ -134,7 +117,11 @@ export function attach(app) {
       if (!stream.aborted && !stream.closed) await send("done");
     });
   }
-  function run(id, task, failure = "Check the agent and model in Services.") {
+  function run(
+    id,
+    task,
+    failure = "Check your connection and AI defaults in Services.",
+  ) {
     if (typeof id !== "string" || !/^[-a-zA-Z0-9._]{1,120}$/.test(id))
       throw Error();
     if (runs.has(id)) return runs.get(id);
@@ -208,7 +195,7 @@ export function attach(app) {
             publish,
           ),
         images.length
-          ? "Image processing failed. Check the vision model in Ollama."
+          ? "Image processing failed. Check image support and AI defaults."
           : undefined,
       ),
     );
@@ -235,5 +222,5 @@ export function attach(app) {
     reset();
     return c.json({ ok: true });
   });
-  app.get("/api/chat/models", async (c) => c.json(await modelOptions()));
+  attachModels(app);
 }

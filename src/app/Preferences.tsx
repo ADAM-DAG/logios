@@ -1,4 +1,6 @@
+import { Models, describe, type AI } from "./Models";
 import {
+  SlidersHorizontal,
   CalendarClock,
   ChevronRight,
   LayoutGrid,
@@ -20,6 +22,7 @@ export type Options = {
   n8nPort: number;
 };
 const sectionIcons = {
+  models: SlidersHorizontal,
   schedule: CalendarClock,
   widgets: LayoutGrid,
   phone: Smartphone,
@@ -57,10 +60,12 @@ function Section({
 }
 export function Preferences({
   options: o,
+  ai,
   change,
   refresh,
 }: {
   options: Options;
+  ai: AI;
   change: (path: string, body?: object, method?: string) => Promise<any>;
   refresh: () => void;
 }) {
@@ -79,6 +84,17 @@ export function Preferences({
         Personalize Logios
       </h2>
       <Card flush className="divide-y divide-line overflow-hidden">
+        <Section
+          id="models"
+          title="AI defaults"
+          detail={
+            ai.models.length
+              ? "Chat · " + describe(ai, ai.routes.chat)
+              : "Choose models for chat, photos and mail"
+          }
+        >
+          <Models ai={ai} change={change} refresh={refresh} />
+        </Section>
         <Section
           id="schedule"
           title="Daily briefings"

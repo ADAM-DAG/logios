@@ -21,11 +21,20 @@ if (profiles.includes("voice"))
     secret: process.env.SPEECH_KEY,
   };
 export const plugins = {
-  hermes: { name: "Hermes", path: "/health", detail: "Agent chat and replies" },
+  hermes: {
+    name: "Hermes",
+    path: "/v1/models",
+    detail: "Use your agent and its provider",
+  },
   ollama: {
     name: "Ollama",
     path: "/api/tags",
     detail: "Local language models",
+  },
+  compatible: {
+    name: "OpenAI-compatible",
+    path: "/models",
+    detail: "LM Studio, llama.cpp or a hosted API",
   },
   n8n: { name: "n8n", path: "/healthz", detail: "Workflow automation" },
   speech: { name: "Dictation", path: "/health", detail: "Speech to text" },
@@ -51,18 +60,26 @@ export function validate(id, input) {
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== "/"
+    (id !== "compatible" &&
+      url.pathname !== "/" &&
+      !(id === "hermes" && /^\/p\/[a-z0-9_-]+\/?$/i.test(url.pathname)))
   )
     throw Error();
   if (
     url.protocol !== "https:" &&
     !(
       url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+        (["ollama", "hermes", "compatible"].includes(id) &&
+          url.hostname === "host.docker.internal"))
     )
   )
     throw Error();
-  return { url: url.origin, secret };
+  const base = url.pathname.replace(/\/+$/, "");
+  return {
+    url: url.origin + (base || (id === "compatible" ? "/v1" : "")),
+    secret,
+  };
 }
 export function request(id, path, init = {}, settings = config(id)) {
   const headers = { ...init.headers };
@@ -106,10 +123,32 @@ export async function inspect(id, settings = config(id)) {
     } else {
       const res = await request(id, path, {}, settings);
       if (!res.ok) throw Error();
-      if (id === "ollama") {
-        const { models } = await res.json();
+      if (["ollama", "hermes", "compatible"].includes(id)) {
+        const data = await res.json();
+        const names =
+          id === "ollama"
+            ? data.models.map((m) => m.name)
+            : data.data.map((m) => m.id);
+        info.models = [
+          ...new Set(
+            names.filter(
+              (name) =>
+                typeof name === "string" &&
+                /^[^\s\x00-\x1f]{1,256}$/.test(name) &&
+                (!settings.secret || !name.includes(settings.secret)),
+            ),
+          ),
+        ];
+        if (!info.models.length && id !== "ollama") throw Error();
         info.detail =
-          models.map((m) => m.name).join(", ") || "No models installed";
+          id === "hermes"
+            ? "Gateway default" +
+              (info.models.length > 1
+                ? " + " + (info.models.length - 1) + " routes"
+                : "")
+            : info.models.length > 3
+              ? info.models.length + " models available"
+              : info.models.join(", ") || "No models installed";
       } else if (id === "n8n" && settings.secret) {
         const list = await request(
           id,
@@ -154,8 +193,8 @@ function measureCpu() {
 }
 setInterval(measureCpu, 3000).unref();
 
-export async function snapshot() {
-  const checks = await services();
+export async function snapshot(probes) {
+  const checks = (probes ?? (await services())).map(({ models, ...item }) => item);
   const now = Date.now();
   const sources = {};
   for (const id of ["mail", "hermes", "t3", "mac", "tailscale"]) {

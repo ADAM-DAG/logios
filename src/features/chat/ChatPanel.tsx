@@ -206,7 +206,7 @@ function Failed({ message }: { message: ChatMessage }) {
     .map((p) => (p.type === "text" ? p.text : ""))
     .join(" ")
     .trim();
-  const reason = !raw || /failed to fetch|networkerror|load failed/i.test(raw) ? "Couldn't reach Hermes" : raw;
+  const reason = !raw || /failed to fetch|networkerror|load failed/i.test(raw) ? "Couldn't reach the assistant" : raw;
   return (
     <div className="flex h-6 items-center gap-2 text-sm" data-error>
       <AlertCircle size={14} strokeWidth={1.75} className="shrink-0 text-bad" aria-hidden />
@@ -305,7 +305,7 @@ function QueuedMessage({ item }: { item: Queued }) {
 
 function Dots() {
   return (
-    <div role="status" aria-label="Hermes is typing" data-typing className="flex h-[22px] items-center gap-[5px]">
+    <div role="status" aria-label="Assistant is typing" data-typing className="flex h-[22px] items-center gap-[5px]">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
@@ -425,7 +425,7 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
       <Mark size={28} />
       <p className="mt-4 text-base text-t1">
         {offline
-          ? "Hermes can't be reached right now."
+          ? "The assistant is offline."
           : live
             ? "What would you like to work on?"
             : "Ask about mail, threads or limits."}
@@ -461,17 +461,20 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
 
 /* ---------------- Panel ---------------- */
 
+const aiServices = ["hermes", "ollama", "compatible"];
+
 export default function ChatPanel() {
   const chat = useStore((s) => s.chat);
   const typing = useStore((s) => s.hermesTyping);
   const open = useStore((s) => s.chatOpen);
   const live = useStore((s) => s.live);
   const model = useStore((s) => s.model);
+  const [defaults, setDefaults] = useState("AI defaults");
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
-  const connected = useStore((s) => s.overview?.services.some((x) => x.id === "hermes" || x.id === "ollama"));
+  const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
   const offline = useStore(
     (s) =>
-      s.syncError || !s.overview?.services.some((x) => (x.id === "hermes" || x.id === "ollama") && x.status === "up"),
+      s.syncError || !s.overview?.services.some((x) => aiServices.includes(x.id) && x.status === "up"),
   );
   useEffect(() => {
     if (!open || !connected) return;
@@ -481,8 +484,9 @@ export default function ChatPanel() {
       .then((data) => {
         if (!Array.isArray(data.models)) return;
         setModels(data.models);
-        if (!data.models.some((m: { id: string }) => m.id === useStore.getState().model))
-          useStore.setState({ model: "" });
+        const label = (id: string) =>
+          data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
+        setDefaults("Chat · " + label(data.routes.chat) + " / Photos · " + label(data.routes.vision));
       })
       .catch(() => {});
     return () => controller.abort();
@@ -758,11 +762,11 @@ export default function ChatPanel() {
             <Mark size={22} />
             <p className="mt-4 mb-2 font-medium">Connect a chat model</p>
             <p className="text-sm text-t2 mb-4">
-              Add Hermes or Ollama in Services, or enable Local AI in setup. You can still attach a photo or transcribe
+              Connect Hermes, Ollama or an OpenAI-compatible server in Services. You can still attach a photo or transcribe
               audio before sending.
             </p>
             <button
-              onClick={() => settings("hermes")}
+              onClick={() => settings("models")}
               className="rounded-md bg-white text-black py-2 px-3 text-sm font-medium"
             >
               Open services
@@ -779,13 +783,15 @@ export default function ChatPanel() {
               value={model}
               onChange={(event) => useStore.setState({ model: event.target.value })}
             >
-              <option value="">Automatic</option>
+              <option value="">{defaults}</option>
+              {model && !models.some(m => m.id === model) && <option value={model} disabled>Unavailable</option>}
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
             </select>
+            <button type="button" className="underline ml-auto" onClick={()=>settings("models")}>Defaults</button>
           </div>
         )}
         {!empty && connected && !offline && <Chips onFill={fill} />}

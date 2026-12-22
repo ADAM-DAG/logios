@@ -44,6 +44,14 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(env["LOGIOS_PORT"], "9012")
         self.assertEqual(env["LOGIOS_N8N_PORT"], "9013")
 
+    def test_custom_model_install_skips_downloads(self):
+        installer.install("docker", ["ai"], False, None, starter=False)
+        self.assertEqual(installer.STATUS["stage"], "ready")
+        self.assertEqual(
+            [call.args[0] for call in self.cli.call_args_list], ["install", "check"]
+        )
+        self.assertIn("--defer-model", self.cli.call_args_list[0].args)
+
     def test_remote_ports_match_forwarding(self):
         self.checks.return_value.update(remote=True)
         installer.install("docker", [], False, [9001, 9002])

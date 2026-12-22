@@ -5,6 +5,7 @@ services:
     init: true
     ports: ["127.0.0.1:${LOGIOS_PORT:-8787}:8787"]
     volumes: [board:/state]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       N8N_PORT: ${LOGIOS_N8N_PORT:-5679}
       LOGIOS_SERVICES: ${COMPOSE_PROFILES:-}

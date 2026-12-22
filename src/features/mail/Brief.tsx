@@ -15,7 +15,7 @@ const swap = {
 /** Hermes's key points, in a card. Sample mail always has them. */
 export function BriefPoints({ points }: { points: string[] }) {
   return (
-    <Card aria-label="Hermes brief" className="flex gap-3.5 max-sm:p-4" data-brief="ready">
+    <Card aria-label="Mail summary" className="flex gap-3.5 max-sm:p-4" data-brief="ready">
       <Mark size={16} className="mt-1 shrink-0" />
       <ul className="flex min-w-0 flex-col gap-2">
         {points.map((point, i) => (
@@ -51,7 +51,7 @@ export function LiveBrief({ mail }: { mail: Mail }) {
           ) : (
             <Card className="flex items-center gap-3.5 py-4 text-sm text-t2 max-sm:p-4" data-brief="ready">
               <Mark size={16} className="shrink-0" />
-              Hermes had nothing to add.
+              No summary available.
             </Card>
           )
         ) : state === "loading" ? (
@@ -59,7 +59,7 @@ export function LiveBrief({ mail }: { mail: Mail }) {
         ) : state === "error" ? (
           <Card className="flex items-center gap-3.5 py-3 pr-3 max-sm:pl-4" data-brief="error">
             <Mark size={16} className="shrink-0 opacity-40" />
-            <span className="min-w-0 flex-1 text-sm text-t2">Hermes couldn't read this.</span>
+            <span className="min-w-0 flex-1 text-sm text-t2">Check your mail model in AI defaults.</span>
             <Button variant="soft" data-action="brief-retry" onClick={() => askHermes(mail.id)}>
               Try again
             </Button>
@@ -74,7 +74,7 @@ export function LiveBrief({ mail }: { mail: Mail }) {
           >
             <Mark size={16} className="shrink-0 opacity-60 transition-opacity duration-150 group-hover:opacity-100" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-t2 transition-colors duration-150 group-hover:text-t1">
-              Ask Hermes to read this
+              Summarize this email
             </span>
             <Kbd className="max-sm:hidden">H</Kbd>
           </motion.button>
@@ -119,7 +119,7 @@ function Reading({ id }: { id: string }) {
         animate={{ backgroundPosition: ["100% 0%", "0% 0%"] }}
         transition={{ duration: 2.4, repeat: Infinity, ease: "linear" }}
       >
-        {secs < 45 ? "Hermes is reading the conversation" : "Still reading, long threads take a while"}
+        {secs < 45 ? "Summarizing the conversation" : "Still reading, long threads take a while"}
       </motion.span>
       <span className="shrink-0 text-xs tabular-nums text-t4">{elapsed}</span>
     </Card>

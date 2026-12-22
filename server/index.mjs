@@ -1,3 +1,4 @@
+import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
 import { attachDrafts } from "./drafts.mjs";
 import { Hono } from "hono";
@@ -90,13 +91,15 @@ app.post("/api/logout", (c) => {
   deleteCookie(c, "logios", { path: "/" });
   return c.json({ ok: true });
 });
-app.get("/api/services", async (c) =>
-  c.json({
+app.get("/api/services", async (c) => {
+  const all = await services();
+  return c.json({
     ready: !!state.ready,
     preferences: preferences(),
-    services: await services(),
-  }),
-);
+    services: all.map(({ models, ...service }) => service),
+    ai: modelOptions(all),
+  });
+});
 app.post("/api/ready", (c) => {
   state.ready = true;
   persist();
@@ -129,6 +132,11 @@ app.put("/api/services/:id", async (c) => {
       { error: "Could not connect. Check the address and credentials." },
       422,
     );
+  if (
+    config(id)?.url !== settings.url ||
+    config(id)?.secret !== settings.secret
+  )
+    resetRoutes(id);
   state.plugins[id] = settings;
   persist();
   return c.json({ ok: true });
@@ -136,6 +144,7 @@ app.put("/api/services/:id", async (c) => {
 app.delete("/api/services/:id", (c) => {
   const id = c.req.param("id");
   if (id === "mail") return c.json({ error: "Choose a specific mailbox" }, 400);
+  resetRoutes(id);
   delete state.plugins[id];
   persist();
   return c.json({ ok: true });
@@ -143,7 +152,14 @@ app.delete("/api/services/:id", (c) => {
 app.delete("/api/mailboxes/:id", (c) =>
   disconnectMail(c.req.param("id")) ? c.json({ ok: true }) : c.notFound(),
 );
-app.get("/api/snapshot", async (c) => c.json(await snapshot()));
+app.get("/api/snapshot", async (c) => {
+  const all = await services();
+  const data = await snapshot(all);
+  const { models, routes } = modelOptions(all);
+  data.overview.mailModel =
+    models.find((m) => m.id === routes.mail)?.label ?? null;
+  return c.json(data);
+});
 app.put("/api/subscriptions", async (c) => {
   const data = await c.req.json();
   if (

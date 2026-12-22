@@ -323,7 +323,7 @@ export const Composer = forwardRef<
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={offline ? "Chat unavailable" : "Write a message"}
-          aria-label="Message Hermes"
+          aria-label="Message Logios"
           aria-autocomplete="list"
           aria-controls={menuOpen ? menuId : undefined}
           aria-activedescendant={

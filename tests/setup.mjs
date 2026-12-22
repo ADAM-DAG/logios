@@ -83,7 +83,7 @@ try {
     if (!docker) await page.getByText("Dashboard only").click();
     if (core) {
       page.on("dialog", (dialog) => dialog.accept());
-      for (const input of await page.locator("#options input").all())
+      for (const input of await page.locator("#options input[value]").all())
         await input.uncheck();
     }
     mkdirSync("build", { recursive: true });
@@ -116,6 +116,24 @@ try {
         .fill("http://127.0.0.1:" + model.address().port);
       await page.getByText("Test and save").click();
       await page.getByText("test-vision", { exact: true }).waitFor();
+      await page.locator("summary").filter({ hasText: "AI defaults" }).click();
+      await page.locator("#setting-models").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "build/ai-open.png" });
+      await page
+        .getByLabel("Photos", { exact: true })
+        .selectOption("local:test-vision");
+      assert.equal(
+        await page.getByLabel("Mail summaries and drafts").inputValue(),
+        "off",
+      );
+      await page.getByText("Save AI defaults").click();
+      await page.getByText("AI defaults saved").waitFor();
+      await page.locator("#setting-models").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "build/ai-mobile.png" });
+      await page.setViewportSize({ width: 1250, height: 875 });
+      await page.screenshot({ path: "build/ai-settings.png" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator("summary").filter({ hasText: "AI defaults" }).click();
       await page.getByText("Daily briefings", { exact: false }).first().click();
       await page.getByPlaceholder("08:00, 17:30").fill("07:30, 18:00");
       await page.getByText("Save schedule").click();

@@ -21,6 +21,7 @@ import type {
  */
 
 export interface Overview {
+  mailModel?: string | null;
   reports: boolean;
   n8nPort?: number;
   schedule: { times: string[]; zone: string };
@@ -31,7 +32,7 @@ export interface LiveSnapshot {
   overview: Overview;
   generatedAt: number;
   digest: Digest | null;
-  /** Hermes is writing a new briefing right now. */
+  /** Logios is creating a briefing right now. */
   digestRunning: boolean;
   mails: Mail[];
   handled: HandledGroup[];
@@ -81,7 +82,7 @@ const post = <T>(path: string, body?: unknown) =>
 export const api = {
   snapshot: () => json<LiveSnapshot>("/api/snapshot", { signal: AbortSignal.timeout(25000) }),
   mail: (id: string) => json<MailDetail>(`/api/mail/${id}`),
-  /** Ask Hermes to read the conversation. Slow (10 to 60 seconds). */
+  /** Ask Logios to read the conversation. Slow (10 to 60 seconds). */
   brief: (id: string) => post<MailDetail>(`/api/mail/${id}/brief`),
   /** Refresh the briefing. */
   digest: () => post<Digest>("/api/digest"),
@@ -165,15 +166,15 @@ export async function followReply(runId: string, onEvent: (e: ChatEvent) => void
       } else if (res.status === 404 && !open) {
         throw new LostReply("This reply was lost. Try again.");
       } else if (res.status < 500) {
-        throw new LostReply(`Hermes did not answer (${res.status}).`);
+        throw new LostReply(`The assistant did not answer (${res.status}).`);
       } else {
-        throw new Error(`Hermes did not answer (${res.status}).`);
+        throw new Error(`The assistant did not answer (${res.status}).`);
       }
     } catch (e) {
       if (e instanceof LostReply) throw e;
       // The board is restarting or the network dropped. Starting the same
       // reply twice is safe: the server treats it as a reconnect.
-      if (++failures > 8) throw new Error("Hermes isn't reachable right now.");
+      if (++failures > 8) throw new Error("The assistant isn't reachable right now.");
     }
     await wait(Math.min(1000 * 2 ** failures, 15e3));
   }

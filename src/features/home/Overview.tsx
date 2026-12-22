@@ -201,12 +201,12 @@ export function Shortcuts() {
   const go = useStore((s) => s.go);
   if (!o) return null;
   const has = (id: string) => o.services.some((s) => s.id === id);
-  const chat = has("hermes") || has("ollama");
+  const chat = has("hermes") || has("ollama") || has("compatible");
   const rows = [
     {
       icon: MessageCircle,
       title: chat ? "Ask a question" : "Connect AI",
-      action: () => (chat ? open(true) : settings("hermes")),
+      action: () => (chat ? open(true) : settings("models")),
     },
     {
       icon: Mail,

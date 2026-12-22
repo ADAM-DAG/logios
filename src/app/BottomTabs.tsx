@@ -44,7 +44,7 @@ export function BottomTabs() {
           go(t.route);
         }),
       )}
-      {item(chatOpen, "Hermes", MessageCircle, () => setChatOpen(true))}
+      {item(chatOpen, "Ask", MessageCircle, () => setChatOpen(true))}
     </nav>
   );
 }

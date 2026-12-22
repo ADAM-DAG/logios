@@ -18,7 +18,7 @@ const panel = (
 );
 
 /**
- * Where the Hermes chat lives:
+ * Where the Logios chat lives:
  *  - wide screens: docked on the right, pushing the page over
  *  - medium: slides over the page from the right
  *  - phones: full screen, rising from the bottom
@@ -32,7 +32,7 @@ export function ChatFrame() {
   if (wide) {
     return (
       <motion.aside
-        aria-label="Hermes chat"
+        aria-label="Logios chat"
         aria-hidden={!open}
         inert={!open}
         initial={false}
@@ -66,7 +66,7 @@ export function ChatFrame() {
           )}
           <motion.aside
             key="chat"
-            aria-label="Hermes chat"
+            aria-label="Logios chat"
             initial={from}
             animate={to}
             exit={from}

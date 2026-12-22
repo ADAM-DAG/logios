@@ -3,6 +3,7 @@ export const icons: Record<string, typeof Mail> = {
   mail: Mail,
   hermes: MessageCircle,
   ollama: Boxes,
+  compatible: Boxes,
   n8n: Network,
   speech: AudioLines,
 };

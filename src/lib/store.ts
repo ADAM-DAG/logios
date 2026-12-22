@@ -109,7 +109,7 @@ interface UIState {
   /** Phone only: the reader is pushed over the list. */
   readerOpen: boolean;
   hermesTyping: boolean;
-  /** Whether Hermes is writing a new briefing, or the last attempt failed. */
+  /** Whether Logios is creating a briefing, or the last attempt failed. */
   digestState: "idle" | "loading" | "error";
   toasts: Toast[];
 }
@@ -349,7 +349,7 @@ export const useStore = create<Store>((set, get) => ({
     return run;
   },
   requestBrief: async (id) => {
-    if (!get().live) return;
+    if (!get().live || !get().overview?.mailModel) return;
     const mail = get().mails.find((m) => m.id === id);
     if (!mail || mail.briefState === "loading") return;
     const patch = (p: Partial<Mail>) => set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
@@ -384,6 +384,10 @@ export const useStore = create<Store>((set, get) => ({
   draftWithHermes: async (id, instruction) => {
     const mail = get().mails.find((m) => m.id === id);
     if (!mail || mail.drafting || !get().live) return;
+    if (!get().overview?.mailModel) {
+      get().toast("Choose a mail model in AI defaults first.");
+      return;
+    }
     const patch = (p: Partial<Mail>) => set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
     patch({ drafting: true });
     try {
@@ -401,7 +405,7 @@ export const useStore = create<Store>((set, get) => ({
       });
     } catch (e) {
       patch({ drafting: false });
-      get().toast(`Hermes couldn't write the reply: ${(e as Error).message}`);
+      get().toast(`Couldn’t draft a reply. Check AI defaults. ${(e as Error).message}`);
     }
   },
 
@@ -610,7 +614,7 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
       // A fresh reply with nothing yet keeps showing the dots.
       if (!find() && !e.text && !e.activity && !e.done) return;
       patch((m) => ({
-        ...withText(m, e.text || (e.done && !e.failed ? "Hermes sent no reply." : text(m))),
+        ...withText(m, e.text || (e.done && !e.failed ? "No reply received." : text(m))),
         activity: e.activity ?? undefined,
         error: !!e.failed,
       }));

@@ -118,7 +118,7 @@ export default function CommandPalette() {
         run,
       });
 
-    action("act-ask", "Ask Hermes", MessageCircle, () => {
+    action("act-ask", "Ask Logios", MessageCircle, () => {
       s().setChatOpen(true);
       return { focus: "chat" };
     }, <Kbd>⌘J</Kbd>, "chat message talk");
@@ -304,7 +304,7 @@ export default function CommandPalette() {
                       autoFocus
                       value={query}
                       onValueChange={setQuery}
-                      placeholder="Search or ask Hermes"
+                      placeholder="Search or ask Logios"
                       data-palette-input
                       className="h-full min-w-0 flex-1 bg-transparent text-lg text-t1 placeholder:text-t3 focus-visible:outline-none"
                     />
@@ -340,7 +340,7 @@ export default function CommandPalette() {
                           <Item id={ASK} selected={value === ASK} onSelect={askHermes} data-ask>
                             <Mark size={16} />
                             <span className="min-w-0 flex-1 truncate">
-                              <span className="text-t2">Ask Hermes: </span>
+                              <span className="text-t2">Ask Logios: </span>
                               <span className="text-t1">“{q}”</span>
                             </span>
                             <Kbd>↵</Kbd>

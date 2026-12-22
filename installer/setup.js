@@ -3,7 +3,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem("setup");
 history.replaceState(null, "", "/");
 if (token) sessionStorage.setItem("setup", token);
 const [docker, preview] = document.querySelectorAll("input[name=mode]");
-const choices = [...document.querySelectorAll("#options input[type=checkbox]")];
+const choices = [...document.querySelectorAll("#options input[value]")];
 let host;
 async function api(path, body = {}) {
   const r = await fetch("/" + path, {
@@ -33,6 +33,7 @@ function stage(index) {
 }
 function select() {
   if (!host) return;
+  $("starterRow").hidden = !choices.find((x) => x.value === "ai").checked;
   $("ports").hidden = !docker.checked || host.existing || host.remote;
   $("stop").hidden = !docker.checked || !host.existing;
 
@@ -87,6 +88,7 @@ async function inspect() {
     preview.disabled = !host.node;
     docker.checked = !!host.docker;
     preview.checked = !host.docker && !!host.node;
+    $("starter").checked = !host.existing || !host.selected.includes("ai");
     for (const x of choices) {
       x.disabled = false;
       if (host.existing) x.checked = host.selected.includes(x.value);
@@ -197,6 +199,7 @@ $("install").onclick = async () => {
   try {
     await api("install", {
       ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
+      starter: $("starter").checked,
       reports: preview.checked && $("t3").checked,
       mode: docker.checked ? "docker" : "preview",
       choices: choices.filter((x) => x.checked).map((x) => x.value),

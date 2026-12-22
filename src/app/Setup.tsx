@@ -1,3 +1,4 @@
+import type { AI } from "./Models";
 import { useState, useEffect, type FormEvent } from "react";
 import { icons, selectedSection } from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut } from "lucide-react";
@@ -129,6 +130,27 @@ function Connection({
                 Open n8n and create your owner account ↗
               </a>
             )}
+          {item.id === "hermes" && (
+            <p className="text-t2 text-sm">
+              Enter your Hermes gateway URL and API server key. Keep your
+              provider or subscription login in Hermes. Choose its default or a
+              named route in AI defaults.
+            </p>
+          )}
+          {item.id === "compatible" && (
+            <p className="text-t2 text-sm">
+              Enter the API base URL including /v1. The server must support
+              model listing and chat completions. Hosted requests may cost
+              money.
+            </p>
+          )}
+          {["hermes", "ollama", "compatible"].includes(item.id) && (
+            <p className="text-t2 text-sm">
+              Use HTTPS for remote servers. From Docker, use
+              host.docker.internal for services on this machine. Changing a
+              connection clears its saved defaults.
+            </p>
+          )}
           {mail ? (
             <>
               {item.mailboxes?.map((box) => (
@@ -194,7 +216,11 @@ function Connection({
               required={!(item.id === "n8n" && item.managed)}
               type="url"
               aria-label="Server URL"
-              placeholder="https://service.example.org"
+              placeholder={
+                item.id === "compatible"
+                  ? "http://host.docker.internal:1234/v1"
+                  : "https://service.example.org"
+              }
               name="url"
             />
           )}
@@ -268,6 +294,7 @@ function Connection({
 
 export function Setup() {
   const [screen, setScreen] = useState("loading");
+  const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
   const [items, setItems] = useState<Service[]>([]);
   const [error, setError] = useState("");
@@ -283,6 +310,7 @@ export function Setup() {
       if (!res.ok) throw Error();
       const data = await res.json();
       setItems(data.services);
+      setAi(data.ai);
       setPrefs(data.preferences);
       if (
         force ||
@@ -465,8 +493,9 @@ export function Setup() {
                   )}
               </section>
               <section className="min-w-0">
-                {prefs && (
+                {prefs && ai && (
                   <Preferences
+                    ai={ai}
                     options={prefs}
                     change={change}
                     refresh={() => load(true)}

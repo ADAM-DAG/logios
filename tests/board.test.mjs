@@ -13,6 +13,7 @@ test("private install, login, connectors, media, persistent state and revocation
     res.end(
       JSON.stringify({
         ok: true,
+        data: [{ id: "hermes-agent" }],
         text: "test audio",
         choices: [{ message: { content: "test reply" } }],
       }),

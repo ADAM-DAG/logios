@@ -23,7 +23,8 @@
       <section id="choose" hidden>
         <h1>What should run here?</h1>
         <p id="intro">
-          The dashboard is always included. Pick the services you want to host.
+          Already use Hermes or another model server? Leave Local AI off and
+          connect it in Services.
         </p>
         <div class="card modes">
           <label
@@ -34,8 +35,14 @@
           <div id="options">
             <label
               ><input type="checkbox" value="ai" checked /><span
-                >Local AI<small
-                  >Hermes and Ollama · chat and images</small
+                >Local AI<small>Hermes and Ollama on this server</small></span
+              ><code>Local</code></label
+            >
+            <label id="starterRow"
+              ><input type="checkbox" id="starter" checked /><span
+                >Download starter models<small
+                  >Qwen3 for Hermes and mail, Qwen3-VL for photos. Skip to pick
+                  your own in AI defaults.</small
                 ></span
               ><code>4B + 2B</code></label
             >

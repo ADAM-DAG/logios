@@ -125,7 +125,7 @@ def cli(*args, capture=False, env=None):
 
 def health(output):
     # Project only known status labels. Never forward process logs to the browser.
-    labels = ("Hermes", "Ollama", "Dictation", "n8n", "Mail")
+    labels = ("Hermes", "Ollama", "OpenAI-compatible", "Dictation", "n8n", "Mail")
     return [
         line
         for line in output.splitlines()
@@ -145,7 +145,7 @@ def stop():
         )
 
 
-def install(mode, choices, reports, ports):
+def install(mode, choices, reports, ports, starter=True):
     global CHILD
     try:
         step("Checking your host")
@@ -231,7 +231,7 @@ def install(mode, choices, reports, ports):
                         LOGIOS_N8N_PORT=str(host["automation"]),
                     ),
                 )
-            if "ai" in choices:
+            if "ai" in choices and starter:
                 for kind, title in (
                     ("chat", "Preparing Qwen3 for chat"),
                     ("vision", "Preparing Qwen3-VL for images"),
@@ -277,7 +277,7 @@ def install(mode, choices, reports, ports):
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         phase = STATUS["steps"][-1]
         hint = (
-            "Check the network and free space on the Docker host. Reopen setup to resume the download."
+            "Check the network and free space on the Docker host. Reopen setup and select Download starter models to retry."
             if "Qwen" in phase
             else (
                 "Check your internet connection and npm installation, then retry."
@@ -413,7 +413,13 @@ class Handler(BaseHTTPRequestHandler):
             STATUS.update(stage="installing", steps=[], error="", health=[], warning="")
             threading.Thread(
                 target=install,
-                args=(mode, choices, data.get("reports") is True, ports),
+                args=(
+                    mode,
+                    choices,
+                    data.get("reports") is True,
+                    ports,
+                    data.get("starter", True) is True,
+                ),
                 daemon=True,
             ).start()
             self.send({"ok": True})
