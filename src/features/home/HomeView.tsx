@@ -51,8 +51,15 @@ export default function HomeView() {
                 )}
               </>
             )}
+            <ConnectionCard id="enkrio" />
             <ConnectionCard id="vikunja" />
             <ConnectionCard id="github" />
+            <ConnectionCard id="gitea" />
+            {Object.keys(overview?.panels ?? {})
+              .filter((id) => id.startsWith("custom-"))
+              .map((id) => (
+                <ConnectionCard key={id} id={id} />
+              ))}
             {reports && (
               <motion.div variants={rise}>
                 <Threads />
@@ -66,6 +73,9 @@ export default function HomeView() {
             </motion.div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
+            <ConnectionCard id="kuma" />
+            <ConnectionCard id="restic" />
+            <ConnectionCard id="proxmox" />
             <ConnectionCard id="homeassistant" />
             <motion.div variants={rise}>
               <Machines />

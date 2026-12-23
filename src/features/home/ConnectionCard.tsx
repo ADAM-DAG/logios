@@ -9,7 +9,12 @@ import { useStore } from "@/lib/store";
 import { Button, Card, CardHeader } from "@/ui";
 import { useNow } from "./useNow";
 
-const titles = {
+const titles: Record<string, string> = {
+  enkrio: "Enkrio",
+  restic: "Restic backups",
+  kuma: "Uptime Kuma",
+  proxmox: "Proxmox VE",
+  gitea: "Gitea pull requests",
   github: "Pull requests",
   vikunja: "Upcoming tasks",
   homeassistant: "Home Assistant",
@@ -27,49 +32,84 @@ function rowValue(row: ConnectionRow, now: number) {
   return dayLabel(row.due) + " · " + clock(row.due);
 }
 
-export function ConnectionCard({ id }: { id: keyof typeof titles }) {
+export function ConnectionCard({ id }: { id: string }) {
   const panel = useStore((s) => s.overview?.panels?.[id]);
   const stale = useStore((s) => s.syncError);
   const [expanded, setExpanded] = useState(false);
   const now = useNow();
   if (!panel) return null;
-  const Icon = icons[id];
-  const short = id === "homeassistant" ? 6 : 3;
-  const source =
-    id === "github"
-      ? "GitHub"
-      : id === "vikunja"
-        ? "Vikunja"
-        : "Home Assistant";
+  const Icon = icons[id] ?? icons.custom;
+  const short = ["homeassistant", "proxmox"].includes(id) ? 6 : 3;
+  const source = panel.name;
+  const title = titles[id] ?? source;
+  if (panel.shortcut)
+    return (
+      <motion.div variants={rise}>
+        <Card
+          flush
+          role="region"
+          aria-label={title}
+          className="flex items-center px-5 gap-3"
+        >
+          <a
+            href={panel.href}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 min-w-0 flex-1 py-4 font-medium"
+          >
+            <span className="truncate">{title}</span>{" "}
+            <ArrowUpRight size={16} className="shrink-0 text-t2" />
+          </a>
+          <Button
+            variant="ghost"
+            className="-mr-2"
+            aria-label={"Manage " + source}
+            onClick={() => settings(id)}
+          >
+            Manage
+          </Button>
+        </Card>
+      </motion.div>
+    );
   return (
     <motion.div variants={rise}>
-      <Card
-        flush
-        role="region"
-        aria-label={titles[id]}
-        className="overflow-hidden"
-      >
+      <Card flush role="region" aria-label={title} className="overflow-hidden">
         <CardHeader
-          title={titles[id]}
-          className="mx-5 mt-5 mb-2"
+          title={title}
+          className="mx-5 mt-5 mb-2 [&>h2]:truncate"
           action={
-            <a
-              href={panel.href}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={"Open " + source}
-              className="flex items-center gap-1 text-xs text-t2 hover:text-t1 py-2"
-            >
-              {id !== "homeassistant" && source}
-              <ArrowUpRight size={15} />
-            </a>
+            panel.href ? (
+              <a
+                href={panel.href}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={"Open " + source}
+                className="flex items-center gap-1 text-xs text-t2 hover:text-t1 py-2"
+              >
+                {["github", "vikunja"].includes(id) && source}
+                <ArrowUpRight size={15} />
+              </a>
+            ) : id === "enkrio" ? (
+              <a
+                href="https://enkrio.com"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-t2 hover:text-t1"
+              >
+                Enkrio.com ↗
+              </a>
+            ) : null
           }
         />
         {panel.rows.length === 0 && (
           <p className="px-5 py-3 text-t2">
-            {id === "github"
-              ? "No open pull requests"
-              : "No open tasks with due dates"}
+            {id === "enkrio"
+              ? "No open tasks"
+              : id === "kuma"
+                ? "No published monitors"
+                : id === "vikunja"
+                  ? "No open tasks with due dates"
+                  : "No open pull requests"}
           </p>
         )}
         <ul className="divide-y divide-line">
@@ -78,7 +118,7 @@ export function ConnectionCard({ id }: { id: keyof typeof titles }) {
             const value = rowValue(row, now);
             const body = (
               <>
-                {id !== "homeassistant" && (
+                {["github", "gitea", "vikunja", "enkrio"].includes(id) && (
                   <Icon
                     size={17}
                     strokeWidth={1.6}
@@ -92,6 +132,11 @@ export function ConnectionCard({ id }: { id: keyof typeof titles }) {
                   >
                     {row.title}
                   </span>
+                  {row.at && (
+                    <span className="block text-xs text-t2">
+                      {new Date(row.at).toLocaleString()}
+                    </span>
+                  )}
                   {row.note && (
                     <span className="block truncate text-xs text-t2">
                       {row.note}
@@ -150,25 +195,26 @@ export function ConnectionCard({ id }: { id: keyof typeof titles }) {
           <span>
             {stale ? "Last known state" : "Checked"} {clock(panel.checkedAt)}
           </span>
-          {panel.rows.length > short ? (
-            <Button
-              className="-mr-2"
-              variant="ghost"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? (
-                <>
-                  Show less <ChevronUp size={13} />
-                </>
-              ) : (
-                <>
-                  Show {panel.rows.length - short} more{" "}
-                  <ChevronDown size={13} />
-                </>
-              )}
-            </Button>
-          ) : (
+          <div className="flex items-center">
+            {panel.rows.length > short && (
+              <Button
+                className="-mr-2"
+                variant="ghost"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? (
+                  <>
+                    Show less <ChevronUp size={13} />
+                  </>
+                ) : (
+                  <>
+                    Show {panel.rows.length - short} more{" "}
+                    <ChevronDown size={13} />
+                  </>
+                )}
+              </Button>
+            )}
             <Button
               className="-mr-2"
               variant="ghost"
@@ -177,7 +223,7 @@ export function ConnectionCard({ id }: { id: keyof typeof titles }) {
             >
               Manage
             </Button>
-          )}
+          </div>
         </div>
       </Card>
     </motion.div>

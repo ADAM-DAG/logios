@@ -1,5 +1,9 @@
 import { attachMonitor } from "./monitor.mjs";
-import { connections, ConnectionError } from "./connections.mjs";
+import {
+  connections,
+  ConnectionError,
+  discoverFields,
+} from "./connections.mjs";
 import { attachHistory, historySummary } from "./history.mjs";
 import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
@@ -9,7 +13,8 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { cardId, customId, editTarget, provider } from "./providers.mjs";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { key, randomKey, read, save, state, persist } from "./state.mjs";
 import {
   config,
@@ -64,7 +69,18 @@ app.use("*", async (c, next) => {
   await next();
 });
 app.use("*", bodyLimit({ maxSize: 18 * 1024 * 1024 }));
-app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/health", (c) => {
+  const challenge = c.req.query("challenge");
+  if (challenge && /^[a-f0-9]{64}$/.test(challenge)) {
+    return c.json({
+      ok: true,
+      proof: createHmac("sha256", key())
+        .update("service-check:" + challenge)
+        .digest("hex"),
+    });
+  }
+  return c.json({ ok: true });
+});
 app.post("/api/login", async (c) => {
   const input = await c.req.json();
   const ticket = read("setup-ticket", null);
@@ -92,7 +108,7 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 attachWebPush(app);
-attachMonitor(app, plugins);
+attachMonitor(app);
 app.post("/api/logout", (c) => {
   forgetBrowser(c);
   deleteCookie(c, "logios", { path: "/" });
@@ -106,9 +122,9 @@ app.get("/api/services", async (c) => {
       ...preferences(),
       history: historySummary(),
       dashboardOnly: process.env.LOGIOS_SERVICES === undefined,
-      cards: Object.entries(connections)
-        .filter(([id]) => config(id))
-        .map(([id, { name }]) => ({
+      cards: all
+        .filter((s) => cardId(s.id) && config(s.id))
+        .map(({ id, name }) => ({
           id,
           name,
           visible: !state.hiddenCards?.includes(id),
@@ -120,16 +136,11 @@ app.get("/api/services", async (c) => {
         service.status === "up"
       )
         service.partial = true;
-      if (!Object.hasOwn(connections, service.id)) return service;
-      const settings = config(service.id);
-      if (!settings) return service;
-      // Prefill only the non-secret target on edit. Tokens are write-only.
+      if (!cardId(service.id)) return service;
       return {
         ...service,
-        target:
-          service.id === "github"
-            ? { repo: settings.repo }
-            : { url: settings.url, entities: settings.entities },
+        form: connections[provider(service.id)],
+        target: editTarget(service.id, config(service.id)),
       };
     }),
     ai: modelOptions(all),
@@ -140,10 +151,61 @@ app.post("/api/ready", (c) => {
   persist();
   return c.json({ ok: true });
 });
+app.post("/api/services/discover", async (c) => {
+  try {
+    return c.json({
+      ok: true,
+      paths: await discoverFields(await c.req.json(), request),
+    });
+  } catch (error) {
+    return c.json(
+      {
+        error:
+          error instanceof ConnectionError
+            ? error.message
+            : "Could not read JSON. Check your URL and credentials.",
+      },
+      422,
+    );
+  }
+});
+app.put("/api/reports/restic", async (c) => {
+  const { latest } = await c.req.json();
+  if (
+    !Number.isSafeInteger(latest) ||
+    latest <= 0 ||
+    latest > Date.now() + 300000
+  )
+    return c.json({ error: "Invalid snapshot time." }, 400);
+  const old = config("restic");
+  if (!old)
+    return c.json({ error: "Add Restic before reporting snapshots." }, 409);
+  if (latest < old.latest)
+    return c.json({ error: "A newer snapshot is already recorded." }, 409);
+  state.plugins.restic = { ...old, latest };
+  persist();
+  return c.json({ ok: true });
+});
+
 app.put("/api/services/:id", async (c) => {
-  const id = c.req.param("id"),
+  const name = c.req.param("id"),
     input = await c.req.json();
-  if (!Object.hasOwn(plugins, id)) return c.notFound();
+  const id = name === "custom" ? "custom-" + randomUUID() : name;
+  if (!Object.hasOwn(plugins, id) && !customId(id)) return c.notFound();
+  const replace = c.req.query("replace");
+  const testing = c.req.query("test") === "1";
+  if ((testing || replace) && !cardId(id))
+    return c.json({ error: "Choose a dashboard connection." }, 400);
+  const original = config(id);
+  if (replace && (!cardId(replace) || !config(replace) || original))
+    return c.json(
+      {
+        error:
+          "Choose an unused service and an existing connection to replace.",
+      },
+      409,
+    );
+  const previous = replace ? config(replace) : undefined;
   let settings;
   try {
     settings =
@@ -177,6 +239,16 @@ app.put("/api/services/:id", async (c) => {
       );
     }
   }
+  if (id === "restic" && original?.latest)
+    settings.latest = Math.max(original.latest, settings.latest || 0);
+  if (replace && id === "restic" && !settings.latest)
+    return c.json(
+      {
+        error:
+          "Import a snapshot list before replacing a connection with Restic.",
+      },
+      400,
+    );
   const probe = await inspect(id, settings);
   if (probe.incomplete)
     return c.json(
@@ -186,13 +258,33 @@ app.put("/api/services/:id", async (c) => {
       },
       422,
     );
-  if (probe.status !== "up" && Object.hasOwn(connections, id))
+  if (probe.status !== "up" && cardId(id))
     return c.json({ error: probe.detail }, 422);
   if (probe.status !== "up")
     return c.json(
       { error: "Could not connect. Check the address and credentials." },
       422,
     );
+  if (testing) return c.json({ ok: true, id: name, partial: !!probe.partial });
+  if (
+    cardId(id) &&
+    (config(id) !== original || (replace && config(replace) !== previous))
+  )
+    return c.json({ error: "Connection changed. Refresh and retry." }, 409);
+  if (
+    customId(id) &&
+    !original &&
+    !customId(replace) &&
+    Object.keys(state.plugins).filter(customId).length >= 24
+  )
+    return c.json({ error: "Up to 24 custom services are supported." }, 409);
+  if (replace) {
+    delete state.plugins[replace];
+    if (state.hiddenCards)
+      state.hiddenCards = state.hiddenCards.map((k) =>
+        k === replace ? id : k,
+      );
+  }
   if (
     config(id)?.url !== settings.url ||
     config(id)?.secret !== settings.secret
@@ -200,11 +292,11 @@ app.put("/api/services/:id", async (c) => {
     resetRoutes(id);
   state.plugins[id] = settings;
   persist();
-  return c.json({ ok: true });
+  return c.json({ ok: true, id, partial: !!probe.partial });
 });
 app.delete("/api/services/:id", (c) => {
   const id = c.req.param("id");
-  if (!Object.hasOwn(plugins, id)) return c.notFound();
+  if (!Object.hasOwn(plugins, id) && !customId(id)) return c.notFound();
   if (id === "mail") return c.json({ error: "Choose a specific mailbox" }, 400);
   resetRoutes(id);
   delete state.plugins[id];
@@ -215,7 +307,7 @@ app.delete("/api/services/:id", (c) => {
 });
 app.put("/api/home/connections/:id", async (c) => {
   const id = c.req.param("id");
-  if (!Object.hasOwn(connections, id) || !config(id)) return c.notFound();
+  if (!cardId(id) || !config(id)) return c.notFound();
   const { visible } = await c.req.json();
   if (typeof visible !== "boolean")
     return c.json({ error: "Choose whether to show the card." }, 400);

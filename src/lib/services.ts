@@ -1,5 +1,11 @@
 import {
   AudioLines,
+  ListTodo,
+  Activity,
+  DatabaseBackup,
+  Server,
+  Plug,
+  GitBranch,
   Boxes,
   GitPullRequest,
   House,
@@ -9,6 +15,12 @@ import {
   Network,
 } from "lucide-react";
 export const icons: Record<string, typeof Mail> = {
+  enkrio: ListTodo,
+  custom: Plug,
+  kuma: Activity,
+  restic: DatabaseBackup,
+  proxmox: Server,
+  gitea: GitBranch,
   mail: Mail,
   github: GitPullRequest,
   vikunja: ListChecks,
@@ -24,5 +36,5 @@ export function settings(section = "") {
   location.reload();
 }
 export const selectedSection = location.hash.match(
-  /^#services\/([a-z]+)$/,
+  /^#services\/([a-z0-9-]+)$/,
 )?.[1];

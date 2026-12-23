@@ -1,3 +1,4 @@
+import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
 import { useState, useEffect, type FormEvent } from "react";
@@ -8,10 +9,7 @@ import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
 import { App } from "./App";
 
-type Service = {
-  id: string;
-  name: string;
-  status: "unknown" | "up" | "down";
+type Service = IntegrationItem & {
   mailboxes?: {
     id: string;
     label: string;
@@ -20,11 +18,13 @@ type Service = {
     sending: boolean;
   }[];
   managed: boolean;
-  partial?: boolean;
-  target?: { repo?: string; url?: string; entities?: string[] };
-  detail: string;
 };
 const keywords: Record<string, string> = {
+  enkrio: "tasks projects productivity mcp checklist",
+  restic: "backup snapshots",
+  kuma: "uptime monitors",
+  proxmox: "virtual machines containers",
+  gitea: "git repositories pull requests",
   github: "pull requests repo",
   vikunja: "tasks deadlines",
   homeassistant: "smart home sensors devices",
@@ -60,9 +60,7 @@ function Connection({
   const [busy, setBusy] = useState(false);
   const Icon = icons[item.id];
   const mail = item.id === "mail";
-  const github = item.id === "github";
-  const vikunja = item.id === "vikunja";
-  const home = item.id === "homeassistant";
+
   async function save(
     values: object,
     method: string,
@@ -131,9 +129,6 @@ function Connection({
             );
           }}
         >
-          {item.status === "down" && (home || github || vikunja) && (
-            <p className="text-sm text-warn">{item.detail}</p>
-          )}
           {item.managed && (
             <p className="text-t2 text-sm">
               Managed by Docker Compose.{" "}
@@ -174,25 +169,6 @@ function Connection({
               Use HTTPS for remote servers. From Docker, use
               host.docker.internal for services on this machine. Changing a
               connection clears its saved defaults.
-            </p>
-          )}
-          {github && (
-            <p className="text-sm text-t2">
-              Show the five most recently updated open pull requests. For
-              private repositories, use a fine-grained token with read access to
-              pull requests for this repository.
-            </p>
-          )}
-          {vikunja && (
-            <p className="text-sm text-t2">
-              Use the server root and a token with Tasks → Read all. Home shows
-              the next five unfinished tasks with due dates.
-            </p>
-          )}
-          {home && (
-            <p className="text-sm text-t2">
-              Use a long-lived token from a dedicated user. Logios reads the
-              selected states only. It never controls devices.
             </p>
           )}
           {mail ? (
@@ -254,17 +230,6 @@ function Connection({
                 placeholder="Your email address"
               />
             </>
-          ) : github ? (
-            <input
-              required
-              className={field}
-              name="repo"
-              aria-label="GitHub repository"
-              placeholder="owner/repository"
-              defaultValue={item.target?.repo}
-              autoCapitalize="none"
-              spellCheck={false}
-            />
           ) : (
             <input
               className={field}
@@ -275,49 +240,19 @@ function Connection({
               placeholder={
                 item.id === "compatible"
                   ? "http://host.docker.internal:1234/v1"
-                  : vikunja
-                    ? "https://tasks.example.org"
-                    : home
-                      ? "https://home.example.org"
-                      : "https://service.example.org"
+                  : "https://service.example.org"
               }
               name="url"
             />
-          )}
-          {home && (
-            <label className="grid gap-1.5 text-sm text-t2">
-              Entity IDs · up to six, separated by commas
-              <textarea
-                required
-                name="entities"
-                className={field + " text-t1 resize-y"}
-                rows={2}
-                defaultValue={item.target?.entities?.join(", ")}
-                aria-label="Entity IDs"
-                placeholder="sensor.office_temperature, light.kitchen"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-            </label>
           )}
           <input
             className={field}
             type="password"
             autoComplete="new-password"
             name="secret"
-            required={mail || home || vikunja}
+            required={mail}
             aria-label="Credential"
-            placeholder={
-              mail
-                ? "App password"
-                : github
-                  ? "Token for private repositories"
-                  : home
-                    ? "Long-lived access token"
-                    : vikunja
-                      ? "API token"
-                      : "API key, if required"
-            }
+            placeholder={mail ? "App password" : "API key, if required"}
           />
           {mail && (
             <details>
@@ -384,16 +319,34 @@ export function Setup() {
   const [prefs, setPrefs] = useState<Options>();
   const [items, setItems] = useState<Service[]>([]);
   const [filter, setFilter] = useState("");
+  const [category, setCategory] = useState("All");
+  const [adding, setAdding] = useState(0);
+  const shortcuts = items.filter((i) => i.shortcut).length;
   const query = filter.trim().toLowerCase();
+  const group = (s: Service) =>
+    s.form?.category ??
+    (["mail", "n8n"].includes(s.id) ? "Productivity" : "AI & voice");
+  const priority = (s: Service) =>
+    s.id === "enkrio" ? 0 : s.id === "custom" ? 2 : 1;
+
   const matches = items
+    .filter(
+      (s) =>
+        category === "All" ||
+        (category === "Connected"
+          ? s.status !== "unknown"
+          : group(s) === category),
+    )
     .filter((item) =>
-      [item.name, item.detail, keywords[item.id]]
+      [item.name, item.detail, item.form?.detail, keywords[item.id]]
         .join(" ")
         .toLowerCase()
         .includes(query),
     )
     .sort(
-      (a, b) => Number(a.status === "unknown") - Number(b.status === "unknown"),
+      (a, b) =>
+        Number(a.status === "unknown") - Number(b.status === "unknown") ||
+        priority(a) - priority(b),
     );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -488,7 +441,7 @@ export function Setup() {
           <Wordmark />
           {screen === "services" && (
             <>
-              <span className="font-mono text-xs font-normal text-t2">
+              <span className="font-mono text-xs font-normal text-t2 max-[360px]:hidden">
                 / settings
               </span>
               <Button
@@ -551,6 +504,17 @@ export function Setup() {
                   </h1>
                   <Button
                     variant="ghost"
+                    className="ml-auto"
+                    onClick={() => {
+                      setFilter("");
+                      setCategory("Custom");
+                      setAdding(adding + 1);
+                    }}
+                  >
+                    + Custom
+                  </Button>
+                  <Button
+                    variant="ghost"
                     disabled={busy}
                     onClick={() => load(true, true)}
                   >
@@ -558,7 +522,7 @@ export function Setup() {
                       size={14}
                       className={busy ? "animate-spin" : ""}
                     />{" "}
-                    Refresh
+                    <span className="max-[360px]:sr-only">Refresh</span>
                   </Button>
                 </div>
                 <div className="flex items-center gap-2 rounded-md border border-line bg-raise px-3 mb-3 focus-within:border-line-2">
@@ -582,6 +546,29 @@ export function Setup() {
                       <X size={15} />
                     </button>
                   )}
+                  <select
+                    aria-label="Service category"
+                    className="border-l border-line pl-2 max-w-[42%] bg-raise text-t2 text-sm"
+                    value={category}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setAdding(0);
+                    }}
+                  >
+                    {[
+                      "All",
+                      "Connected",
+                      "Productivity",
+                      "Code",
+                      "Infrastructure",
+                      "AI & voice",
+                      "Custom",
+                    ].map((c) => (
+                      <option key={c} value={c}>
+                        {c === "All" ? "All services" : c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <Card flush className="divide-y divide-line overflow-hidden">
                   {matches.length === 0 && (
@@ -589,18 +576,44 @@ export function Setup() {
                       No matching services
                     </p>
                   )}
-                  {matches.map((item) => (
-                    <Connection
-                      key={item.id}
-                      item={item}
-                      n8nPort={prefs?.n8nPort}
-                      refresh={() => load(true)}
-                    />
-                  ))}
+                  {matches.map((item) =>
+                    item.form ? (
+                      <Integration
+                        key={item.id}
+                        item={item}
+                        items={items}
+                        preview={!!prefs?.dashboardOnly}
+                        adding={adding}
+                        save={change}
+                        refresh={(reset) => {
+                          setAdding(0);
+                          if (reset) {
+                            setCategory("All");
+                            setFilter("");
+                          }
+                          void load(true);
+                        }}
+                      />
+                    ) : (
+                      <Connection
+                        key={item.id}
+                        item={item}
+                        n8nPort={prefs?.n8nPort}
+                        refresh={() => load(true)}
+                      />
+                    ),
+                  )}
                 </Card>
                 <p className="my-4 text-sm text-t2">
-                  {items.filter((i) => i.status === "up" && !i.partial).length}{" "}
+                  {
+                    items.filter(
+                      (i) => i.status === "up" && !i.shortcut && !i.partial,
+                    ).length
+                  }{" "}
                   connected ·{" "}
+                  {shortcuts > 0 &&
+                    shortcuts +
+                      (shortcuts === 1 ? " shortcut · " : " shortcuts · ")}
                   {items.some((i) => i.partial) &&
                     items.filter((i) => i.partial).length + " partial · "}
                   {items.filter((i) => i.status === "down").length} offline ·{" "}

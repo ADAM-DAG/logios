@@ -138,17 +138,51 @@ Direct model requests use one turn at a time. Hermes handles its own chat sessio
 
 ### Connect your tools
 
-Open the gear, search **Your services**, select a service and choose **Test and save**. The following connections read an existing account or server. They add cards to the web dashboard, including the Home Screen web app. They do not install extra containers. To hide a card while keeping status checks and summary counts, open **Home widgets → Service cards**. To stop checks, disconnect the service.
+Open **Settings → Your services**, then search or choose a category. Select a service and follow its instructions, or use **Copy agent instructions**. These optional connections read an existing account or server and add cards to the web dashboard, including the Home Screen web app. Logios leaves installation and administration of these external services to you.
+
+#### Start with [Enkrio](https://enkrio.com/)
+
+1. In Enkrio, open **Settings → AI connections → Other**. Name the connection **Logios** and allow only task reading (`tasks:read`).
+2. In Logios select **Enkrio**, paste the connector key privately and choose **Test and save**. No separate MCP process is required.
+3. Open Home for your synced tasks, due times when available and checklist progress. Logios calls only `list_tasks`. It sorts the first 100 open tasks by due time, shows up to five and marks an incomplete count with **+**. Offline changes appear after Enkrio syncs.
+
+To turn it off, disconnect in Logios and revoke the key in Enkrio. You can also keep Vikunja alongside Enkrio.
 
 | Service | What appears on Home | Setup |
 | --- | --- | --- |
-| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | The five most recently updated open pull requests for one repository, with draft status and links | Enter `owner/repository`. For private access, use a fine-grained token limited to that repository with read access to pull requests. Public repositories work without a token. |
-| [Vikunja](https://vikunja.io/docs/filters/) | Up to five unfinished tasks with due dates, earliest first, in your browser’s time zone | Enter the server root, for example `https://tasks.example.org`, and an API token with **Tasks → Read all**. The server must support `GET /api/v1/tasks`. |
-| [Home Assistant](https://developers.home-assistant.io/docs/api/rest/) | Current readings for up to six entities, including units and unavailable states | Enter the server root and a long-lived token from a dedicated user with limited access. Add comma-separated entity IDs such as `sensor.office_temperature, light.hall`. Logios only reads the selected states. |
+| [Gitea](https://docs.gitea.com/api/operations/repo-list-pull-requests/) | Up to five recently updated open pull requests, with links to your Git server | Use the installation URL and `owner/repository`. For private access add a token with repository read permission. |
+| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | Up to five recently updated open pull requests, with draft status and links | Enter `owner/repository`. Use a fine-grained token limited to that repository with read access to pull requests for private access. |
+| [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitor state and 24-hour uptime, with problems first | Paste a status page ending in `/status/home` or your own slug. Logios reads the monitors published there, without an admin login. Use a page reachable from the board. |
+| [Restic](https://restic.readthedocs.io/en/stable/075_scripting.html) | Latest snapshot time and an overdue warning | Set a maximum age in hours. Follow the reporting steps below. |
+| [Proxmox VE](https://pve.proxmox.com/pve-docs/pve-admin-guide.html) | Online nodes, running virtual machines and containers | Enter the HTTPS root including the port, the API token ID (`user@realm!name`) and its secret. Give the user and token only audit access to the resources you want visible. The board needs to trust the server certificate. |
+| [Home Assistant](https://developers.home-assistant.io/docs/api/rest/) | Current readings for up to six entities, including units and unavailable states | Enter the server root, a token from a dedicated user and entity IDs such as `sensor.office_temperature, light.hall`. |
+| [Vikunja](https://vikunja.io/docs/filters/) | Up to five unfinished tasks with due dates, earliest first | Enter the server root and an API token with **Tasks → Read all**. |
 
-Use private HTTPS for remote servers. A loopback URL points to the board’s own machine or container. Enter access tokens only in the credential field. Editing a connection requires re-entering any required token. The settings file is private to the server and contains the credentials in plaintext. Keep backups private.
+#### Add another service or switch providers
 
-While the dashboard is open, the board reuses GitHub checks for two minutes and Vikunja and Home Assistant checks for 20 seconds. Refresh on Home or in Services to check again immediately. Daily briefings include counts and service health. Task descriptions, pull request bodies and unrelated device attributes are excluded from the dashboard.
+Choose **+ Custom**, enter a name and a full address, then choose the connection type. You can add up to 24 custom services.
+
+- **Shortcut only** opens the site from Home. It makes no background requests and does not count towards service health.
+- **HTTP health check** expects a successful HTTP response to a GET. Use a dedicated health endpoint if available.
+- **JSON values** reads an endpoint on the same origin. Choose **Find fields**, pick up to six fields, then edit their labels. The picker returns paths without example values. You can also type a mapping such as `Running = stats.running` or `Queue = jobs.0.name`. Only choose values you want visible on Home. Logios supports strings, numbers and booleans. Use a read-only adapter for APIs that require custom code, different request methods or sign-in flows.
+
+Check URLs can use a bearer token, `X-API-Key` or token authentication. Use a trusted HTTPS endpoint without redirects, query strings, embedded credentials or fragments. HTTP is allowed for loopback only. Inside Docker, loopback refers to the board container. The service and check URLs must have the same scheme, host and port.
+
+To change providers, open a connected service, choose **Provider** and select an unused service or **Custom service**. Logios keeps the old connection until the new settings pass validation and you save. For example, switch Gitea to GitHub or to a custom Git server. This changes the card and discards the old local connection. It does not migrate data or revoke the old token at the provider. To keep both, add them separately. Use **Home widgets → Service cards** to hide a card while keeping checks active.
+
+#### Report Restic backups
+
+Save **Restic** with the maximum acceptable age (36 hours by default). Import a JSON file from `restic snapshots --latest 1 --json` in the form for a one-time reading. For ongoing updates, run the following in the extracted Logios folder on the backup host after a successful backup. Use the same repository environment as your backup job.
+
+```sh
+restic snapshots --latest 1 --json | python3 logios.py agent services report restic --ssh user@server
+```
+
+Omit `--ssh user@server` when Docker runs on the backup host. For a named instance include `--instance NAME`. Use `--preview` instead for a local dashboard-only session. The reporting process needs administrative access to the chosen Logios installation. Only use this on a trusted host. The browser or CLI extracts the newest timestamp before contacting the board. Files, paths and repository passwords stay on the backup host when using the command. No snapshots are created, checked for integrity or restored by Logios. A recent snapshot from one job can mask an older one, so filter the Restic command to the job you want to track.
+
+#### Privacy and refresh
+
+Enter tokens only in the credential field. Editing a connection requires re-entering any token you wish to use. The private server settings file contains credentials in plaintext. Keep backups private. The board reuses Enkrio and GitHub results for two minutes and other connection results for 20 seconds. Refresh on Home or in Services to check immediately. Daily briefings include counts and service health. The dashboard excludes task descriptions, pull request bodies and unrelated device attributes.
 
 ## Optional host reports
 
@@ -166,7 +200,7 @@ Use a private reverse proxy with a trusted TLS certificate and the original Host
 
 The board generates a private Web Push signing key in its data volume. It sends encrypted, generic new mail, briefing and failed workflow alerts directly to your browser vendor’s push service. The provider can see delivery metadata. No Logios relay or inbound public port is needed. The server needs outbound HTTPS, and your phone needs access to the private server to open an alert. Optionally set `LOGIOS_PUSH_CONTACT` in stack.env to a public HTTPS contact URL or a `mailto:` address for the provider. The default is the project URL.
 
-**Service alerts** are off by default. In Services, turn on **Service alerts** after connecting a browser or iPhone. The server checks connected services every two minutes while a push destination is registered. Two consecutive failures trigger one outage alert, followed by one recovery alert when the service responds. A single missing sensor or inbox on an otherwise working connection is shown as partial. Service names can appear on the lock screen. The server cannot alert you about its own shutdown. Restarting it resets the failure counters.
+**Service alerts** are off by default. In Services, turn on **Service alerts** after connecting a browser or iPhone. The server checks connected services every two minutes while a push destination is registered. Two consecutive failures trigger one outage alert, followed by one recovery alert when the service responds. A late or missing Restic report also counts as a failed check. An individual Kuma monitor, Proxmox node, sensor or inbox can show as partial while its service remains reachable. Service names can appear on the lock screen. The server cannot alert you about its own shutdown. Restarting it resets the failure counters.
 
 **Native iPhone notifications** use [your own signed iOS build and APNs credentials](apps/ios/README.md). Open Mail in the app, allow notifications and use **Services → iPhone app → Send iPhone test**. Choose one alert channel per device to avoid duplicates. Native widgets and Live Activities use the iPhone app.
 

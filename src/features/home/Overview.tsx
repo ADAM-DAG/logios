@@ -109,7 +109,7 @@ export function Stack() {
           </div>
         )}
         {services.map((service) => {
-          const Icon = icons[service.id] || Terminal;
+          const Icon = icons[service.id] || icons.custom;
           const history = samples.filter((t) => service.id in t.up).slice(-22);
           const summary =
             history.filter((t) => t.up[service.id]).length +
@@ -131,7 +131,9 @@ export function Stack() {
                   strokeWidth={1.6}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{service.name}</span>
+                  <span className="block truncate font-medium">
+                    {service.name}
+                  </span>
                   <span className="block truncate text-xs text-t2">
                     {service.detail}
                   </span>

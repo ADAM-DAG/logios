@@ -67,7 +67,16 @@ export function digest(data, now = Date.now()) {
       .filter(
         (s) =>
           s.status === "up" &&
-          ["github", "vikunja", "homeassistant"].includes(s.id),
+          [
+            "enkrio",
+            "github",
+            "gitea",
+            "vikunja",
+            "homeassistant",
+            "restic",
+            "kuma",
+            "proxmox",
+          ].includes(s.id),
       )
       .map((s) => s.name + " · " + s.detail),
     unavailable.length ? "Offline: " + unavailable.join(", ") : null,

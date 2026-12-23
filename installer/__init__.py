@@ -146,13 +146,15 @@ def cli(*args, capture=False, env=None):
 
 
 def health(output):
+    import re
     # Project only known status labels. Never forward process logs to the browser.
     labels = ("Hermes", "Ollama", "OpenAI-compatible", "Dictation", "n8n", "Mail",
-              "GitHub", "Home Assistant", "Vikunja")
+              "GitHub", "Home Assistant", "Vikunja", "Enkrio", "Uptime Kuma", "Restic", "Gitea", "Proxmox VE")
     return [
         line
         for line in output.splitlines()
         if line in {f"{label} {state}" for label in labels for state in ("up", "down", "partial")}
+        or re.fullmatch(r"custom-[a-z0-9][a-z0-9-]{0,47} (up|down|partial)",line)
     ]
 
 

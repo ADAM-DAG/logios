@@ -1,50 +1,9 @@
-// Read-only integrations. Build links from the configured origin and numeric IDs,
-// never from links or arbitrary HTML returned by an upstream.
-export const connections = {
-  github: { name: "GitHub", detail: "Open pull requests in one repository" },
-  vikunja: { name: "Vikunja", detail: "Overdue and upcoming tasks" },
-  homeassistant: {
-    name: "Home Assistant",
-    detail: "Selected devices and sensors",
-  },
-};
-
-export class ConnectionError extends Error {}
-
-export function connectionSettings(id, input, secret) {
-  if (typeof secret !== "string" || secret.length > 4096 || /\s/.test(secret))
-    throw new ConnectionError("Enter a valid access token.");
-  if (id === "github") {
-    const repo = String(input.repo ?? "").trim();
-    if (
-      !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i.test(repo) ||
-      /^\.{1,2}$/.test(repo.split("/")[1])
-    )
-      throw new ConnectionError(
-        "Use the repository name in owner/repository format.",
-      );
-    return { url: "https://api.github.com", repo, secret };
-  }
-  if (!secret) throw new ConnectionError("Enter an access token.");
-  if (id === "homeassistant") {
-    const entities = [
-      ...new Set(
-        String(input.entities ?? "")
-          .trim()
-          .split(/[\s,]+/),
-      ),
-    ];
-    if (
-      entities.length > 6 ||
-      !entities.every((x) => /^[a-z0-9_]{1,64}\.[a-z0-9_]{1,160}$/.test(x))
-    )
-      throw new ConnectionError(
-        "Enter one to six entity IDs, such as sensor.office_temperature.",
-      );
-    return { entities };
-  }
-  return {};
-}
+import { ConnectionError, extraPanel, settingsFor } from "./providers.mjs";
+export {
+  catalog as connections,
+  ConnectionError,
+  settingsFor as connectionSettings,
+} from "./providers.mjs";
 
 const cache = new WeakMap();
 const limit = 5;
@@ -69,7 +28,7 @@ function number(id) {
   return id;
 }
 
-async function json(response, id) {
+async function json(response, id, mode) {
   if (!response.ok) {
     await response.body?.cancel();
     if (
@@ -81,11 +40,15 @@ async function json(response, id) {
       throw new ConnectionError(
         "Check the access token and its read permissions.",
       );
-    if (response.status === 404 && id === "github")
+    if (response.status === 404 && ["github", "gitea"].includes(id))
       throw new ConnectionError("Check the repository name and token access.");
     if (response.status === 404 && id === "homeassistant")
       throw new ConnectionError("Entity not found. Check the entity ID.");
     throw new ConnectionError("Check the server address and API path.");
+  }
+  if (mode === "empty") {
+    await response.body?.cancel();
+    return;
   }
   // Discard unexpected large responses before parsing, including compressed ones.
   const chunks = [];
@@ -142,6 +105,8 @@ async function panel(id, settings, get) {
       panel: { href: settings.url, rows },
     };
   }
+  if (id !== "homeassistant")
+    return extraPanel(id, settings, get, (value) => clean(value, settings));
   const results = await Promise.allSettled(
     settings.entities.map(async (entity) => {
       const item = await get("/api/states/" + entity);
@@ -185,15 +150,25 @@ export async function inspectConnection(id, settings, request, fresh = false) {
   if (previous && (previous.pending || (!fresh && previous.until > start)))
     return previous.result;
   const entry = { pending: true };
-  const get = async (path) =>
+  const signal = AbortSignal.timeout(id === "enkrio" ? 12000 : 4500);
+  const get = async (path, init = {}, mode = "json") =>
     json(
       await request(
         id,
         path,
-        { headers: { Accept: "application/json", "User-Agent": "Logios" } },
+        {
+          ...init,
+          signal,
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Logios",
+            ...init.headers,
+          },
+        },
         settings,
       ),
       id,
+      mode,
     );
   entry.result = panel(id, settings, get)
     .then((data) => ({
@@ -212,9 +187,61 @@ export async function inspectConnection(id, settings, request, fresh = false) {
     }))
     .then((result) => {
       entry.pending = false;
-      entry.until = Date.now() + (id === "github" ? 120000 : 20000);
+      entry.until =
+        Date.now() + (["github", "enkrio"].includes(id) ? 120000 : 20000);
       return result;
     });
   cache.set(settings, entry);
   return entry.result;
+}
+
+// Suggest simple paths only. Never return sample values, headers or entire responses.
+export async function discoverFields(input, request) {
+  const settings = settingsFor("custom", {
+    ...input,
+    mode: "json",
+    fields: "Sample = value",
+  });
+  const data = await json(
+    await request(
+      "custom",
+      "",
+      { headers: { Accept: "application/json", "User-Agent": "Logios" } },
+      settings,
+    ),
+    "custom",
+  );
+  const paths = [];
+  let budget = 500;
+  function walk(value, parts) {
+    if (--budget < 0 || parts.length > 8 || paths.length >= 40) return;
+    if (value && typeof value === "object") {
+      for (const key of Object.keys(value)) {
+        if (budget <= 0 || paths.length >= 40) break;
+        if (
+          !/^[a-zA-Z0-9_-]{1,48}$/.test(key) ||
+          /(pass(word|wd)?|secret|token|key|auth|cookie|credential|session|signature)/i.test(
+            key,
+          ) ||
+          (settings.secret && key.includes(settings.secret))
+        )
+          continue;
+        walk(value[key], [...parts, key]);
+      }
+    } else if (
+      parts.length &&
+      ["string", "number", "boolean"].includes(typeof value) &&
+      String(value).trim() &&
+      !(settings.secret && String(value).includes(settings.secret)) &&
+      parts.join(".").length <= 160
+    ) {
+      paths.push(parts.join("."));
+    }
+  }
+  walk(data, []);
+  if (!paths.length)
+    throw new ConnectionError(
+      "No simple fields found. Enter a path manually or choose a different endpoint.",
+    );
+  return paths;
 }

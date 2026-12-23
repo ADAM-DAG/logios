@@ -1,3 +1,4 @@
+import { cardId, provider, customId, cardName } from "./providers.mjs";
 import {
   connections,
   connectionSettings,
@@ -46,8 +47,13 @@ export const plugins = {
   mail: { name: "Mail", detail: "Read your inbox over IMAP" },
   ...connections,
 };
+export const serviceIds = () => [
+  ...Object.keys(plugins),
+  ...Object.keys(state.plugins).filter(customId),
+];
 export const config = (id) => state.plugins[id] ?? managed[id];
 export function validate(id, input) {
+  if (cardId(id)) return connectionSettings(id, input);
   if (!Object.hasOwn(plugins, id)) throw Error();
   const secret = String(input.secret || "");
   if (id === "mail") {
@@ -60,10 +66,6 @@ export function validate(id, input) {
       throw Error();
     return { host: input.host, user: String(input.user), secret };
   }
-  const extra = Object.hasOwn(connections, id)
-    ? connectionSettings(id, input, secret)
-    : {};
-  if (id === "github") return extra;
   const url = new URL(input.url);
   if (
     url.username ||
@@ -87,17 +89,25 @@ export function validate(id, input) {
     throw Error();
   const base = url.pathname.replace(/\/+$/, "");
   return {
-    ...extra,
     url: url.origin + (base || (id === "compatible" ? "/v1" : "")),
     secret,
   };
 }
 export function request(id, path, init = {}, settings = config(id)) {
   const headers = { ...init.headers };
-  if (settings.secret)
-    headers[id === "n8n" ? "X-N8N-API-KEY" : "Authorization"] =
-      id === "n8n" ? settings.secret : "Bearer " + settings.secret;
-  return fetch(settings.url + path, {
+  if (settings.secret) {
+    if (id === "n8n") headers["X-N8N-API-KEY"] = settings.secret;
+    else if (id === "proxmox")
+      headers.Authorization =
+        "PVEAPIToken=" + settings.tokenId + "=" + settings.secret;
+    else if (settings.auth === "api-key")
+      headers["X-API-Key"] = settings.secret;
+    else
+      headers.Authorization =
+        (id === "gitea" || settings.auth === "token" ? "token " : "Bearer ") +
+        settings.secret;
+  }
+  return fetch((settings.endpoint ?? settings.url) + path, {
     ...init,
     headers,
     redirect: "error",
@@ -105,10 +115,10 @@ export function request(id, path, init = {}, settings = config(id)) {
   });
 }
 export async function inspect(id, settings = config(id), fresh = false) {
-  const { name, path, detail } = plugins[id];
+  const { name, path, detail } = plugins[provider(id)];
   const info = {
     id,
-    name,
+    name: customId(id) ? cardName(id, settings) : name,
     detail,
     managed: !!managed[id] && !state.plugins[id],
     status: "unknown",
@@ -126,7 +136,7 @@ export async function inspect(id, settings = config(id), fresh = false) {
     };
   }
   if (!settings) return info;
-  if (Object.hasOwn(connections, id)) {
+  if (cardId(id)) {
     return {
       ...info,
       ...(await inspectConnection(id, settings, request, fresh)),
@@ -185,7 +195,7 @@ export async function inspect(id, settings = config(id), fresh = false) {
   }
 }
 export const services = (fresh = false) =>
-  Promise.all(Object.keys(plugins).map((id) => inspect(id, config(id), fresh)));
+  Promise.all(serviceIds().map((id) => inspect(id, config(id), fresh)));
 // Sample across requests. Load average also includes tasks waiting for CPU or I/O.
 function cpuTimes() {
   let total = 0,
@@ -212,7 +222,9 @@ setInterval(measureCpu, 3000).unref();
 
 export async function snapshot(probes) {
   const results = probes ?? (await services());
-  const checks = results.map(({ models, panel, incomplete, ...item }) => item);
+  const checks = results
+    .filter((x) => !x.shortcut)
+    .map(({ models, panel, incomplete, ...item }) => item);
   const now = Date.now();
   const sources = {};
   for (const id of ["mail", "hermes", "t3", "mac", "tailscale"]) {
@@ -236,7 +248,15 @@ export async function snapshot(probes) {
     panels: Object.fromEntries(
       results
         .filter((x) => x.panel && !state.hiddenCards?.includes(x.id))
-        .map((x) => [x.id, { ...x.panel, checkedAt: x.checkedAt }]),
+        .map((x) => [
+          x.id,
+          {
+            ...x.panel,
+            checkedAt: x.checkedAt,
+            name: x.name,
+            shortcut: x.shortcut,
+          },
+        ]),
     ),
     schedule: state.schedule ?? { times: [], zone: "UTC" },
     n8nPort:

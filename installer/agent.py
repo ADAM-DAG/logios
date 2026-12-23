@@ -197,7 +197,8 @@ def execute(args):
 def main(argv):
     from .remote import dispatch, validate_host
 
-    parser = argparse.ArgumentParser(prog="python3 logios.py " + argv[0])
+    parser = argparse.ArgumentParser(prog="python3 logios.py " + argv[0],
+        epilog="Manage dashboard connections with python3 logios.py agent services --help." if argv[0] == "agent" else None)
     agent = argv[0] == "agent"
     if agent:
         parser.add_argument("action", choices=("plan", "apply", "status", "stop"))

@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -66,6 +66,56 @@ try {
       animations: "disabled",
     });
   };
+  await page.getByLabel("Service category").selectOption("Productivity");
+  assert.equal(
+    await page
+      .locator('[id^="setting-"] button[aria-expanded]')
+      .first()
+      .evaluate((e) => e.closest("[id]").id),
+    "setting-enkrio",
+  );
+  const enkrio = page.locator("#setting-enkrio");
+  await enkrio.locator("button").first().click();
+  await enkrio.getByText("Explore Enkrio").waitFor();
+  await page.getByLabel("Service category").selectOption("All");
+  await screen("hub-settings");
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.querySelector("main").scrollWidth <= innerWidth,
+      ),
+    );
+    await screen("hub-settings-" + width);
+    assert(
+      await page
+        .locator("h1")
+        .first()
+        .evaluate((h) => h.getBoundingClientRect().height < 40),
+    );
+  }
+  await page.setViewportSize({ width: 1280, height: 940 });
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copiedText = text;
+        },
+      },
+    }),
+  );
+  await enkrio.getByLabel("Credential").fill(secret);
+  await enkrio.getByText("Copy agent instructions").click();
+  await enkrio.getByText("Instructions copied").waitFor();
+  const instructions = await page.evaluate(() => window.copiedText);
+  assert(
+    instructions.includes("catalog enkrio") &&
+      instructions.includes("--preview --port " + env.PORT) &&
+      !instructions.includes(secret),
+  );
+  await enkrio.locator("button").first().click();
   for (const [id, query] of [
     ["github", "git"],
     ["vikunja", "vik"],
@@ -205,6 +255,198 @@ try {
     await page.getByRole("region", { name: "Home Assistant" }).count(),
     0,
   );
+  const agent = (args, input, ok = true) => {
+    const cmd = spawnSync(
+      "python3",
+      [
+        "logios.py",
+        "agent",
+        "services",
+        ...args.split(" "),
+        "--preview",
+        "--port",
+        env.PORT,
+      ],
+      { env, input: input ? JSON.stringify(input) : "", encoding: "utf8" },
+    );
+    assert(
+      !cmd.stdout.includes(secret) &&
+        !cmd.stderr.includes(secret) &&
+        !cmd.stdout.includes("not-for-the-board"),
+    );
+    const data = JSON.parse(cmd.stdout);
+    assert.equal(cmd.status, ok ? 0 : 1, cmd.stdout);
+    assert.equal(data.ok, ok);
+    return data;
+  };
+  const ids = () => agent("list").services.map((s) => s.id);
+  const repo = { url: "https://git.example.org", repo: "studio/workbench" };
+  agent("test gitea --replace github", repo);
+  assert.deepEqual(ids().sort(), ["github", "vikunja"]);
+  agent(
+    "save gitea --replace github",
+    { ...repo, repo: "studio/missing" },
+    false,
+  );
+  assert.deepEqual(ids().sort(), ["github", "vikunja"]);
+  agent("save gitea --replace github", repo);
+  agent("save restic --replace vikunja", { hours: 24 }, false);
+  agent("save restic", { hours: 24 });
+  agent("report restic", [
+    { time: new Date().toISOString(), hostname: "not-for-the-board" },
+  ]);
+  agent("report restic", [{ time: "2021-01-01T00:00:00Z" }], false);
+  agent("save kuma", { url: "https://status.example.org/status/home" });
+  agent("save proxmox", {
+    url: "https://pve.example.org",
+    secret,
+    tokenId: "test@pve!board",
+  });
+  agent("save custom-docs", {
+    name: "Handbook",
+    url: "https://docs.example.org",
+  });
+  agent("hide custom-docs");
+  assert.equal(
+    agent("list").services.find((s) => s.id === "custom-docs").visible,
+    false,
+  );
+  agent("show custom-docs");
+  agent("save custom-check", {
+    name: "Media",
+    mode: "health",
+    url: "https://media.example.org/status",
+  });
+  agent("remove custom-check");
+  assert(!ids().includes("custom-check"));
+  await page.getByLabel("Manage Vikunja").click();
+  const vik = page.locator("#setting-vikunja");
+  await vik.getByLabel("Provider").selectOption("enkrio");
+  await vik.getByLabel("Credential").fill("invalid");
+  await vik.getByText("Test and replace").click();
+  await vik.getByRole("alert").waitFor();
+  assert(ids().includes("vikunja"));
+  const connector = "ekc_" + randomBytes(32).toString("base64url");
+  await vik.getByLabel("Credential").fill(connector);
+  await vik.getByText("Test and replace").click();
+  await enkrio.getByText("Connected", { exact: true }).waitFor();
+  assert(!ids().includes("vikunja"));
+  await page.getByText("+ Custom", { exact: true }).click();
+  const custom = page.locator("#setting-custom");
+  await custom.getByLabel("Service name").fill("Media library");
+  await custom.getByLabel("Service URL").fill("https://media.example.org");
+  await custom.getByLabel("Connection type").selectOption("json");
+  await custom.getByLabel("Check URL").fill("https://media.example.org/status");
+  const paths = agent("discover custom", {
+    url: "https://media.example.org/status",
+    name: "Media",
+  }).paths;
+  assert.deepEqual(paths, ["stats.running", "stats.queue"]);
+  await custom.getByText("Find fields").click();
+  await custom.getByText("stats.running", { exact: true }).click();
+  await custom.getByText("stats.queue", { exact: true }).click();
+  assert.equal(
+    await custom.getByLabel("One value per line").inputValue(),
+    "Running = stats.running\nQueue = stats.queue",
+  );
+  await screen("hub-custom");
+  await submit(custom, "custom", 200);
+  await page.getByText("Media library", { exact: true }).first().waitFor();
+  await page.getByText("Open dashboard").click();
+  await page.getByText("2 of 3 steps").waitFor();
+  await page.getByText("Add weekly backup checks").waitFor();
+  await page.getByText("99.61% · 24h").waitFor();
+  await page.getByText("1 / 2 running", { exact: true }).waitFor();
+  await page.getByText("On time", { exact: true }).waitFor();
+  await page
+    .getByRole("region", { name: "Media library" })
+    .getByText("Running", { exact: true })
+    .waitFor();
+  const snap = await (await page.request.get(base + "/api/snapshot")).json();
+  assert(!snap.overview.services.some((s) => s.id === "custom-docs"));
+  assert(snap.overview.panels["custom-docs"].shortcut);
+  for (const resource of ["snapshot", "services"]) {
+    const text = await (
+      await page.request.get(base + "/api/" + resource)
+    ).text();
+    assert(
+      ![connector, secret, "not-for-the-board"].some((x) => text.includes(x)),
+    );
+  }
+  for (const [width, height, file] of [
+    [1280, 950, "hub"],
+    [390, 844, "hub-phone"],
+    [320, 760, "hub-small"],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(350);
+    await screen(file);
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          [...document.querySelectorAll("[role=region]")].every(
+            (e) =>
+              e.scrollWidth <= e.clientWidth + 1 &&
+              e.getBoundingClientRect().right <= innerWidth,
+          ),
+      ),
+    );
+  }
+  await page.getByLabel("Manage Media library").click();
+  assert.equal(
+    await page.getByLabel("Service name").inputValue(),
+    "Media library",
+  );
+  await page.getByLabel("Service name").fill("Cinema");
+  const edited = agent("list").services.find(
+    (s) => s.name === "Media library",
+  ).id;
+  await submit(page.locator("#setting-" + edited), edited, 200);
+  await page.getByText("Cinema", { exact: true }).first().waitFor();
+  assert.equal(
+    agent("list").services.find((s) => s.id === edited).name,
+    "Cinema",
+  );
+  const restic = page.locator("#setting-restic");
+  await restic.locator("button").first().click();
+  const upload = (payload) =>
+    restic.locator('input[type="file"]').setInputFiles({
+      name: "snapshots.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(payload)),
+    });
+  await upload([{ time: "not-a-time" }]);
+  await restic.getByRole("alert").waitFor();
+  assert.equal(
+    await restic.locator("form").evaluate((form) => form.checkValidity()),
+    false,
+  );
+  await upload([
+    {
+      time: new Date().toISOString(),
+      hostname: "not-for-the-board",
+      paths: ["not-for-the-board"],
+    },
+  ]);
+  await restic.getByText(/Latest snapshot ·/).waitFor();
+  const report = page.waitForRequest(
+    (r) => r.method() === "PUT" && r.url() === base + "/api/services/restic",
+  );
+  await restic.getByText("Save Restic").click();
+  assert.deepEqual(Object.keys((await report).postDataJSON()).sort(), [
+    "hours",
+    "latest",
+  ]);
+  await restic.locator("button[aria-expanded=false]").waitFor();
+  const gitea = page.locator("#setting-gitea");
+  await gitea.locator("button").first().click();
+  await gitea.getByLabel("Provider").selectOption("custom");
+  await gitea.getByLabel("Service name").fill("My Git server");
+  await gitea.getByLabel("Service URL").fill("https://git.example.org");
+  await gitea.getByText("Replace with shortcut").click();
+  await page.getByText("My Git server", { exact: true }).first().waitFor();
+  assert(!ids().includes("gitea"));
   assert.deepEqual(errors, []);
   console.log(
     "Connection search, validation, limited data, dashboard, refresh, re-edit and disconnect passed at four widths",

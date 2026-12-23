@@ -9,6 +9,10 @@ import sys
 import time
 
 root = Path(__file__).resolve().parent
+if sys.argv[1:3] == ["agent", "services"]:
+    from installer.services import main
+
+    sys.exit(main(sys.argv[3:]))
 if sys.argv[1:2] in (["agent"], ["remote"], ["connect"]):
     from installer.agent import main
 

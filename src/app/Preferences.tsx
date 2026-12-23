@@ -282,7 +282,8 @@ export function Preferences({
           <p>
             Check connected services every two minutes while a browser or iPhone
             is registered. Get one alert after two failed checks and another
-            when the service responds again.
+            when the service responds again. Missing or overdue Restic reports
+            also trigger alerts.
           </p>
           <div>
             <Button

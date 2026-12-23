@@ -2,11 +2,12 @@ import { managed, services } from "./plugins.mjs";
 const list = await services();
 const managedOnly = process.argv.includes("--managed-only");
 for (const item of list) {
+  if (item.shortcut) continue;
   const partial =
     item.partial ||
     (item.status === "up" && item.mailboxes?.some((box) => !box.online));
   console.log(
-    item.name,
+    item.id.startsWith("custom-") ? item.id : item.name,
     item.status === "unknown"
       ? "not configured"
       : partial

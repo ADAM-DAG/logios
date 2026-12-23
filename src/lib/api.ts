@@ -22,6 +22,7 @@ import type {
 
 export type HistorySummary = {total:number;messages:number;files:number;missing:number;at:number};
 export type ConnectionRow = {
+  at?: number;
   title: string;
   note?: string;
   href?: string;
@@ -29,9 +30,9 @@ export type ConnectionRow = {
   value?: string;
   warning?: boolean;
 };
-export type ConnectionPanel = { href: string; checkedAt: number; rows: ConnectionRow[] };
+export type ConnectionPanel = { shortcut?: boolean; name: string; href?: string; checkedAt: number; rows: ConnectionRow[] };
 export interface Overview {
-  panels?: Partial<Record<"github" | "vikunja" | "homeassistant", ConnectionPanel>>;
+  panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
   mailModel?: string | null;
   reports: boolean;
