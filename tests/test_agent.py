@@ -118,7 +118,12 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(self.call("apply", "--port", "65536")["ok"])
         self.assertFalse(self.call("apply", "--starter-models")["ok"])
         self.available.return_value = True
-        self.checks.return_value.update(localDocker=False)
+        self.checks.return_value.update(port=5679, automation=5679)
+        plan = self.call("plan", "--services", "core")
+        self.assertTrue(plan["ok"])
+        self.assertNotEqual(plan["ports"]["automation"], 5679)
+        self.assertFalse(self.call("plan", "--services", "automation")["ok"])
+        self.checks.return_value.update(port=8787, automation=5679, localDocker=False)
         self.assertFalse(self.call("apply")["ok"])
         self.run_cli.assert_not_called()
 

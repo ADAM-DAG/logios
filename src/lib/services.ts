@@ -32,9 +32,10 @@ export const icons: Record<string, typeof Mail> = {
   speech: AudioLines,
 };
 export function settings(section = "") {
-  location.hash = "services" + (section ? "/" + section : "");
-  location.reload();
+  const target = "#services" + (section ? "/" + section : "");
+  if (location.hash !== target) location.hash = target;
+  else window.dispatchEvent(new Event("logios:settings"));
 }
-export const selectedSection = location.hash.match(
-  /^#services\/([a-z0-9-]+)$/,
-)?.[1];
+export function selectedSection() {
+  return location.hash.match(/^#services\/([a-z0-9-]+)$/)?.[1];
+}

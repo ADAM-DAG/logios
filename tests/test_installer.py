@@ -116,3 +116,19 @@ class SetupTests(unittest.TestCase):
         installer.install("docker", [], False, None)
         self.cli.assert_not_called()
         self.assertIn("SSH", installer.STATUS["error"])
+
+    def test_dashboard_port_5679_without_automation_avoids_collision(self):
+        installer.install("docker", ["ai"], False, [5679, 5679], starter=False)
+        self.assertEqual(installer.STATUS["stage"], "ready")
+        env = self.cli.call_args_list[0].kwargs["env"]
+        self.assertEqual(env["LOGIOS_PORT"], "5679")
+        self.assertNotEqual(env["LOGIOS_N8N_PORT"], "5679")
+
+    def test_async_backup_records_result_and_failure(self):
+        self.cli.return_value = '{"latest": 1700000000000, "volumes": ["board", "models"]}'
+        installer.run_backup()
+        self.assertEqual(installer.STATUS["backup"]["state"], "done")
+        self.assertEqual(installer.STATUS["backup"]["volumes"], 2)
+        self.cli.side_effect = RuntimeError("disk full")
+        installer.run_backup()
+        self.assertEqual(installer.STATUS["backup"], {"state": "failed"})

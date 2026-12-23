@@ -471,10 +471,12 @@ export default function ChatPanel() {
   const model = useStore((s) => s.model);
   const chatStatus = useStore((s) => s.overview?.chatStatus);
   const [hasVision, setHasVision] = useState(false);
+  const [needsStarter, setNeedsStarter] = useState(false);
   const [defaults, setDefaults] = useState("AI defaults");
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
-  const needsModel = live && !model && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable");
+  const activeModel = needsStarter && model === "hermes" ? "" : model;
+  const needsModel = live && !activeModel && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable");
   const offline = useStore(
     (s) =>
       s.syncError || !s.overview?.services.some((x) => aiServices.includes(x.id) && x.status === "up"),
@@ -487,6 +489,9 @@ export default function ChatPanel() {
       .then((data) => {
         if (!Array.isArray(data.models)) return;
         setModels(data.models);
+        setNeedsStarter(!!data.needsStarter);
+        if (data.needsStarter && useStore.getState().model === "hermes")
+          useStore.setState({ model: "" });
         setHasVision(data.models.some((m: { id: string }) => m.id === data.routes.vision));
         const label = (id: string) =>
           data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
@@ -516,11 +521,13 @@ export default function ChatPanel() {
       : "Typing"
     : typing
       ? "Typing"
-      : offline
-        ? "Offline"
-        : needsModel
-          ? "Choose a model"
-          : "Online";
+      : !connected
+        ? "Not connected"
+        : offline
+          ? "Offline"
+          : needsModel
+            ? "Choose a model"
+            : "Online";
   const lastMine = [...chat].reverse().find((m) => m.role === "me");
 
   // Messages present at mount render still; anything after springs in.
@@ -638,7 +645,7 @@ export default function ChatPanel() {
           <span
             className={cn(
               "size-1.5 rounded-full transition-colors duration-150",
-              status === "Offline" ? "bg-bad" : needsModel ? "bg-t3" : "bg-ok",
+              status === "Offline" ? "bg-bad" : !connected || needsModel ? "bg-t3" : "bg-ok",
             )}
           />
           <AnimatePresence mode="wait" initial={false}>
@@ -773,40 +780,52 @@ export default function ChatPanel() {
             <Mark size={22} />
             <p className="mt-4 mb-2 font-medium">Connect a chat model</p>
             <p className="text-sm text-t2 mb-4">
-              Connect Hermes, Ollama or an OpenAI-compatible server in Services. You can still attach a photo or transcribe
-              audio before sending.
+              Connect Hermes, Ollama or an OpenAI-compatible server in Settings to start chatting.
             </p>
             <button
               onClick={() => settings("models")}
               className="rounded-md bg-white text-black py-2 px-3 text-sm font-medium"
             >
-              Open services
+              Open AI defaults
             </button>
           </div>
         )}
-        {models.length > 0 && (
+        {models.some((m) => !(needsStarter && m.id === "hermes")) && (
           <div className="px-4 pb-2 flex gap-2 items-center text-xs text-t2">
             <label htmlFor="chat-model">Model</label>
             <select
               id="chat-model"
               aria-label="Chat model"
               className="min-w-0 max-w-[75%] text-ellipsis p-1 bg-card text-t1 rounded-md"
-              value={model}
+              value={activeModel}
               onChange={(event) => useStore.setState({ model: event.target.value })}
             >
               <option value="">{defaults}</option>
-              {model && !models.some(m => m.id === model) && <option value={model} disabled>Unavailable</option>}
+              {activeModel && !models.some((m) => m.id === activeModel) && (
+                <option value={activeModel} disabled>
+                  Unavailable
+                </option>
+              )}
               {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
+                <option key={m.id} value={m.id} disabled={needsStarter && m.id === "hermes"}>
+                  {needsStarter && m.id === "hermes" ? m.label + " (download model)" : m.label}
                 </option>
               ))}
             </select>
-            <button type="button" className="underline ml-auto" onClick={()=>settings("models")}>Defaults</button>
+            <button type="button" className="underline ml-auto" onClick={() => settings("models")}>
+              Defaults
+            </button>
           </div>
         )}
         {!empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
-        <Composer ref={composer} phone={phone} offline={offline} needsModel={needsModel} hasVision={hasVision} />
+        <Composer
+          ref={composer}
+          phone={phone}
+          connected={!!connected}
+          offline={offline}
+          needsModel={needsModel}
+          hasVision={hasVision}
+        />
       </div>
     </div>
   );

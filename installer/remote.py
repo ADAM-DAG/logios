@@ -221,7 +221,7 @@ def dispatch(mode, args):
         ports.extend(
             result["ports"][name] for name in WEB if name in result["services"]
         )
-    if setup or "automation" in result["services"]:
+    if (setup and automation != board) or "automation" in result["services"]:
         ports.append(automation)
     if not all(type(p) is int and 1 <= p <= 65535 for p in ports) or len(ports) != len(
         set(ports)

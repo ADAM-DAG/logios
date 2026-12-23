@@ -159,8 +159,14 @@ export function Models({
                   </option>
                 )}
                 {ai.models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
+                  <option
+                    key={m.id}
+                    value={m.id}
+                    disabled={ai.needsStarter && m.id === "hermes"}
+                  >
+                    {ai.needsStarter && m.id === "hermes"
+                      ? m.label + " (download model)"
+                      : m.label}
                   </option>
                 ))}
               </select>

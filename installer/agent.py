@@ -138,9 +138,20 @@ def plan_install(args):
         issues.append("Changing installed services requires --reconfigure.")
     if args.starter_models and "ai" not in selected:
         issues.append("Starter models require ai.")
+    automation = h["automation"]
+    if (
+        not existing
+        and args.n8n_port is None
+        and "automation" not in selected
+        and h["port"] == automation
+    ):
+        automation = 5680 if h["port"] == 5679 else 5679
     apps = h.get("appPorts") or app_ports(h["port"], args.apps_port)
-    ports = {"dashboard": h["port"], "automation": h["automation"], **apps}
-    if not all(1 <= n <= 65535 for n in ports.values()) or h["port"] == h["automation"]:
+    ports = {"dashboard": h["port"], "automation": automation, **apps}
+    if not all(1 <= n <= 65535 for n in ports.values()) or (
+        ("automation" in selected or args.n8n_port is not None)
+        and h["port"] == automation
+    ):
         issues.append("Choose two different ports in the range 1 to 65535.")
     else:
         issues.extend(port_issues(ports, selected, previous, existing, available))

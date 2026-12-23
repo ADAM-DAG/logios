@@ -647,6 +647,7 @@ function resumeHermes() {
 
 window.addEventListener("hashchange", () => useStore.setState({ route: routeFromHash() }));
 
+let syncStarted = false;
 /** Connect to the board's server if there is one, then keep the data fresh. */
 export function startLiveSync() {
   const tick = async () => {
@@ -655,6 +656,11 @@ export function startLiveSync() {
     await store.refresh();
     useStore.setState({ booted: true });
   };
+  if (syncStarted) {
+    void useStore.getState().refresh(true);
+    return;
+  }
+  syncStarted = true;
   void tick();
   window.setInterval(() => {
     if (useStore.getState().syncError) void tick();

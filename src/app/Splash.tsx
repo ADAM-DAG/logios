@@ -7,17 +7,18 @@ import { AsciiMark, useDecode } from "@/ui";
 // The full intro plays once per browser session; after that the splash only
 // covers the moment before the first snapshot lands.
 const SEEN = "logios.intro";
-const seen = (() => {
+function hasSeen() {
   try {
     return sessionStorage.getItem(SEEN) === "1";
   } catch {
     return true;
   }
-})();
+}
 
 /** Covers the first moment so sample data never flashes on the live board. */
 export function Splash() {
   const booted = useStore((s) => s.booted);
+  const [seen] = useState(hasSeen);
   const [held, setHeld] = useState(!seen);
   useEffect(() => {
     if (seen) return;
@@ -59,7 +60,7 @@ function Name({ delay }: { delay: number }) {
     const t = window.setTimeout(() => setGo(true), delay);
     return () => window.clearTimeout(t);
   }, [delay]);
-  const text = useDecode("hermes logios", { duration: 600, run: go });
+  const text = useDecode("logios", { duration: 600, run: go });
   return (
     <motion.p
       initial={{ opacity: 0 }}

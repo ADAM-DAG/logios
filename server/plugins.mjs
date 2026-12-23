@@ -8,6 +8,7 @@ import {
 import { overview, handledMail } from "./overview.mjs";
 import { collect } from "./mail.mjs";
 import os from "node:os";
+import { execFile } from "node:child_process";
 import { readFileSync, statfsSync } from "node:fs";
 import { home, state, read } from "./state.mjs";
 import { localReport, mergeLimits } from "./telemetry.mjs";
@@ -240,6 +241,7 @@ function cpuTimes() {
 }
 let previous = cpuTimes();
 let cpuFraction;
+let memUsedSample;
 function measureCpu() {
   const next = cpuTimes();
   const elapsed = next.total - previous.total;
@@ -250,7 +252,43 @@ function measureCpu() {
     );
   previous = next;
 }
-setInterval(measureCpu, 3000).unref();
+function measureMem() {
+  const total = os.totalmem();
+  if (process.platform === "linux") {
+    try {
+      const match = readFileSync("/proc/meminfo", "utf8").match(
+        /^MemAvailable:\s+(\d+)\s+kB$/m,
+      );
+      if (match)
+        memUsedSample = Math.max(0, total - Number(match[1]) * 1024);
+    } catch {
+      /* Fall back to os.freemem(). */
+    }
+    return;
+  }
+  if (process.platform === "darwin") {
+    execFile("vm_stat", { timeout: 2000 }, (err, out) => {
+      if (err || !out) return;
+      const page = Number(out.match(/page size of (\d+) bytes/)?.[1]);
+      if (!page) return;
+      const pages = (label) =>
+        Number(out.match(new RegExp(`^${label}:\\s+(\\d+)\\.`, "m"))?.[1] ?? 0);
+      const avail =
+        (pages("Pages free") +
+          pages("Pages inactive") +
+          pages("Pages speculative") +
+          pages("Pages purgeable")) *
+        page;
+      memUsedSample = Math.max(0, Math.min(total, total - avail));
+    });
+  }
+}
+measureMem();
+setTimeout(measureCpu, 250).unref();
+setInterval(() => {
+  measureCpu();
+  measureMem();
+}, 3000).unref();
 
 export async function snapshot(probes) {
   const results = probes ?? (await services());
@@ -347,13 +385,14 @@ export async function snapshot(probes) {
       sources.t3.ok = false;
     }
   }
+  if (cpuFraction === undefined) measureCpu();
   const disk = statfsSync(home);
   const stats = {
     uptimeSec: os.uptime(),
     load: os.loadavg(),
     cpuFraction,
     cores: os.availableParallelism(),
-    memUsed: os.totalmem() - os.freemem(),
+    memUsed: memUsedSample ?? os.totalmem() - os.freemem(),
     memTotal: os.totalmem(),
     diskUsed: (disk.blocks - disk.bfree) * disk.bsize,
     diskTotal: disk.blocks * disk.bsize,
