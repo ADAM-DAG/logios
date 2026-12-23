@@ -19,6 +19,7 @@ class SetupTests(unittest.TestCase):
             existing=False,
             remote=False,
             docker=True,
+            localDocker=True,
             selected=[],
         )
         self.cli.return_value = "Hermes up\nOllama up\nOther output from Docker\n"
@@ -70,3 +71,17 @@ class SetupTests(unittest.TestCase):
         installer.install("docker", ["voice"], False, [9900, 9901])
         self.assertEqual(installer.STATUS["board"], 8787)
         self.assertEqual(self.cli.call_args_list[0].args, ("start",))
+
+    def test_remote_preview_never_changes_tunnel_port(self):
+        self.checks.return_value.update(node="24", remote=True)
+        self.available.return_value = False
+        with patch.object(installer, "run") as run:
+            installer.install("preview", [], False, None)
+            run.assert_not_called()
+        self.assertIn("forwarded", installer.STATUS["error"])
+
+    def test_nonlocal_docker_context(self):
+        self.checks.return_value.update(localDocker=False)
+        installer.install("docker", [], False, None)
+        self.cli.assert_not_called()
+        self.assertIn("SSH", installer.STATUS["error"])

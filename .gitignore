@@ -40,3 +40,14 @@ owner
 trusted
 setup-ticket
 threads.json
+# Apple signing exports and local archives
+*.pfx
+*.provisionprofile
+*.signingrequest
+*.certSigningRequest
+*.keychain
+*.keychain-db
+*.xcarchive/
+*.ipa
+*.dmg
+*.app/

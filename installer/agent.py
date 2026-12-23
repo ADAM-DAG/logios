@@ -89,10 +89,7 @@ def plan_install(args):
             "Start Docker with the Compose plugin and check permissions on this host."
         )
     else:
-        endpoint = os.getenv("DOCKER_HOST") or probe(
-            "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
-        )
-        if not endpoint.startswith(("unix://", "npipe://")):
+        if not h["localDocker"]:
             issues.append(
                 "Use a local Docker socket on the target. For another host use --ssh."
             )

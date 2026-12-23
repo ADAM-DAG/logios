@@ -169,3 +169,11 @@ The original Logios platform code is licensed under the [Apache License 2.0](LIC
 The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons and Flutter templates. Read the [distribution review](LICENSES.md) before sharing builds.
 
 Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://docs.n8n.io/sustainable-use-license/).
+
+## Signing and distribution
+
+The installer ZIP contains source and launcher scripts. It does not contain a signed Mac application. For an outside-the-store Mac release, package the finished app, sign it with a Developer ID Application identity, enable hardened runtime and secure timestamps, then [notarize it with Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Staple the ticket to the app or disk image and verify it on a clean Mac before sharing it. The Mac dictation build script currently signs for local testing.
+
+An Apple [Team ID](https://developer.apple.com/help/glossary/team-id/) identifies the developer account. Keep signing private keys, exported identities, provisioning profiles, APNs keys and notarization credentials out of Git and public release files. Review signed artifacts for embedded device identifiers and private configuration.
+
+For iPhone, follow the [source build instructions](apps/ios/README.md) with your own team. [Ad hoc builds](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/) require registered devices. [TestFlight](https://developer.apple.com/testflight/) supports external beta testers. For push, the current server needs credentials for the team and bundle that signed the client. Never distribute a shared APNs signing key to self-hosted servers.

@@ -33,3 +33,5 @@ Never collect or post private links, session cookies, API keys, pairing files, o
 ## Maintaining the installer
 
 Run `python3 -m unittest discover tests`, `npm ci`, `npm run build`, `npm test` and `node tests/setup.mjs` on a disposable test host. The server transfer checks the digests in `installer/server.sha256`. After reviewing and staging intentional server changes, run `python3 scripts/server_manifest.py`, review the resulting transfer list, and stage that file too. Never regenerate the manifest to bypass a mismatch during installation.
+
+The wizard must work before Node is installed. Its theme and icon assets come from the dashboard. After changing the design tokens or icon selection, run `node scripts/installer_assets.mjs` with dependencies installed, then refresh the server manifest. Use `node scripts/installer_assets.mjs --check` to verify the generated assets.

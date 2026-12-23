@@ -3,187 +3,296 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Logios · Setup</title>
+    <title>Setup · Logios</title>
     <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/theme.css" />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/setup.js"></script>
   </head>
   <body>
-    <main>
-      <header>
-        <img alt="" src="/icon.svg" width="38" height="38" /><strong
+    <header>
+      <div class="brand">
+        <img alt="" src="/icon.svg" width="30" height="30" /><strong
           >logios</strong
-        ><span> / setup</span><code id="host">localhost</code>
-      </header>
-      <nav aria-label="Setup progress">
-        <span aria-current="step">01 Choose</span><i></i><span>02 Install</span
-        ><i></i><span>03 Open</span>
-      </nav>
-      <div id="check" role="status">Checking this machine…</div>
-      <div id="targets" role="group" aria-label="Setup method" hidden>
-        <button id="local" aria-pressed="true">This device</button>
-        <button id="remote" aria-pressed="false">SSH server</button>
-        <button id="agent" aria-pressed="false">AI agent</button>
+        ><span>/ setup</span>
       </div>
-      <section id="handoff" hidden>
-        <h1 id="method"></h1>
-        <p id="methodHint"></p>
-        <div class="card" id="destination">
-          <label id="targetRow"
-            >Install on
-            <select id="target">
-              <option value="remote">SSH server</option>
-              <option value="local">This computer</option>
-            </select>
-          </label>
-          <label id="sshRow"
-            >SSH destination
-            <input
-              id="sshHost"
-              type="text"
-              placeholder="user@server"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              maxlength="255"
-            />
-            <small>Use an SSH alias, hostname or Tailscale address.</small>
-          </label>
-          <label id="profileRow"
-            >Services
-            <select id="profile">
-              <option value="ask">Ask me first</option>
-              <option value="core">Docker dashboard</option>
-              <option value="full">Full stack</option>
-            </select>
-            <small id="fullHint" hidden
-              >Includes starter models, dictation and n8n. Allow 20 GB of disk
-              and 12 GB of RAM.</small
-            >
-          </label>
-        </div>
-        <p id="instruction"></p>
-        <pre id="snippet" tabindex="0"></pre>
-        <footer>
-          <span id="copyStatus" role="status"></span>
-          <button class="primary" id="copy">Copy command</button>
-        </footer>
-      </section>
+      <nav id="targets" aria-label="Setup method" hidden>
+        <button id="local" aria-pressed="true">
+          <i data-icon="Laptop"></i><span>This device</span>
+        </button>
+        <button id="remote" aria-pressed="false">
+          <i data-icon="Server"></i>SSH server
+        </button>
+        <button id="agent" aria-pressed="false">
+          <i data-icon="Bot"></i>AI agent
+        </button>
+      </nav>
+      <span id="host"></span>
+    </header>
+    <main>
+      <div id="check" role="status">
+        <i data-icon="LoaderCircle"></i>Checking this machine…
+      </div>
+      <noscript>Enable JavaScript and reopen the private setup link.</noscript>
       <section id="choose" hidden>
-        <h1>What should run here?</h1>
-        <p id="intro">
-          Already use Hermes or another model server? Leave Local AI off and
-          connect it in Services.
-        </p>
-        <div class="card modes">
-          <label
-            ><input name="mode" type="radio" value="docker" /><span
-              >Self-hosted server<small id="docker">Docker Compose</small></span
-            ><code id="engine"></code
-          ></label>
-          <div id="options">
-            <label
-              ><input type="checkbox" value="ai" checked /><span
-                >Local AI<small>Hermes and Ollama on this server</small></span
-              ><code>Local</code></label
-            >
-            <label id="starterRow"
-              ><input type="checkbox" id="starter" checked /><span
-                >Download starter models<small
-                  >Qwen3 for Hermes and mail, Qwen3-VL for photos. Skip to pick
-                  your own in AI defaults.</small
-                ></span
-              ><code>4B + 2B</code></label
-            >
-            <label
-              ><input type="checkbox" value="voice" checked /><span
-                >Dictation<small>Whisper for web, Mac and mobile</small></span
-              ><code>CPU</code></label
-            >
-            <label
-              ><input type="checkbox" value="automation" checked /><span
-                >Automations<small>Private n8n workflow editor</small></span
-              ><code id="n8n"></code
-            ></label>
-          </div>
-          <label
-            ><input type="radio" name="mode" value="preview" /><span
-              >Dashboard only<small
-                >Run locally and connect existing services.</small
-              ></span
-            ><code id="node"></code
-          ></label>
-          <label id="reports" hidden
-            ><input type="checkbox" id="t3" /><span
-              >Read local T3 activity<small
-                >Show thread titles, usage and limits in Logios.</small
-              ></span
-            ><code>Opt-in</code></label
-          >
+        <div class="heading">
+          <h1 id="heading">Set up Logios</h1>
+          <button id="refresh"><i data-icon="RefreshCw"></i>Check again</button>
         </div>
-        <p class="hint" id="hint" role="status"></p>
-        <details>
-          <summary>System details</summary>
-          <pre id="details"></pre>
-          <div id="ports" hidden>
-            <label
-              >Dashboard port<input
-                type="number"
-                id="boardPort"
-                required
-                min="1"
-                max="65535"
-            /></label>
-            <label
-              >n8n port<input
-                type="number"
-                id="automationPort"
-                required
-                min="1"
-                max="65535"
-            /></label>
+        <div class="columns">
+          <div class="stack">
+            <div class="card" role="radiogroup" aria-label="Installation">
+              <label
+                ><i data-icon="Container"></i
+                ><span>Self-hosted server<small id="docker"></small></span
+                ><input type="radio" name="mode" value="docker"
+              /></label>
+              <label
+                ><i data-icon="LayoutDashboard"></i
+                ><span
+                  >Dashboard only<small id="node"
+                    >Connect to existing services using Node.js.</small
+                  ></span
+                ><input type="radio" name="mode" value="preview"
+              /></label>
+            </div>
+            <div class="card" id="options">
+              <h2>Services<span id="count"></span></h2>
+              <label
+                ><i data-icon="Boxes"></i
+                ><span
+                  >Local AI<small
+                    >Run Hermes and Ollama on this machine</small
+                  ></span
+                ><input type="checkbox" value="ai" checked
+              /></label>
+              <label id="starterRow"
+                ><i data-icon="Download"></i
+                ><span
+                  >Starter models<small
+                    >Qwen3 4B for chat and Qwen3-VL 2B for photos</small
+                  ></span
+                ><input type="checkbox" id="starter" checked
+              /></label>
+              <label
+                ><i data-icon="AudioLines"></i
+                ><span
+                  >Dictation<small>Transcribe speech with Whisper</small></span
+                ><input type="checkbox" value="voice" checked
+              /></label>
+              <label
+                ><i data-icon="Network"></i
+                ><span
+                  >Automations<small
+                    >Run private workflows with n8n</small
+                  ></span
+                ><input type="checkbox" value="automation" checked
+              /></label>
+            </div>
+            <div class="card" id="reports" hidden>
+              <label
+                ><i data-icon="Terminal"></i
+                ><span
+                  >Read local T3 activity<small
+                    >Include thread titles, usage and limits</small
+                  ></span
+                ><input type="checkbox" id="t3"
+              /></label>
+            </div>
+            <div class="card note" id="previewInfo" hidden>
+              <h2>After launch</h2>
+              <p>
+                Use Settings to connect mail, Hermes or a model server. You can
+                add services later.
+              </p>
+            </div>
           </div>
-          <p>
-            Need a runtime? Install
-            <a
-              href="https://docs.docker.com/get-started/get-docker/"
-              target="_blank"
-              rel="noreferrer"
-              >Docker with Compose</a
-            >
-            or
-            <a
-              href="https://nodejs.org/en/download"
-              target="_blank"
-              rel="noreferrer"
-              >Node.js 24+</a
-            >.
-          </p>
-        </details>
+          <aside class="stack">
+            <div class="card machine">
+              <h2 id="machineTitle">This device</h2>
+              <dl id="specs"></dl>
+              <p id="capacity" hidden></p>
+            </div>
+            <details id="advanced" class="card">
+              <summary>
+                <i data-icon="SlidersHorizontal"></i
+                ><span>System details<small id="portSummary"></small></span
+                ><i data-icon="ChevronDown"></i>
+              </summary>
+              <div class="body">
+                <dl id="versions"></dl>
+                <div id="ports" hidden>
+                  <label
+                    >Dashboard port<input
+                      type="number"
+                      id="boardPort"
+                      required
+                      min="1"
+                      max="65535"
+                  /></label>
+                  <label id="n8nRow"
+                    >n8n port<input
+                      type="number"
+                      id="automationPort"
+                      required
+                      min="1"
+                      max="65535"
+                  /></label>
+                </div>
+                <p id="runtimeLinks">
+                  Install
+                  <a
+                    href="https://docs.docker.com/get-started/get-docker/"
+                    target="_blank"
+                    rel="noreferrer"
+                    >Docker with Compose</a
+                  >
+                  or
+                  <a
+                    href="https://nodejs.org/en/download"
+                    target="_blank"
+                    rel="noreferrer"
+                    >Node.js 24+</a
+                  >.
+                </p>
+              </div>
+            </details>
+            <p id="tunnel" hidden>
+              Connected over SSH. Leave the tunnel open while using Logios.
+            </p>
+          </aside>
+        </div>
         <footer>
-          <button id="refresh">Check again</button
+          <span id="hint" role="status"></span
           ><button id="stop" hidden>Stop stack</button
-          ><button class="primary" id="install">Install Logios →</button>
+          ><button class="primary" id="install" disabled>
+            <span>Install Logios</span><i data-icon="ChevronRight"></i>
+          </button>
         </footer>
       </section>
-      <section id="progress" hidden aria-live="polite">
-        <h1 id="title">Setting up Logios</h1>
-        <p id="status">
-          Keep this terminal open. Downloads can take a few minutes.
-        </p>
+      <section id="handoff" hidden>
+        <div class="heading"><h1 id="method"></h1></div>
+        <div class="columns">
+          <div class="stack">
+            <div class="card" id="destination">
+              <label id="actionRow"
+                >Action<select id="action">
+                  <option value="remote">Set up or manage</option>
+                  <option value="connect">Connect to dashboard</option>
+                </select></label
+              >
+              <label id="targetRow"
+                >Install on<select id="target">
+                  <option value="remote">SSH server</option>
+                  <option value="local">This computer</option>
+                </select></label
+              >
+              <label id="sshRow"
+                >SSH destination<input
+                  id="sshHost"
+                  type="text"
+                  placeholder="user@server"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  maxlength="255"
+                /><small
+                  >Use an SSH alias, hostname or Tailscale address.</small
+                ></label
+              >
+              <label id="profileRow"
+                >Services<select id="profile">
+                  <option value="ask">Ask me first</option>
+                  <option value="core">Docker dashboard</option>
+                  <option value="full">Full stack</option></select
+                ><small id="fullHint" hidden
+                  >Includes starter models, dictation and n8n. Allow 20 GB of
+                  disk and 12 GB of RAM.</small
+                ></label
+              >
+              <details id="more">
+                <summary>
+                  <i data-icon="SlidersHorizontal"></i
+                  ><span>Advanced<small id="customSummary"></small></span
+                  ><i data-icon="ChevronDown"></i>
+                </summary>
+                <label
+                  >Instance name<input
+                    type="text"
+                    id="instance"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Default"
+                    maxlength="41"
+                  />
+                  <small
+                    >Use a different name and free ports for a second
+                    installation.</small
+                  ></label
+                >
+                <div id="customPorts">
+                  <label
+                    >Dashboard port<input
+                      type="number"
+                      id="customBoard"
+                      min="1"
+                      max="65535"
+                      placeholder="8787"
+                  /></label>
+                  <label
+                    >n8n port<input
+                      type="number"
+                      id="customAutomation"
+                      min="1"
+                      max="65535"
+                      placeholder="5679"
+                  /></label>
+                  <label id="customWizardRow"
+                    >Setup port<input
+                      type="number"
+                      id="customWizard"
+                      min="1"
+                      max="65535"
+                      placeholder="18786"
+                  /></label>
+                </div>
+              </details>
+            </div>
+            <p id="methodHint"></p>
+          </div>
+          <div class="card command">
+            <h2>
+              <i data-icon="SquareTerminal"></i><span id="commandTitle"></span>
+            </h2>
+            <p id="instruction"></p>
+            <pre id="snippet" tabindex="0"></pre>
+            <div class="actions">
+              <span id="copyStatus" role="status"></span
+              ><button class="primary" id="copy">
+                <i data-icon="Copy"></i><span>Copy command</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="progress" hidden>
+        <div class="heading">
+          <h1 id="title" tabindex="-1" aria-live="polite">Setting up Logios</h1>
+        </div>
+        <p id="status"></p>
         <div class="card" id="steps"></div>
-        <div id="health"></div>
-        <p id="address" hidden></p>
-        <details>
-          <summary>Installation details</summary>
-          <pre id="log"></pre>
-        </details>
+        <div id="health" hidden></div>
         <footer>
-          <button id="back" hidden>Review setup</button
-          ><button class="primary" id="open" hidden>Open Logios →</button>
+          <span id="address"></span
+          ><button id="back" hidden>Review setup</button
+          ><button class="primary" id="open" hidden>
+            Open Logios<i data-icon="ChevronRight"></i>
+          </button>
         </footer>
       </section>
-      <p id="failure" role="alert"></p>
+      <div id="failure" role="alert" hidden>
+        <span></span><button id="retry">Retry</button>
+      </div>
       <p class="credit">Logios · Created by ADAM DAG</p>
     </main>
   </body>

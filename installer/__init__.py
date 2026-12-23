@@ -76,10 +76,21 @@ def checks():
         if docker
         else []
     )
+    measured = len(resources) == 2 and all(value.isdigit() for value in resources)
+    endpoint = ""
+    if docker:
+        if not os.getenv("DOCKER_CONTEXT"):
+            endpoint = os.getenv("DOCKER_HOST", "")
+        endpoint = endpoint or probe(
+            "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
+        )
     return dict(
+        localDocker=endpoint.startswith(("unix://", "npipe://")),
+        cpus=int(resources[0]) if measured else None,
+        memoryGiB=round(int(resources[1]) / 2**30, 1) if measured else None,
         resources=(
             f"{resources[0]} CPUs · {int(resources[1])/2**30:.1f} GB RAM"
-            if len(resources) == 2 and resources[1].isdigit()
+            if measured
             else ""
         ),
         remote=bool(os.getenv("SSH_CONNECTION")),
@@ -146,6 +157,8 @@ def health(output):
 
 def stop():
     try:
+        if not checks()["localDocker"]:
+            raise ValueError("Check Docker on the current machine.")
         step("Stopping containers and preserving volumes")
         cli("stop")
         STATUS.update(stage="stopped")
@@ -173,7 +186,15 @@ def install(mode, choices, reports, ports, starter=True):
             if not host["node"]:
                 raise ValueError("Install Node.js 24+ and npm, then check again.")
             if not available(board):
-                board = next(p for p in range(8790, 8820) if available(p))
+                if host["remote"]:
+                    raise ValueError(
+                        "The forwarded dashboard port is busy. Stop the other dashboard or reconnect with a free port."
+                    )
+                board = next((p for p in range(8790, 8820) if available(p)), None)
+                if board is None:
+                    raise ValueError(
+                        "No free dashboard port. Set LOGIOS_PORT and reopen setup."
+                    )
             if reports and host["t3"]:
                 PREVIEW["LOGIOS_T3_DIR"] = str(Path.home() / ".t3")
             elif "LOGIOS_T3_DIR" not in os.environ:
@@ -210,6 +231,10 @@ def install(mode, choices, reports, ports, starter=True):
             if not host["docker"]:
                 raise ValueError(
                     "Start Docker with the Compose plugin, then check again."
+                )
+            if not host["localDocker"]:
+                raise ValueError(
+                    "Docker is pointing at another machine. Use the SSH server option or select a local Docker context."
                 )
             if (not host["existing"] and not available(board)) or (
                 "automation" in choices
@@ -276,6 +301,7 @@ def install(mode, choices, reports, ports, starter=True):
         STATUS.update(
             stage="ready",
             mode=mode,
+            remote=host["remote"],
             board=board,
             address=(
                 f"127.0.0.1:{board}"
@@ -328,6 +354,8 @@ class Handler(BaseHTTPRequestHandler):
         files = {
             "/": ("installer/index.html", "text/html; charset=utf-8"),
             "/setup.js": ("installer/setup.js", "text/javascript"),
+            "/theme.css": ("installer/theme.css", "text/css"),
+            "/icons.svg": ("installer/icons.svg", "image/svg+xml"),
             "/style.css": ("installer/style.css", "text/css"),
             "/icon.svg": ("public/icon.svg", "image/svg+xml"),
         }
@@ -390,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
                 and STATUS["stage"] in ("choose", "failed", "stopped")
             ):
                 STATUS.update(
-                    stage="installing", steps=[], error="", health=[], warning=""
+                    stage="stopping", steps=[], error="", health=[], warning=""
                 )
                 threading.Thread(target=stop, daemon=True).start()
                 return self.send({"ok": True})
@@ -461,7 +489,7 @@ def launch():
             server.handle_request()
             if STATUS["stage"] == "opened":
                 break
-            if STATUS["stage"] == "installing":
+            if STATUS["stage"] in ("installing", "stopping"):
                 deadline = time.monotonic() + 1800
         server.server_close()
         if CHILD:

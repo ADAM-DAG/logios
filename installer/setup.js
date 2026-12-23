@@ -4,19 +4,54 @@ history.replaceState(null, "", "/");
 if (token) sessionStorage.setItem("setup", token);
 const [docker, preview] = document.querySelectorAll("input[name=mode]");
 const choices = [...document.querySelectorAll("#options input[value]")];
-let host;
+const [ai, , automation] = choices;
+let host,
+  method = "local",
+  busy = false;
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"),
+    use = document.createElementNS(ns, "use");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  use.setAttribute("href", "/icons.svg#" + name);
+  svg.append(use);
+  return svg;
+}
+for (const el of document.querySelectorAll("[data-icon]"))
+  el.replaceWith(icon(el.dataset.icon));
+function rows(list, entries) {
+  list.replaceChildren(
+    ...entries.map(([key, value, symbol, status]) => {
+      const row = document.createElement("div"),
+        title = document.createElement("dt"),
+        detail = document.createElement("dd");
+      if (symbol) title.append(icon(symbol));
+      title.append(key);
+      detail.textContent = value;
+      if (status) detail.className = status;
+      row.append(title, detail);
+      return row;
+    }),
+  );
+}
 async function api(path, body = {}) {
-  const r = await fetch("/" + path, {
+  const response = await fetch("/" + path, {
     method: "POST",
     headers: { "X-Setup": token, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw Error();
-  return r.json();
+  if (!response.ok) throw Error();
+  return response.json();
 }
 function fail() {
-  $("failure").textContent =
-    "Reopen the private link from the setup terminal. If setup has closed, run python3 logios.py again.";
+  $("failure").hidden = false;
+  $("failure").scrollIntoView({ block: "nearest" });
+  $("check").hidden = true;
+  $("failure").querySelector("span").textContent =
+    "Can’t reach setup. Check the launcher or SSH connection. If setup closed, reopen the launcher.";
+  $("open").disabled = $("stop").disabled = busy = false;
+  select();
 }
 function changed() {
   return (
@@ -24,102 +59,163 @@ function changed() {
     choices.some((x) => x.checked !== host.selected.includes(x.value))
   );
 }
-function stage(index) {
-  document.querySelectorAll("nav span").forEach((el, i) => {
-    if (i === index) el.setAttribute("aria-current", "step");
-    else el.removeAttribute("aria-current");
-    el.classList.toggle("completed", i < index);
-  });
-}
 function select() {
   if (!host) return;
-  $("starterRow").hidden = !choices.find((x) => x.value === "ai").checked;
-  $("ports").hidden = !docker.checked || host.existing || host.remote;
-  $("stop").hidden = !docker.checked || !host.existing;
-
+  const stack = docker.checked;
+  $("starterRow").hidden = !ai.checked;
+  $("ports").hidden = !stack || host.existing || host.remote;
+  $("n8nRow").hidden = !automation.checked;
+  if (!automation.checked) $("automationPort").value = host.automation;
+  $("stop").hidden = !stack || !host.existing;
   $("reports").hidden = !preview.checked || !host.t3;
-  $("options").hidden = !docker.checked;
-  $("install").disabled = !(docker.checked || preview.checked);
-  $("install").textContent = docker.checked
-    ? host.existing
-      ? changed()
-        ? "Apply changes →"
-        : "Start Logios →"
-      : "Install Logios →"
-    : "Start dashboard →";
+  $("previewInfo").hidden = !preview.checked;
+  $("options").hidden = !stack;
+  $("count").textContent = choices.filter((x) => x.checked).length + " / 3";
+  $("install").disabled = busy || !(stack || preview.checked);
+  $("install").querySelector("span").textContent =
+    !stack && preview.checked
+      ? "Start dashboard"
+      : host.existing
+        ? changed()
+          ? "Apply changes"
+          : "Start Logios"
+        : "Install Logios";
   $("hint").textContent =
-    !docker.checked && !preview.checked
-      ? "Install Docker with Compose or Node.js 24+ using the links below, then check again."
-      : docker.checked
-        ? host.existing
-          ? changed()
-            ? "Unselected services will stop. Their stored data stays on this host."
-            : "Your current selection and data will be preserved."
-          : choices.some((x) => x.checked)
-            ? "Allow 20 GB on the Docker host and 12 GB of available memory for the full stack."
-            : "Runs the dashboard in Docker without additional services."
-        : "Keep the terminal open while using the dashboard. Stop with Control-C.";
+    !stack && !preview.checked
+      ? host.remote
+        ? "Install Docker or Node.js on this server."
+        : "Install Docker or Node.js, or choose an SSH server."
+      : !stack
+        ? "Runs in this terminal until you close it."
+        : changed()
+          ? "Unselected services will stop. Their data stays on this machine."
+          : host.existing
+            ? "Uses your existing configuration and data."
+            : host.remote
+              ? "Installs on the connected server."
+              : "Installs on this device. Docker keeps running in the background.";
+  const board = $("boardPort").valueAsNumber,
+    n8n = $("automationPort").valueAsNumber;
+  const duplicate = stack && automation.checked && board === n8n;
+  $("automationPort").setCustomValidity(
+    duplicate ? "Use a different port for n8n." : "",
+  );
+  $("portSummary").textContent = stack
+    ? "Dashboard " +
+      (board || "–") +
+      (automation.checked ? " · n8n " + (n8n || "–") : "")
+    : host.os;
+  const low = host.memoryGiB && host.memoryGiB < 12;
+  $("capacity").hidden = !stack || !ai.checked;
+  $("capacity").classList.toggle("warning", !!low);
+  $("capacity").textContent = low
+    ? "Docker has less than 12 GB of RAM. For the full stack, increase its memory or run Local AI elsewhere."
+    : "Allow 12 GB of RAM and 20 GB of Docker storage for the full stack.";
 }
-function showMethod(method) {
+function showMethod(next) {
+  method = next;
   const agent = method === "agent";
   for (const button of $("targets").children)
     button.setAttribute("aria-pressed", String(button.id === method));
   $("choose").hidden = method !== "local";
   $("handoff").hidden = method === "local";
   $("targetRow").hidden = $("profileRow").hidden = !agent;
-  $("method").textContent = agent ? "Use an AI agent" : "Run on another server";
-  $("methodHint").textContent = agent
-    ? "Copy a setup request for an agent with terminal access to this folder. You keep control of account sign-ins."
-    : "Keep Docker and your data on the server. You’ll need SSH access, Python 3.9+ and Docker Compose there.";
-  $("instruction").textContent = agent
-    ? "Paste this into your coding agent."
-    : "Run this in " +
-      host.shell +
-      " here. Keep it open for the private tunnel. The server setup will open in your browser.";
-  $("copy").textContent = agent ? "Copy request" : "Copy command";
+  $("actionRow").hidden = agent;
+  $("method").textContent = agent ? "Set up with an AI agent" : "SSH server";
+  $("commandTitle").textContent = agent ? "Agent request" : host.shell;
+  $("copy").querySelector("span").textContent = agent
+    ? "Copy request"
+    : "Copy command";
   updateSnippet();
 }
 function updateSnippet() {
-  const agent = !$("targetRow").hidden;
-  const remote = !agent || $("target").value === "remote";
+  const agent = method === "agent",
+    remote = !agent || $("target").value === "remote",
+    connect = !agent && $("action").value === "connect";
   $("sshRow").hidden = !remote;
-  const name = $("sshHost").value.trim();
-  const valid =
+  const name = $("sshHost").value.trim(),
+    instance = $("instance").value.trim();
+  const validHost =
     !remote ||
     /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name);
-  const target = valid ? name : "user@server";
-  $("copy").disabled = !valid;
-  $("copyStatus").textContent = valid
-    ? ""
-    : name
+  const validInstance =
+    !instance || /^[a-z0-9][a-z0-9_-]{0,40}$/.test(instance);
+  const target = validHost ? name : "user@server";
+  let suffix = instance && validInstance ? " --instance " + instance : "";
+  $("customPorts").hidden = connect;
+  $("customWizardRow").hidden = agent;
+  const fields = connect
+    ? []
+    : [
+        ["customBoard", "port"],
+        ["customAutomation", "n8n-port"],
+        ...(agent ? [] : [["customWizard", "setup-port"]]),
+      ];
+  const ports = fields.map(([id]) => Number($(id).value || $(id).placeholder));
+  const validPorts =
+    fields.every(([id]) => $(id).validity.valid) &&
+    new Set(ports).size === ports.length;
+  if (validPorts)
+    for (const [id, flag] of fields) {
+      if ($(id).value) suffix += " --" + flag + " " + $(id).valueAsNumber;
+    }
+  $("customSummary").textContent =
+    !validInstance || !validPorts
+      ? "Check advanced settings"
+      : [instance, ...fields.map(([id]) => $(id).value)]
+          .filter(Boolean)
+          .join(" · ");
+  $("methodHint").textContent = agent
+    ? "Use an agent with terminal access to this folder. Sign in to personal accounts yourself."
+    : connect
+      ? "The server must already be running. Closing this tunnel leaves your services online."
+      : "The server needs Python 3.9+, Docker and Compose. SSH handles authentication in your terminal.";
+  $("instruction").textContent = agent
+    ? "Paste this request into your coding agent."
+    : "Run this on your computer and leave the terminal open. " +
+      (connect ? "Your dashboard" : "The server setup") +
+      " will open in your browser.";
+  $("copy").disabled = !validHost || !validInstance || !validPorts;
+  $("copyStatus").textContent = !validHost
+    ? name
       ? "Check the SSH destination."
-      : "Enter an SSH destination.";
-  $("fullHint").hidden = $("profile").value !== "full";
-  const service = {
-    ask: "Ask which services I want before applying.",
-    core: "Install only the Docker dashboard (--services core).",
-    full: "Install the full stack (--services ai,voice,automation --starter-models).",
-  }[$("profile").value];
+      : "Enter an SSH destination."
+    : !validInstance
+      ? "Use lowercase letters, digits, hyphens or underscores."
+      : !validPorts
+        ? "Use different ports from 1 to 65535."
+        : "";
+  const profile = $("profile").value;
+  $("fullHint").hidden = profile !== "full";
+  const options = {
+    ask: "",
+    core: " --services core",
+    full: " --services ai,voice,automation --starter-models",
+  }[profile];
   $("snippet").textContent = agent
     ? [
         "Set up Logios " +
-          (remote
-            ? "only on SSH host " + target + ". Do not install locally."
-            : "on this computer."),
+          (remote ? "only on SSH host " + target + "." : "on this computer."),
         "Read AGENTS.md beside logios.py first.",
         "Start with " +
           host.launcher +
           " agent plan" +
-          (remote ? " --ssh " + target : ""),
-        service,
-        "Check the plan and resources, apply and verify. Ask before changing an existing installation. Keep credentials private. Give me the connect command.",
+          (remote ? " --ssh " + target : "") +
+          suffix +
+          options,
+        !options
+          ? "Ask which services I want before applying."
+          : "Use the same selection when applying.",
+        "Verify the resources, apply and check status. Ask before changing an existing installation. Keep credentials private. Give me the connect command.",
       ].join("\n")
-    : host.launcher + " remote " + target;
+    : host.launcher +
+      (connect ? " connect --ssh " : " remote ") +
+      target +
+      suffix;
 }
 for (const button of $("targets").children)
   button.onclick = () => showMethod(button.id);
-for (const id of ["target", "profile", "sshHost"])
-  $(id).oninput = updateSnippet;
+$("destination").oninput = updateSnippet;
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText($("snippet").textContent);
@@ -134,52 +230,85 @@ $("copy").onclick = async () => {
   }
 };
 async function inspect() {
-  $("failure").textContent = "";
-  $("refresh").disabled = true;
+  $("refresh").disabled =
+    $("install").disabled =
+    $("stop").disabled =
+    busy =
+      true;
   try {
+    const previous = host;
     host = await api("checks");
-    stage(0);
     $("host").textContent = host.os;
     $("targets").hidden = host.remote;
-    if (host.os.startsWith("macOS")) $("local").textContent = "This Mac";
-    if (host.remote) {
-      $("intro").textContent =
-        "Connected over SSH. Services and data stay on this server. Keep the tunnel open.";
+    $("tunnel").hidden = !host.remote;
+    const local = host.os.startsWith("macOS") ? "This Mac" : "This device";
+    $("local").querySelector("span").textContent = local;
+    $("machineTitle").textContent = host.remote ? "SSH server" : local;
+    $("heading").textContent = host.existing
+      ? "Manage Logios"
+      : "Set up Logios";
+    if (host.docker && !host.localDocker) {
+      host.docker = "";
+      $("docker").textContent =
+        "Docker points to a different machine. Select a local context or use SSH.";
+    } else
+      $("docker").textContent = host.docker
+        ? host.existing
+          ? "Use your existing Docker installation"
+          : "Run the dashboard and services with Docker"
+        : "Start Docker with Compose to use this option";
+    $("node").textContent = host.node
+      ? "Use Node.js to connect to existing services"
+      : "Requires Node.js 24+ and npm";
+    rows($("specs"), [
+      [
+        "Docker",
+        host.docker ? "Running" : "Unavailable",
+        "Container",
+        host.docker ? "good" : "bad",
+      ],
+      ...(host.cpus
+        ? [
+            ["Processors", host.cpus + " CPUs", "Cpu"],
+            ["Docker memory", host.memoryGiB + " GB", "MemoryStick"],
+          ]
+        : []),
+      ["Free on this drive", host.disk + " GB", "HardDrive"],
+    ]);
+    rows($("versions"), [
+      ["Docker", host.docker || "Unavailable"],
+      ["Compose", host.compose || "Unavailable"],
+      ["Node.js", host.node || "Unavailable"],
+    ]);
+    $("runtimeLinks").hidden = !!host.docker && !!host.node;
+    const preserve =
+      previous &&
+      previous.existing === host.existing &&
+      previous.selected.join() === host.selected.join();
+    if (!preserve || host.existing) {
+      $("boardPort").value = host.port;
+      $("automationPort").value = host.automation;
     }
-    $("boardPort").value = host.port;
-    $("automationPort").value = host.automation;
-    $("engine").textContent = host.docker ? "v" + host.docker : "Offline";
-    $("docker").textContent = host.docker
-      ? host.existing
-        ? "Resume your existing installation"
-        : "Docker Compose · runs in the background"
-      : "Start Docker with Compose, then check again.";
-    $("node").textContent = host.node ? "Node " + host.node : "Node 24+ needed";
-    $("n8n").textContent = ":" + host.automation;
-    $("details").textContent = [
-      "System      " + host.os,
-      "Free disk   " + host.disk + " GB on this volume",
-      ...(host.resources ? ["Docker      " + host.resources] : []),
-      "Compose     " + (host.compose || "Unavailable"),
-      "Dashboard   127.0.0.1:" + host.port,
-    ].join("\n");
     docker.disabled = !host.docker;
     preview.disabled = !host.node;
-    docker.checked = !!host.docker;
-    preview.checked = !host.docker && !!host.node;
-    $("starter").checked = !host.existing || !host.selected.includes("ai");
-    for (const x of choices) {
-      x.disabled = false;
-      if (host.existing) x.checked = host.selected.includes(x.value);
+    if (
+      !preserve ||
+      !((docker.checked && host.docker) || (preview.checked && host.node))
+    ) {
+      docker.checked = !!host.docker;
+      preview.checked = !host.docker && !!host.node;
     }
-    if (!host.docker && !host.node)
-      document.querySelector("details").open = true;
-    $("check").hidden = true;
-    $("choose").hidden = false;
-    $("progress").hidden = true;
+    if (!preserve) {
+      $("starter").checked = !host.existing || !host.selected.includes("ai");
+      for (const x of choices)
+        x.checked = host.existing ? host.selected.includes(x.value) : true;
+    }
+    if (!host.docker && !host.node) $("advanced").open = true;
+
+    $("check").hidden = $("progress").hidden = $("failure").hidden = true;
+    $("stop").disabled = busy = false;
+    showMethod(host.remote ? "local" : method);
     select();
-  } catch {
-    fail();
   } finally {
     $("refresh").disabled = false;
   }
@@ -187,79 +316,110 @@ async function inspect() {
 async function progress() {
   const s = await api("status");
   if (s.stage === "choose") return inspect();
-  $("check").hidden = true;
-  $("targets").hidden = $("handoff").hidden = $("choose").hidden = true;
+  $("check").hidden =
+    $("targets").hidden =
+    $("handoff").hidden =
+    $("choose").hidden =
+    $("failure").hidden =
+      true;
+  const first = $("progress").hidden;
   $("progress").hidden = false;
   const ready = s.stage === "ready",
     error = s.stage === "failed",
     stopped = s.stage === "stopped";
-  stage(ready ? 2 : 1);
-  $("address").hidden = !ready || !s.address;
-  $("address").textContent = s.address || "";
-  $("health").replaceChildren(
-    ...(s.health || []).map((status) => {
-      const span = document.createElement("span");
-      span.textContent = status;
-      span.className = status.endsWith(" up") ? "good" : "bad";
-      return span;
-    }),
-  );
-  $("title").textContent = stopped
+  const title = stopped
     ? "Logios is stopped"
     : ready
       ? "Logios is ready"
       : error
         ? "Setup paused"
-        : "Setting up Logios";
+        : s.stage === "stopping"
+          ? "Stopping Logios"
+          : "Setting up Logios";
+  if ($("title").textContent !== title) $("title").textContent = title;
+  if (first) {
+    window.scrollTo(0, 0);
+    $("title").focus({ preventScroll: true });
+  }
   $("status").textContent = stopped
-    ? "All selected services have stopped. Your volumes are preserved."
+    ? "Your volumes are preserved."
     : ready
       ? s.warning ||
         (s.mode === "preview"
-          ? "Keep the terminal open while you use Logios."
-          : "Your services are running. Connect accounts in the dashboard.")
+          ? "Keep this terminal open while you use Logios."
+          : s.remote
+            ? "Keep the SSH tunnel open while using the dashboard."
+            : "Your services are running. Connect accounts in the dashboard.")
       : error
         ? s.error
         : "Keep your terminal open. Large downloads can take several minutes.";
+  $("address").textContent = ready ? s.address : "";
   $("steps").replaceChildren(
     ...s.steps.map((name, i) => {
-      const el = document.createElement("div");
-      el.className =
-        "step " +
-        (i === s.steps.length - 1 && !ready && !stopped
-          ? error
+      const row = document.createElement("div"),
+        text = document.createElement("span");
+      const state =
+        i < s.steps.length - 1 || ready || stopped
+          ? "done"
+          : error
             ? "failed"
-            : "running"
-          : "");
-      el.textContent = name;
-      if (el.classList.contains("running") && s.since) {
-        const code = document.createElement("code");
-        code.textContent =
+            : "running";
+      row.className = "step " + state;
+      text.textContent = name;
+      row.append(
+        icon(
+          { running: "LoaderCircle", done: "Check", failed: "CircleAlert" }[
+            state
+          ],
+        ),
+        text,
+      );
+      if (state === "running" && s.since) {
+        const time = document.createElement("time");
+        time.textContent =
           Math.max(0, Math.floor((Date.now() - s.since) / 1000)) + "s";
-        el.append(code);
+        row.append(time);
       }
-      return el;
+      return row;
     }),
   );
-  $("log").textContent =
-    s.steps
-      .map((v, i) => String(i + 1).padStart(2, "0") + "  " + v)
-      .join("\n") + "\nDetailed output is in your terminal.";
+  $("health").hidden = !ready || !s.health?.length;
+  if (!$("health").hidden) {
+    const dl = document.createElement("dl");
+    rows(
+      dl,
+      s.health.map((item) => {
+        const ok = item.endsWith(" up");
+        return [
+          item.replace(/ (up|down)$/, ""),
+          ok ? "Connected" : "Offline",
+          null,
+          ok ? "good" : "bad",
+        ];
+      }),
+    );
+    $("health").replaceChildren(dl);
+  }
   $("open").hidden = !ready;
   $("back").hidden = !error && !stopped;
   if (!ready && !error && !stopped)
     setTimeout(() => progress().catch(fail), 1200);
 }
-$("stop").onclick = async () => {
-  if (!confirm("Stop Logios and all selected services on this host?")) return;
+async function submit(path, options) {
+  busy = $("install").disabled = $("stop").disabled = true;
   try {
-    await api("stop");
+    await api(path, options);
     await progress();
   } catch {
     fail();
   }
+}
+$("stop").onclick = () => {
+  if (confirm("Stop Logios and all selected services on this host?"))
+    submit("stop");
 };
-$("install").onclick = async () => {
+$("install").onclick = () => {
+  if (busy) return;
   if (
     docker.checked &&
     changed() &&
@@ -269,26 +429,22 @@ $("install").onclick = async () => {
   )
     return;
   const inputs = [$("boardPort"), $("automationPort")];
-  if (!$("ports").hidden && inputs.some((x) => !x.checkValidity())) {
-    $("ports").closest("details").open = true;
-    inputs.find((x) => !x.checkValidity()).reportValidity();
+  const invalid = inputs.find((x) => !x.checkValidity());
+  if (!$("ports").hidden && invalid) {
+    $("advanced").open = true;
+    invalid.reportValidity();
     return;
   }
-  $("install").disabled = true;
-  try {
-    await api("install", {
-      ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
-      starter: $("starter").checked,
-      reports: preview.checked && $("t3").checked,
-      mode: docker.checked ? "docker" : "preview",
-      choices: choices.filter((x) => x.checked).map((x) => x.value),
-    });
-    await progress();
-  } catch {
-    fail();
-  }
+  submit("install", {
+    ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
+    starter: $("starter").checked,
+    reports: preview.checked && $("t3").checked,
+    mode: docker.checked ? "docker" : "preview",
+    choices: choices.filter((x) => x.checked).map((x) => x.value),
+  });
 };
 $("open").onclick = async () => {
+  $("open").disabled = true;
   try {
     const { url } = await api("open");
     sessionStorage.removeItem("setup");
@@ -297,10 +453,7 @@ $("open").onclick = async () => {
     fail();
   }
 };
-$("refresh").onclick = $("back").onclick = inspect;
-document.addEventListener("change", select);
+$("refresh").onclick = $("back").onclick = () => inspect().catch(fail);
+$("retry").onclick = () => progress().catch(fail);
+$("choose").oninput = select;
 progress().catch(fail);
-
-$("automationPort").oninput = () => {
-  $("n8n").textContent = ":" + $("automationPort").value;
-};

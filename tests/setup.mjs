@@ -71,7 +71,7 @@ try {
     viewport: { width: 1250, height: 875 },
   });
   await page.goto(url);
-  await page.getByText("What should run here?").waitFor();
+  await page.locator("#choose").waitFor();
   await page
     .getByText("Logios · Created by ADAM DAG", { exact: true })
     .waitFor();
@@ -85,6 +85,70 @@ try {
     console.log("Installer stopped the selected stack");
   } else {
     mkdirSync("build", { recursive: true });
+    await page.screenshot({
+      path: "build/first.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    const rendered = await page
+      .locator("#choose svg")
+      .first()
+      .evaluate((svg) => svg.getBBox().width);
+    assert.ok(rendered > 0, "Installer icons should render");
+    if (await page.locator("#options").isVisible()) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({
+        path: "build/first-phone.png",
+        fullPage: true,
+        animations: "disabled",
+      });
+      await page.setViewportSize({ width: 1250, height: 875 });
+      if (!docker) {
+        await page.locator("#options input[value=ai]").uncheck();
+        await page.locator("#refresh").click();
+        await page.waitForSelector("#refresh:enabled");
+        assert.equal(await page.locator("#starterRow").isVisible(), false);
+        await page.locator("#options input[value=ai]").check();
+        await page.locator("#advanced summary").click();
+        await page
+          .locator("#automationPort")
+          .fill(await page.locator("#boardPort").inputValue());
+        await page.locator("#install").click();
+        assert.equal(await page.locator("#automationPort:invalid").count(), 1);
+        await page.locator("#automationPort").fill("19589");
+        await page.locator("#advanced summary").click();
+      }
+    }
+    if (!docker) {
+      // Check recovery without changing the runtimes installed on the test machine.
+      await page.route("**/checks", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        await route.fulfill({
+          json: {
+            ...data,
+            docker: "",
+            node: "",
+            compose: "",
+            cpus: null,
+            memoryGiB: null,
+          },
+        });
+      });
+      await page.locator("#refresh").click();
+      await page.locator("#advanced[open]").waitFor();
+      assert.ok(await page.locator("#install").isDisabled());
+      await page.screenshot({
+        path: "build/no-runtime.png",
+        animations: "disabled",
+      });
+      await page.unroute("**/checks");
+      await page.route("**/checks", (route) => route.abort(), { times: 1 });
+      await page.locator("#refresh").click();
+      await page.locator("#retry").click();
+      await page.waitForSelector("#install:enabled");
+      await page.locator("#advanced summary").click();
+    }
     await page.locator("#remote").click();
     assert.equal(await page.locator("#install").isVisible(), false);
     await page.locator("#sshHost").fill("-oProxyCommand=bad");
@@ -94,7 +158,22 @@ try {
       await page.locator("#snippet").textContent(),
       /remote demo@home-server$/,
     );
-    await page.screenshot({ path: "build/remote.png" });
+    await page.screenshot({ path: "build/remote.png", animations: "disabled" });
+    await page.locator("#action").selectOption("connect");
+    await page.locator("#more summary").click();
+    await page.locator("#instance").fill("my-server");
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /connect --ssh demo@home-server --instance my-server$/,
+    );
+    await page.locator("#instance").fill("");
+    await page.locator("#action").selectOption("remote");
+    await page.locator("#customBoard").fill("5679");
+    assert.ok(await page.locator("#copy").isDisabled());
+    await page.locator("#customBoard").fill("19887");
+    assert.match(await page.locator("#snippet").textContent(), /--port 19887$/);
+    await page.locator("#customBoard").fill("");
+    await page.locator("#more summary").click();
     await page.setViewportSize({ width: 320, height: 740 });
     await page.locator("#agent").click();
     await page.locator("#profile").selectOption("full");
@@ -107,7 +186,11 @@ try {
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
       true,
     );
-    await page.screenshot({ path: "build/agent.png", fullPage: true });
+    await page.screenshot({
+      path: "build/agent.png",
+      fullPage: true,
+      animations: "disabled",
+    });
     await page.locator("#target").selectOption("local");
     assert.doesNotMatch(
       await page.locator("#snippet").textContent(),
@@ -116,7 +199,7 @@ try {
     await page.locator("#local").click();
     await page.setViewportSize({ width: 1250, height: 875 });
     if (!docker)
-      await page.locator("#choose").getByText("Dashboard only").click();
+      await page.locator("#choose label").getByText("Dashboard only").click();
     if (core) {
       page.on("dialog", (dialog) => dialog.accept());
       for (const input of await page.locator("#options input[value]").all())
@@ -133,7 +216,7 @@ try {
     if (await page.locator("#back").isVisible())
       console.error(await page.locator("#status").textContent());
     assert.equal(await page.locator("#title").textContent(), "Logios is ready");
-    await page.screenshot({ path: "build/wizard-ready.png" });
+    await page.screenshot({ path: "build/wizard-ready.png", fullPage: true });
     await page.locator("#open").click();
     await page.waitForURL((u) => u.origin !== base);
     await page.locator("input[name=key],header, h1").first().waitFor();

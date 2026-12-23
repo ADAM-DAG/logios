@@ -22,6 +22,7 @@ class PlanTests(unittest.TestCase):
         self.settings.return_value = {"LOGIOS_HERMES_KEY": "private-marker"}
         self.checks.return_value = dict(
             os="Linux",
+            localDocker=True,
             docker="27",
             compose="2",
             resources="4 CPUs",
@@ -63,7 +64,7 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(self.call("apply", "--port", "65536")["ok"])
         self.assertFalse(self.call("apply", "--starter-models")["ok"])
         self.available.return_value = True
-        self.probe.side_effect = lambda *a: "ssh://other-machine"
+        self.checks.return_value.update(localDocker=False)
         self.assertFalse(self.call("apply")["ok"])
         self.run_cli.assert_not_called()
 
