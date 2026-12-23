@@ -437,6 +437,9 @@ pre {
   max-width: 640px;
   margin: 6vh auto 0;
 }
+#progress:has(#firstRun:not([hidden])) {
+  margin-top: 0;
+}
 #progress .heading {
   margin-bottom: 8px;
 }
@@ -611,4 +614,69 @@ pre {
 }
 #progress .step:only-child {
   border: none;
+}
+.apps label {
+  padding-block: 12px;
+}
+#appCount {
+  margin-left: auto;
+  color: var(--color-t2);
+  font-weight: 400;
+  font-size: var(--text-sm);
+}
+#appInfo,
+#agentApps,
+.appLaunch + .appLaunch {
+  border-top: 1px solid var(--color-line);
+}
+#appInfo summary {
+  font-size: var(--text-sm);
+  color: var(--color-t2);
+}
+#appTerms {
+  margin-block: 12px;
+}
+#firstRun {
+  margin-top: 16px;
+}
+.appLaunch {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 20px;
+}
+.appLaunch span {
+  flex: 1;
+  min-width: 0;
+}
+.appLaunch > svg {
+  color: var(--color-t2);
+}
+.appLaunch a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  padding-block: 8px;
+}
+.appLaunch a:hover {
+  text-decoration: underline;
+}
+.appLaunch a svg {
+  width: 14px;
+  height: 14px;
+}
+.appLaunch button {
+  background: var(--color-fill);
+}
+@media (max-width: 440px) {
+  .appLaunch {
+    padding: 12px 14px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .appLaunch button {
+    margin-left: 26px;
+  }
 }

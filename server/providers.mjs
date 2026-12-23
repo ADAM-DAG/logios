@@ -1,4 +1,5 @@
 import catalog from "./catalog.json" with { type: "json" };
+import { apps } from "./apps.mjs";
 export { catalog };
 export class ConnectionError extends Error {}
 export const customId = (id) => /^custom-[a-z0-9][a-z0-9-]{0,47}$/.test(id);
@@ -13,14 +14,19 @@ const fail = (message) => {
 const enkrioURL =
   "https://yhprjmcmrsvlptxevhxr.supabase.co/functions/v1/enkrio-mcp/mcp-key";
 
-function address(raw) {
+function address(raw, id) {
   let u;
   try {
     u = new URL(raw);
   } catch {
     fail("Enter a full HTTPS URL.");
   }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  const local =
+    ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
+    (apps[id]?.url === u.origin &&
+      (id === "kuma"
+        ? /^\/status\/[\w-]+\/?$/.test(u.pathname)
+        : u.pathname === "/"));
   if (
     u.username ||
     u.password ||
@@ -91,9 +97,13 @@ export function settingsFor(id, input) {
       fail("Use the repository name in owner/repository format.");
     if (type === "github")
       return { url: "https://api.github.com", repo, secret };
-    return { url: address(input.url).href.replace(/\/+$/, ""), repo, secret };
+    return {
+      url: address(input.url, id).href.replace(/\/+$/, ""),
+      repo,
+      secret,
+    };
   }
-  const u = address(input.url);
+  const u = address(input.url, id);
   if (type === "custom") {
     const name = String(input.name ?? "").trim();
     if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name))

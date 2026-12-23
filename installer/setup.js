@@ -3,8 +3,9 @@ const token = location.hash.slice(1) || sessionStorage.getItem("setup");
 history.replaceState(null, "", "/");
 if (token) sessionStorage.setItem("setup", token);
 const [docker, preview] = document.querySelectorAll("input[name=mode]");
-const choices = [...document.querySelectorAll("#options input[value]")];
-const [ai, , automation] = choices;
+const coreChoices = [...document.querySelectorAll("#options input[value]")];
+const [ai, , automation] = coreChoices;
+let choices = coreChoices;
 let host,
   method = "local",
   busy = false;
@@ -53,15 +54,102 @@ function fail() {
   $("open").disabled = $("stop").disabled = busy = false;
   select();
 }
+function appChoices() {
+  for (const id of ["appChoices", "agentChoices"]) {
+    const target = $(id);
+    if (target.childElementCount) continue;
+    for (const [key, app] of Object.entries(host.apps)) {
+      const label = document.createElement("label"),
+        title = document.createElement("span"),
+        detail = document.createElement("small"),
+        input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = key;
+      title.append(app.name);
+      detail.textContent = app.detail;
+      title.append(detail);
+      label.append(icon(app.icon), title, input);
+      target.append(label);
+    }
+  }
+  choices = [...coreChoices, ...document.querySelectorAll("#appChoices input")];
+  rows(
+    $("appTerms"),
+    Object.values(host.apps).map((app) => [
+      app.name,
+      app.version + " · " + app.license,
+    ]),
+  );
+}
+function firstRun(apps) {
+  const card = $("firstRun");
+  card.replaceChildren();
+  card.hidden = !apps || !Object.keys(apps).length;
+  if (card.hidden) return;
+  const heading = document.createElement("h2");
+  heading.textContent = "Finish setup";
+  card.append(heading);
+  for (const [id, app] of Object.entries(apps)) {
+    const row = document.createElement("div"),
+      title = document.createElement("span"),
+      note = document.createElement("small");
+    row.className = "appLaunch";
+    title.textContent = app.name;
+    note.textContent = app.guide;
+    title.append(note);
+    row.append(icon(app.icon), title);
+    if (app.port) {
+      const link = document.createElement("a");
+      link.href = `http://${id}-${app.port}.localhost:${app.port}/`;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.append("Open", icon("ArrowUpRight"));
+      link.setAttribute("aria-label", "Open " + app.name);
+      row.append(link);
+    } else if (id === "restic") {
+      const button = document.createElement("button");
+      button.textContent = "Back up now";
+      button.onclick = async () => {
+        button.disabled = $("open").disabled = true;
+        button.textContent = "Backing up…";
+        try {
+          const data = await api("backup");
+          button.textContent = "Backed up";
+          note.textContent =
+            "Dashboard snapshot saved at " +
+            new Date(data.latest).toLocaleTimeString() +
+            ". Keep a separate copy of restic.key from your Logios config folder.";
+        } catch {
+          note.textContent =
+            "Check the repository, original key and available space before retrying.";
+          button.textContent = "Retry backup";
+          button.disabled = false;
+        } finally {
+          $("open").disabled = false;
+        }
+      };
+      row.append(button);
+    }
+    card.append(row);
+  }
+}
 function changed() {
   return (
     host.existing &&
     choices.some((x) => x.checked !== host.selected.includes(x.value))
   );
 }
+const wide = window.matchMedia("(min-width: 801px)");
+wide.addEventListener("change", select);
 function select() {
   if (!host) return;
   const stack = docker.checked;
+  const machine = document.querySelector(".machine");
+  if (wide.matches && stack) {
+    if (machine.previousElementSibling !== $("options"))
+      $("options").after(machine);
+  } else if (machine.nextElementSibling !== $("advanced"))
+    $("advanced").before(machine);
   $("starterRow").hidden = !ai.checked;
   $("ports").hidden = !stack || host.existing || host.remote;
   $("n8nRow").hidden = !automation.checked;
@@ -70,7 +158,13 @@ function select() {
   $("reports").hidden = !preview.checked || !host.t3;
   $("previewInfo").hidden = !preview.checked;
   $("options").hidden = !stack;
-  $("count").textContent = choices.filter((x) => x.checked).length + " / 3";
+  $("appCard").hidden = !stack;
+  const selected = choices.slice(coreChoices.length).filter((x) => x.checked);
+  $("appCount").textContent = selected.length
+    ? selected.length + " selected"
+    : "";
+  $("appsPortRow").hidden = !selected.some((x) => x.value !== "restic");
+  $("count").textContent = coreChoices.filter((x) => x.checked).length + " / 3";
   $("install").disabled = busy || !(stack || preview.checked);
   $("install").querySelector("span").textContent =
     !stack && preview.checked
@@ -99,6 +193,19 @@ function select() {
   const duplicate = stack && automation.checked && board === n8n;
   $("automationPort").setCustomValidity(
     duplicate ? "Use a different port for n8n." : "",
+  );
+  const apps = $("appsPort").valueAsNumber;
+  const webIds = Object.keys(host.appPorts);
+  $("appsPort").setCustomValidity(
+    selected.some(
+      (x) =>
+        webIds.includes(x.value) &&
+        [board, ...(automation.checked ? [n8n] : [])].includes(
+          apps + webIds.indexOf(x.value),
+        ),
+    )
+      ? "An app would use an occupied port. Choose a different starting port."
+      : "",
   );
   $("portSummary").textContent = stack
     ? "Dashboard " +
@@ -149,9 +256,15 @@ function updateSnippet() {
     : [
         ["customBoard", "port"],
         ["customAutomation", "n8n-port"],
+        ...($("customApps").value ? [["customApps", "apps-port"]] : []),
         ...(agent ? [] : [["customWizard", "setup-port"]]),
       ];
-  const ports = fields.map(([id]) => Number($(id).value || $(id).placeholder));
+  const ports = fields.flatMap(([id]) => {
+    const port = Number($(id).value || $(id).placeholder);
+    return id === "customApps"
+      ? Object.keys(host.appPorts).map((_, i) => port + i)
+      : [port];
+  });
   const validPorts =
     fields.every(([id]) => $(id).validity.valid) &&
     new Set(ports).size === ports.length;
@@ -186,12 +299,24 @@ function updateSnippet() {
         ? "Use different ports from 1 to 65535."
         : "";
   const profile = $("profile").value;
+  $("agentApps").hidden = !agent;
+  const optional = [
+    ...document.querySelectorAll("#agentChoices input:checked"),
+  ].map((x) => x.value);
+  $("agentSelection").textContent = optional
+    .map((k) => host.apps[k].name)
+    .join(", ");
   $("fullHint").hidden = profile !== "full";
-  const options = {
-    ask: "",
-    core: " --services core",
-    full: " --services ai,voice,automation --starter-models",
-  }[profile];
+  const selected = [
+    ...(profile === "full" ? ["ai", "voice", "automation"] : []),
+    ...optional,
+  ];
+  const options =
+    profile === "ask"
+      ? ""
+      : " --services " +
+        (selected.join(",") || "core") +
+        (profile === "full" ? " --starter-models" : "");
   $("snippet").textContent = agent
     ? [
         "Set up Logios " +
@@ -204,7 +329,11 @@ function updateSnippet() {
           suffix +
           options,
         !options
-          ? "Ask which services I want before applying."
+          ? optional.length
+            ? "Include " +
+              optional.join(", ") +
+              " and ask about other services before the final plan."
+            : "Ask which services I want before applying."
           : "Use the same selection when applying.",
         "Verify the resources, apply and check status. Ask before changing an existing installation. Keep credentials private. Give me the connect command.",
       ].join("\n")
@@ -238,6 +367,7 @@ async function inspect() {
   try {
     const previous = host;
     host = await api("checks");
+    appChoices();
     $("host").textContent = host.os;
     $("targets").hidden = host.remote;
     $("tunnel").hidden = !host.remote;
@@ -288,6 +418,7 @@ async function inspect() {
     if (!preserve || host.existing) {
       $("boardPort").value = host.port;
       $("automationPort").value = host.automation;
+      $("appsPort").value = host.appPorts.gitea;
     }
     docker.disabled = !host.docker;
     preview.disabled = !host.node;
@@ -301,7 +432,9 @@ async function inspect() {
     if (!preserve) {
       $("starter").checked = !host.existing || !host.selected.includes("ai");
       for (const x of choices)
-        x.checked = host.existing ? host.selected.includes(x.value) : true;
+        x.checked = host.existing
+          ? host.selected.includes(x.value)
+          : x.defaultChecked;
     }
     if (!host.docker && !host.node) $("advanced").open = true;
 
@@ -383,12 +516,17 @@ async function progress() {
       return row;
     }),
   );
-  $("health").hidden = !ready || !s.health?.length;
+  firstRun(ready ? s.apps : null);
+  const health =
+    s.health?.filter(
+      (x) => !x.startsWith("Installed ") || x.endsWith(" down"),
+    ) ?? [];
+  $("health").hidden = !ready || !health.length;
   if (!$("health").hidden) {
     const dl = document.createElement("dl");
     rows(
       dl,
-      s.health.map((item) => {
+      health.map((item) => {
         const ok = item.endsWith(" up");
         return [
           item.replace(/ (up|down|partial)$/, ""),
@@ -429,13 +567,20 @@ $("install").onclick = () => {
   )
     return;
   const inputs = [$("boardPort"), $("automationPort")];
-  const invalid = inputs.find((x) => !x.checkValidity());
+  const invalid = [
+    ...inputs,
+    ...($("appsPortRow").hidden ? [] : [$("appsPort")]),
+  ].find((x) => !x.checkValidity());
   if (!$("ports").hidden && invalid) {
     $("advanced").open = true;
     invalid.reportValidity();
     return;
   }
   submit("install", {
+    appsStart:
+      $("ports").hidden || $("appsPortRow").hidden
+        ? undefined
+        : $("appsPort").valueAsNumber,
     ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
     starter: $("starter").checked,
     reports: preview.checked && $("t3").checked,

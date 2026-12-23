@@ -57,7 +57,7 @@
               /></label>
             </div>
             <div class="card" id="options">
-              <h2>Services<span id="count"></span></h2>
+              <h2>Core services<span id="count"></span></h2>
               <label
                 ><i data-icon="Boxes"></i
                 ><span
@@ -84,9 +84,9 @@
                 ><i data-icon="Network"></i
                 ><span
                   >Automations<small
-                    >Run private workflows with n8n</small
+                    >n8n for personal or internal use · Separate terms</small
                   ></span
-                ><input type="checkbox" value="automation" checked
+                ><input type="checkbox" value="automation"
               /></label>
             </div>
             <div class="card" id="reports" hidden>
@@ -108,6 +108,37 @@
             </div>
           </div>
           <aside class="stack">
+            <div class="card" id="appCard" hidden>
+              <h2>Optional apps<span id="appCount"></span></h2>
+              <div id="appChoices" class="apps"></div>
+              <details id="appInfo">
+                <summary>
+                  <i data-icon="Download"></i><span>Downloads and licenses</span
+                  ><i data-icon="ChevronDown"></i>
+                </summary>
+                <div class="body">
+                  <p>
+                    Docker downloads selected apps directly from their
+                    publishers. Each runs separately and keeps its data when
+                    stopped.
+                  </p>
+                  <dl id="appTerms"></dl>
+                  <p>
+                    Automations use n8n 3.6.8 under the
+                    <a
+                      href="https://github.com/n8n-io/n8n/blob/n8n%403.6.8/LICENSE.md"
+                      target="_blank"
+                      rel="noreferrer"
+                      >Sustainable Use License</a
+                    >.
+                  </p>
+                  <p>
+                    Enkrio, GitHub and Proxmox connect to existing accounts or
+                    servers in Settings.
+                  </p>
+                </div>
+              </details>
+            </div>
             <div class="card machine">
               <h2 id="machineTitle">This device</h2>
               <dl id="specs"></dl>
@@ -137,6 +168,14 @@
                       required
                       min="1"
                       max="65535"
+                  /></label>
+                  <label id="appsPortRow"
+                    >First app port<input
+                      type="number"
+                      id="appsPort"
+                      required
+                      min="1024"
+                      max="65532"
                   /></label>
                 </div>
                 <p id="runtimeLinks">
@@ -210,6 +249,14 @@
                   disk and 12 GB of RAM.</small
                 ></label
               >
+              <details id="agentApps" hidden>
+                <summary>
+                  <i data-icon="Boxes"></i
+                  ><span>Optional apps<small id="agentSelection"></small></span
+                  ><i data-icon="ChevronDown"></i>
+                </summary>
+                <div class="apps" id="agentChoices"></div>
+              </details>
               <details id="more">
                 <summary>
                   <i data-icon="SlidersHorizontal"></i
@@ -247,6 +294,14 @@
                       max="65535"
                       placeholder="5679"
                   /></label>
+                  <label
+                    >First app port<input
+                      type="number"
+                      id="customApps"
+                      min="1024"
+                      max="65532"
+                      placeholder="Auto"
+                  /></label>
                   <label id="customWizardRow"
                     >Setup port<input
                       type="number"
@@ -281,6 +336,7 @@
         </div>
         <p id="status"></p>
         <div class="card" id="steps"></div>
+        <div class="card" id="firstRun" hidden></div>
         <div id="health" hidden></div>
         <footer>
           <span id="address"></span

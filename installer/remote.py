@@ -12,6 +12,7 @@ import webbrowser
 import zipfile
 
 from . import ROOT, port, settings
+from .apps import WEB
 
 HOST = r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*"
 
@@ -105,6 +106,7 @@ def agent_options(args):
         "instance",
         "port",
         "n8n_port",
+        "apps_port",
         "services",
         "starter_models",
         "reconfigure",
@@ -160,6 +162,31 @@ def open_private(url):
         print("Private sign-in link (do not share):", url, flush=True)
 
 
+def app_tunnel(host, names, mapping):
+    # The wizard only knows the user's selection after the first tunnel is open.
+    # Forward exactly the chosen web apps. Never accept ports from terminal text.
+    ids = names.split(",")
+    if not ids or not set(ids) <= set(WEB) or len(set(ids)) != len(ids):
+        raise RuntimeError("Invalid app selection from the setup host.")
+    cmd = ssh_base(host, True)
+    for name in ids:
+        n = mapping[name]
+        if type(n) is not int or not 1024 <= n <= 65535:
+            raise RuntimeError("Invalid app port.")
+        cmd.extend(["-L", f"127.0.0.1:{n}:127.0.0.1:{n}"])
+    child = subprocess.Popen(
+        [*cmd, host, "echo ready && cat >/dev/null"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    if child.stdout.readline().strip() == "ready":
+        return child
+    child.terminate()
+    child.wait()
+    return None
+
+
 def dispatch(mode, args):
     if not args.ssh:
         from .agent import run_cli
@@ -169,7 +196,7 @@ def dispatch(mode, args):
         ticket = run_cli("ticket").stdout.strip()
         if not re.fullmatch("[a-f0-9]{64}", ticket):
             raise RuntimeError("Start Logios before connecting.")
-        open_private(f'http://127.0.0.1:{port("LOGIOS_PORT", 8787)}/#ticket={ticket}')
+        open_private(f"http://127.0.0.1:{port('LOGIOS_PORT', 8787)}/#ticket={ticket}")
         return
     revision, result = transfer(mode, args)
     if mode == "agent":
@@ -185,6 +212,10 @@ def dispatch(mode, args):
     ports = [board]
     if setup:
         ports.append(args.setup_port)
+    else:
+        ports.extend(
+            result["ports"][name] for name in WEB if name in result["services"]
+        )
     if setup or "automation" in result["services"]:
         ports.append(automation)
     if not all(type(p) is int and 1 <= p <= 65535 for p in ports) or len(ports) != len(
@@ -202,6 +233,13 @@ def dispatch(mode, args):
         f"LOGIOS_PORT={board}",
         f"LOGIOS_N8N_PORT={automation}",
     ]
+    if setup:
+        env.extend(
+            [
+                "LOGIOS_WIZARD_TUNNEL=1",
+                f"LOGIOS_APPS_PORT={int(result['ports']['gitea'])}",
+            ]
+        )
     if args.instance:
         env.extend(
             [
@@ -217,6 +255,7 @@ def dispatch(mode, args):
         + ("setup" if setup else "ticket")
         + " && cat >/dev/null"
     )
+    apps = None
     with subprocess.Popen(
         [*ssh, args.ssh, command],
         stdin=subprocess.PIPE,
@@ -244,8 +283,13 @@ def dispatch(mode, args):
                 flush=True,
             )
             open_private(url)
-            for _ in tunnel.stdout:
-                pass
+            for line in tunnel.stdout:
+                if setup and line.startswith("LOGIOS_APPS ") and apps is None:
+                    apps = app_tunnel(
+                        args.ssh, line.strip().split(" ", 1)[1], result["ports"]
+                    )
+                    tunnel.stdin.write("ready\n" if apps else "failed\n")
+                    tunnel.stdin.flush()
             if tunnel.wait():
                 raise RuntimeError(
                     "SSH disconnected. Run connect to reopen the tunnel."
@@ -253,5 +297,8 @@ def dispatch(mode, args):
         except KeyboardInterrupt:
             pass
         finally:
+            if apps is not None:
+                apps.terminate()
+                apps.wait()
             if tunnel.poll() is None:
                 tunnel.terminate()

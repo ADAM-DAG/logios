@@ -39,6 +39,10 @@ export function ConnectionCard({ id }: { id: string }) {
   const now = useNow();
   if (!panel) return null;
   const Icon = icons[id] ?? icons.custom;
+  const canOpen = (href?: string) =>
+    href &&
+    (!/^http:\/\/(?:127\.0\.0\.1|[a-z]+-\d+\.localhost):/.test(href) ||
+      ["localhost", "127.0.0.1"].includes(location.hostname));
   const short = ["homeassistant", "proxmox"].includes(id) ? 6 : 3;
   const source = panel.name;
   const title = titles[id] ?? source;
@@ -78,7 +82,7 @@ export function ConnectionCard({ id }: { id: string }) {
           title={title}
           className="mx-5 mt-5 mb-2 [&>h2]:truncate"
           action={
-            panel.href ? (
+            canOpen(panel.href) ? (
               <a
                 href={panel.href}
                 target="_blank"
@@ -175,7 +179,7 @@ export function ConnectionCard({ id }: { id: string }) {
             const style = "flex items-center gap-3 px-5 py-3 max-sm:px-4";
             return (
               <li key={row.href || i}>
-                {row.href ? (
+                {canOpen(row.href) ? (
                   <a
                     href={row.href}
                     target="_blank"

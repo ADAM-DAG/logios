@@ -7,6 +7,12 @@ import * as icons from "lucide-react";
 const names = [
   "AudioLines",
   "Boxes",
+  "GitBranch",
+  "Activity",
+  "House",
+  "ListChecks",
+  "DatabaseBackup",
+  "ArrowUpRight",
   "Network",
   "Laptop",
   "Server",

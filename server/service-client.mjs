@@ -74,12 +74,21 @@ async function run() {
   if (action === "list")
     return {
       ok: true,
+      installed: data.services
+        .filter((s) => s.installed)
+        .map((s) => ({ id: s.id, ...s.installed })),
       services: data.services
-        .filter((s) => cardId(s.id) && s.status !== "unknown")
+        .filter((s) => cardId(s.id) && (s.status !== "unknown" || s.paused))
         .map((s) => ({
           id: s.id,
           name: s.name,
-          status: s.shortcut ? "shortcut" : s.partial ? "partial" : s.status,
+          status: s.paused
+            ? "paused"
+            : s.shortcut
+              ? "shortcut"
+              : s.partial
+                ? "partial"
+                : s.status,
           visible: data.preferences.cards.find((c) => c.id === s.id)?.visible,
         })),
     };

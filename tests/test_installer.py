@@ -1,9 +1,21 @@
 """Exercise first-install choices without touching Docker or writing owner data."""
 
+import socket
 import unittest
 from unittest.mock import patch
 
 import installer
+
+
+class ListenerTests(unittest.TestCase):
+    def test_running_listener_is_not_reusable(self):
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            port = listener.getsockname()[1]
+            self.assertFalse(installer.available(port))
+        self.assertTrue(installer.available(port))
 
 
 class SetupTests(unittest.TestCase):
@@ -16,6 +28,7 @@ class SetupTests(unittest.TestCase):
         self.checks.return_value = dict(
             port=8787,
             automation=5679,
+            appPorts=installer.app_ports(8787),
             existing=False,
             remote=False,
             docker=True,
@@ -31,6 +44,19 @@ class SetupTests(unittest.TestCase):
         settings = patch.object(installer, "settings", return_value={})
         settings.start()
         self.addCleanup(settings.stop)
+
+    def test_installer_handoff_uses_only_selected_and_healthy_apps(self):
+        self.cli.return_value = "Installed Gitea up\nInstalled Restic up\nInstalled Vikunja up\nInstalled Uptime Kuma down\n"
+        installer.install(
+            "docker", ["gitea", "kuma", "restic"], False, [9012, 9013], apps_start=22000
+        )
+        self.assertEqual(
+            self.cli.call_args_list[0].kwargs["env"]["LOGIOS_APPS_PORT"], "22000"
+        )
+        apps = installer.STATUS["apps"]
+        self.assertEqual(set(apps), {"gitea", "restic"})
+        self.assertEqual(apps["gitea"]["port"], 22000)
+        self.assertIsNone(apps["restic"]["port"])
 
     def test_select_ports_and_install_models(self):
         installer.install("docker", ["ai", "automation"], False, [9012, 9013])

@@ -327,15 +327,17 @@ export function Setup() {
     s.form?.category ??
     (["mail", "n8n"].includes(s.id) ? "Productivity" : "AI & voice");
   const priority = (s: Service) =>
-    s.id === "enkrio" ? 0 : s.id === "custom" ? 2 : 1;
+    s.id === "enkrio" ? 0 : s.installed ? 1 : s.id === "custom" ? 3 : 2;
 
   const matches = items
     .filter(
       (s) =>
         category === "All" ||
-        (category === "Connected"
-          ? s.status !== "unknown"
-          : group(s) === category),
+        (category === "Installed"
+          ? !!s.installed
+          : category === "Connected"
+            ? s.status !== "unknown"
+            : group(s) === category),
     )
     .filter((item) =>
       [item.name, item.detail, item.form?.detail, keywords[item.id]]
@@ -558,6 +560,7 @@ export function Setup() {
                     {[
                       "All",
                       "Connected",
+                      ...(items.some((s) => s.installed) ? ["Installed"] : []),
                       "Productivity",
                       "Code",
                       "Infrastructure",

@@ -24,6 +24,8 @@ export type IntegrationItem = {
   partial?: boolean;
   target?: Record<string, string>;
   shortcut?: boolean;
+  installed?: { url?: string; latest?: number };
+  paused?: boolean;
   form?: {
     name: string;
     detail: string;
@@ -92,6 +94,33 @@ function Fields({
           Explore Enkrio <ArrowUpRight size={14} />
         </a>
       )}
+      {item.installed?.url &&
+        (["localhost", "127.0.0.1"].includes(location.hostname) ? (
+          <a
+            href={item.installed.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 text-sm font-medium w-fit"
+          >
+            Open installed {item.name} <ArrowUpRight size={14} />
+          </a>
+        ) : (
+          <p className="text-sm text-t2">
+            Open the installed app on the server or through the Logios SSH
+            tunnel.
+          </p>
+        ))}
+      {item.id === "restic" && item.installed && (
+        <p className="text-sm text-t2">
+          {item.installed.latest
+            ? "Last dashboard backup · " +
+              new Date(item.installed.latest).toLocaleString() +
+              ". "
+            : ""}
+          Use Back up now in the installer for the dashboard. Use the form below
+          for a separate backup job.
+        </p>
+      )}
       <p className="text-sm text-t2">{form.guide}</p>
       {form.fields
         .filter(
@@ -103,7 +132,12 @@ function Fields({
           const attrs = {
             name: f.key,
             required: f.required,
-            defaultValue: item.target?.[f.key] ?? f.default,
+            defaultValue:
+              item.target?.[f.key] ??
+              (f.key === "url" && item.installed?.url
+                ? item.installed.url +
+                  (item.id === "kuma" ? "/status/home" : "")
+                : f.default),
             placeholder: f.placeholder,
             className: field,
             "aria-label": f.key === "secret" ? "Credential" : f.label,
@@ -351,10 +385,11 @@ export function Integration({
   const [shortcut, setShortcut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const Icon = icons[item.id] ?? icons.custom;
-  const connected = item.status !== "unknown";
+  const connected = item.status !== "unknown" || !!item.paused;
   const choice =
-    items.find((i) => i.id === next && i.status === "unknown" && i.form) ??
-    item;
+    items.find(
+      (i) => i.id === next && !i.paused && i.status === "unknown" && i.form,
+    ) ?? item;
   const replacing = choice !== item;
   useEffect(() => {
     if (item.id === "custom" && adding) setOpen(true);
@@ -398,7 +433,7 @@ export function Integration({
           <span className="block text-xs text-t2 truncate">{item.detail}</span>
         </span>
         <span className="flex items-center gap-2 text-xs text-t2">
-          {connected && !item.shortcut && (
+          {connected && !item.shortcut && !item.paused && (
             <span
               className={
                 "size-1.5 rounded-full " +
@@ -406,17 +441,21 @@ export function Integration({
               }
             />
           )}
-          {item.shortcut
-            ? "Shortcut"
-            : item.status === "down"
-              ? "Offline"
-              : item.partial
-                ? "Partial"
-                : connected
-                  ? "Connected"
-                  : item.id === "custom"
-                    ? "Add"
-                    : "Connect"}
+          {item.paused
+            ? "Paused"
+            : item.shortcut
+              ? "Shortcut"
+              : item.status === "down"
+                ? "Offline"
+                : item.partial
+                  ? "Partial"
+                  : connected
+                    ? "Connected"
+                    : item.installed
+                      ? "Installed"
+                      : item.id === "custom"
+                        ? "Add"
+                        : "Connect"}
           <ChevronRight className={open ? "rotate-90" : ""} size={14} />
         </span>
       </button>
@@ -443,7 +482,7 @@ export function Integration({
               >
                 <option value="">{item.form!.name}</option>
                 {items
-                  .filter((i) => i.form && i.status === "unknown")
+                  .filter((i) => i.form && !i.paused && i.status === "unknown")
                   .map((i) => (
                     <option key={i.id} value={i.id}>
                       Replace with {i.name}
@@ -458,7 +497,7 @@ export function Integration({
               saved connection will then be removed.
             </p>
           )}
-          {!replacing && item.status === "down" && (
+          {!replacing && (item.status === "down" || item.paused) && (
             <p className="text-sm text-warn">{item.detail}</p>
           )}
           <Fields

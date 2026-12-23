@@ -1,3 +1,4 @@
+import { apps, localConnection, endpoint } from "./apps.mjs";
 import { cardId, provider, customId, cardName } from "./providers.mjs";
 import {
   connections,
@@ -8,7 +9,7 @@ import { overview, handledMail } from "./overview.mjs";
 import { collect } from "./mail.mjs";
 import os from "node:os";
 import { readFileSync, statfsSync } from "node:fs";
-import { home, state } from "./state.mjs";
+import { home, state, read } from "./state.mjs";
 import { localReport, mergeLimits } from "./telemetry.mjs";
 
 const profiles = process.env.LOGIOS_SERVICES?.split(",") ?? [];
@@ -53,7 +54,8 @@ export const serviceIds = () => [
 ];
 export const config = (id) => state.plugins[id] ?? managed[id];
 export function validate(id, input) {
-  if (cardId(id)) return connectionSettings(id, input);
+  if (cardId(id))
+    return localConnection(apps, id, connectionSettings(id, input));
   if (!Object.hasOwn(plugins, id)) throw Error();
   const secret = String(input.secret || "");
   if (id === "mail") {
@@ -107,7 +109,7 @@ export function request(id, path, init = {}, settings = config(id)) {
         (id === "gitea" || settings.auth === "token" ? "token " : "Bearer ") +
         settings.secret;
   }
-  return fetch((settings.endpoint ?? settings.url) + path, {
+  return fetch(endpoint(apps, id, settings) + path, {
     ...init,
     headers,
     redirect: "error",
@@ -122,6 +124,17 @@ export async function inspect(id, settings = config(id), fresh = false) {
     detail,
     managed: !!managed[id] && !state.plugins[id],
     status: "unknown",
+    ...(Object.hasOwn(apps, id)
+      ? {
+          installed: {
+            url: apps[id].url,
+            latest:
+              id === "restic"
+                ? read("dashboard-backup", {})?.latest
+                : undefined,
+          },
+        }
+      : {}),
   };
   if (id === "mail" && (!settings || settings === state.plugins.mail)) {
     const { mailboxes } = await collect();
@@ -136,9 +149,18 @@ export async function inspect(id, settings = config(id), fresh = false) {
     };
   }
   if (!settings) return info;
+  if (settings.localApp && !apps[id])
+    return {
+      ...info,
+      paused: true,
+      detail: "Stopped in setup. Select the app again to resume checks.",
+    };
   if (cardId(id)) {
     return {
       ...info,
+      ...(settings.localApp && settings.url === apps[id]?.url
+        ? { launchUrl: apps[id].url }
+        : {}),
       ...(await inspectConnection(id, settings, request, fresh)),
     };
   }
@@ -244,6 +266,9 @@ export async function snapshot(probes) {
   if (mail.mailboxes?.some((m) => !m.online))
     sources.mail = { ok: false, at: now, message: mail.detail };
   const context = overview(checks, now, {
+    apps: results
+      .filter((x) => x.installed && !x.launchUrl)
+      .map((x) => ({ id: x.id, name: x.name, ...x.installed })),
     reports,
     panels: Object.fromEntries(
       results

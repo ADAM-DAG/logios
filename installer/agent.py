@@ -12,8 +12,12 @@ import urllib.request
 
 from . import ROOT, available, checks, health, probe, settings
 
-SERVICES = ("ai", "voice", "automation")
+from .apps import APPS, SERVICES, app_ports, port_issues
+
 LABELS = {"ai": ("Hermes", "Ollama"), "voice": ("Dictation",), "automation": ("n8n",)}
+
+
+LABELS.update({k: ("Installed " + app["name"],) for k, app in APPS.items()})
 
 
 def run_cli(*args, timeout=3600):
@@ -34,7 +38,7 @@ def inspect_stack(plan):
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(
-            f'http://127.0.0.1:{plan["ports"]["dashboard"]}/api/health', timeout=4
+            f"http://127.0.0.1:{plan['ports']['dashboard']}/api/health", timeout=4
         ) as response:
             board = json.loads(response.read(1024)) == {"ok": True}
     except (OSError, ValueError):
@@ -46,8 +50,11 @@ def inspect_stack(plan):
         and result.returncode == 0
         and all(states.get(k) == "up" for k in required)
     )
-    optional = [name for name, state in states.items()
-                if name not in required and name != "Dashboard" and state != "up"]
+    optional = [
+        name
+        for name, state in states.items()
+        if name not in required and name != "Dashboard" and state != "up"
+    ]
     return dict(
         plan,
         attention=optional,
@@ -64,6 +71,9 @@ def handoff(plan):
         todo.append("Claim the private n8n owner account on first use.")
     if "ai" in plan["services"]:
         todo.append("Check model choices under AI defaults.")
+    for k in plan["services"]:
+        if k in APPS:
+            todo.append(APPS[k]["name"] + ". " + APPS[k]["guide"])
     todo.append("Connect personal accounts in Services.")
     return todo
 
@@ -72,7 +82,7 @@ def selection(value):
     items = [] if value == "core" else value.split(",")
     if not set(items) <= set(SERVICES):
         raise RuntimeError(
-            "Choose core or a comma-separated selection of ai,voice,automation."
+            "Choose core or a comma-separated selection of " + ",".join(SERVICES) + "."
         )
     return [s for s in SERVICES if s in items]
 
@@ -81,7 +91,7 @@ def plan_install(args):
     h = checks()
     existing = h["existing"]
     previous = selection(",".join(h["selected"]) or "core")
-    selected = selection(args.services) if args.services else previous
+    selected = selection(args.services) if args.services is not None else previous
     issues = []
     config = settings()
     project = config.get("LOGIOS_PROJECT", os.getenv("LOGIOS_PROJECT", "logios"))
@@ -114,22 +124,15 @@ def plan_install(args):
         issues.append("Changing installed services requires --reconfigure.")
     if args.starter_models and "ai" not in selected:
         issues.append("Starter models require ai.")
-    ports = {"dashboard": h["port"], "automation": h["automation"]}
-    if (
-        not all(1 <= n <= 65535 for n in ports.values())
-        or len(set(ports.values())) != 2
-    ):
+    apps = h.get("appPorts") or app_ports(h["port"], args.apps_port)
+    ports = {"dashboard": h["port"], "automation": h["automation"], **apps}
+    if not all(1 <= n <= 65535 for n in ports.values()) or h["port"] == h["automation"]:
         issues.append("Choose two different ports in the range 1 to 65535.")
     else:
-        for key, n in ports.items():
-            if key == "automation" and key not in selected:
-                continue
-            if (
-                not existing or (key == "automation" and key not in previous)
-            ) and not available(n):
-                issues.append(f"Port {n} is in use on the target.")
+        issues.extend(port_issues(ports, selected, previous, existing, available))
     if existing and (
-        (args.port and args.port != h["port"])
+        (args.apps_port and args.apps_port != apps["gitea"])
+        or (args.port and args.port != h["port"])
         or (args.n8n_port and args.n8n_port != h["automation"])
     ):
         issues.append("Existing ports are fixed by the saved configuration.")
@@ -146,13 +149,16 @@ def plan_install(args):
         services=selected,
         current=previous,
         ports=ports,
+        apps={k: {**APPS[k], "port": ports.get(k)} for k in selected if k in APPS},
         private_https=bool(config.get("LOGIOS_ORIGIN")),
         starter_models=args.starter_models,
         issues=issues,
         action=(
             "install"
             if not existing
-            else "configure" if previous != selected else "start"
+            else "configure"
+            if previous != selected
+            else "start"
         ),
     )
 
@@ -161,8 +167,22 @@ def execute(args):
     plan = plan_install(args)
     if args.action == "plan" or not plan["ok"]:
         return plan
-    if args.action in ("status", "stop") and not plan["installed"]:
+    if args.action != "apply" and not plan["installed"]:
         return dict(plan, ok=False, state="absent", next="Run plan, then apply.")
+    if args.action in ("backup", "verify-backup"):
+        if "restic" not in plan["services"]:
+            raise RuntimeError("Enable Restic in setup first.")
+        result = run_cli(args.action)
+        if result.returncode:
+            raise RuntimeError(
+                "Check Docker, available space, the repository and the original restic.key."
+            )
+        return dict(
+            ok=True,
+            state="verified" if args.action == "verify-backup" else "backed_up",
+            project=plan["project"],
+            latest=json.loads(result.stdout)["latest"],
+        )
     if args.action == "status":
         return inspect_stack(plan)
     if args.action == "stop":
@@ -197,13 +217,28 @@ def execute(args):
 def main(argv):
     from .remote import dispatch, validate_host
 
-    parser = argparse.ArgumentParser(prog="python3 logios.py " + argv[0],
-        epilog="Manage dashboard connections with python3 logios.py agent services --help." if argv[0] == "agent" else None)
+    parser = argparse.ArgumentParser(
+        prog="python3 logios.py " + argv[0],
+        epilog="Manage dashboard connections with python3 logios.py agent services --help."
+        if argv[0] == "agent"
+        else None,
+    )
     agent = argv[0] == "agent"
     if agent:
-        parser.add_argument("action", choices=("plan", "apply", "status", "stop"))
         parser.add_argument(
-            "--services", help="core, or comma-separated ai,voice,automation"
+            "action",
+            choices=(
+                "plan",
+                "apply",
+                "status",
+                "stop",
+                "backup",
+                "verify-backup",
+                "catalog",
+            ),
+        )
+        parser.add_argument(
+            "--services", help="core, or comma-separated " + ",".join(SERVICES)
         )
         parser.add_argument(
             "--starter-models", action="store_true", help="Download both Qwen models"
@@ -220,6 +255,9 @@ def main(argv):
             "--ssh", metavar="HOST", help="SSH alias or user@host (including Tailscale)"
         )
     parser.add_argument("--instance", help="Isolated installation name, e.g. test")
+    parser.add_argument(
+        "--apps-port", type=int, help="First of four consecutive private app ports"
+    )
     parser.add_argument("--port", type=int, help="Dashboard port for first install")
     parser.add_argument(
         "--n8n-port", type=int, help="Automation port for first install"
@@ -229,6 +267,20 @@ def main(argv):
     )
     args = parser.parse_args(argv[1:])
     try:
+        if agent and args.action == "catalog":
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "services": list(SERVICES),
+                        "apps": APPS,
+                        "connections": "agent services catalog",
+                    }
+                )
+            )
+            return 0
+        if args.apps_port is not None:
+            app_ports(8787, args.apps_port)
         if args.ssh is not None:
             validate_host(args.ssh)
         if args.instance is not None and not re.fullmatch(
@@ -244,7 +296,7 @@ def main(argv):
             raise RuntimeError("Ports must be between 1 and 65535.")
         if (
             agent
-            and args.action in ("status", "stop")
+            and args.action not in ("apply", "plan")
             and (args.services or args.reconfigure or args.starter_models)
         ):
             raise RuntimeError("Use selection flags only with plan and apply.")
@@ -260,6 +312,7 @@ def main(argv):
                 )
             for key, value in (
                 ("LOGIOS_PORT", args.port),
+                ("LOGIOS_APPS_PORT", args.apps_port),
                 ("LOGIOS_N8N_PORT", args.n8n_port),
             ):
                 if value is not None:

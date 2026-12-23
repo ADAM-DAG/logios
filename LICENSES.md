@@ -11,8 +11,14 @@ Reviewed on 23 December 2026 for the source ZIP and the versions declared in thi
 
 ## What the installer fetches
 
+The optional app profiles refer to separate publisher images by tag and manifest digest. The user's Docker engine retrieves them directly. Logios does not mirror them or include them in the ZIP. These app code licenses do not cover every component of a container. Review the exact version, layers and notices before redistributing any image, including a preloaded appliance.
+
 | Component | Terms and practical implications |
 | --- | --- |
+| Gitea 28.5.0 rootless and Uptime Kuma 2.5.13 | [Gitea](https://github.com/go-gitea/gitea/blob/main/LICENSE) and [Uptime Kuma](https://github.com/louislam/uptime-kuma) use MIT. Preserve their copyright and license notices when copying the software. |
+| Home Assistant Container 2026.12.3 | [Home Assistant Core](https://github.com/home-assistant/core) uses Apache 2.0. Preserve applicable notices and check integration dependencies and branding separately. |
+| Restic 0.18.1 | [BSD 2-Clause](https://github.com/restic/restic). Preserve the copyright, terms and disclaimer when redistributing. |
+| Vikunja 2.7.0 | [GNU AGPL](https://github.com/go-vikunja/vikunja/blob/main/LICENSE). Logios calls a separate, unmodified server over its API. If distributing the server, meet applicable corresponding source obligations. Under section 13, modified versions must offer their corresponding source to users interacting remotely. A separate [Node container](https://github.com/nodejs/node/blob/main/LICENSE) initializes the data volume permissions. |
 | n8n 3.6.8 | [Sustainable Use License and enterprise exceptions](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/LICENSE.md). This optional service is source-available. Personal and internal use are covered by the community terms. Distribution under those terms must be free and noncommercial. Review separate permissions before selling access or bundling n8n commercially. Omit `automation` to skip it. |
 | Hermes Agent and Ollama | [Hermes v1.0.8](https://github.com/NousResearch/hermes-agent/blob/v1.0.8/LICENSE) and [Ollama 0.13.5](https://github.com/ollama/ollama/blob/v0.13.5/LICENSE) publish their own code under MIT. Container layers and provider accounts have separate terms. |
 | Starter models | [Qwen3 4B Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) and [Qwen3-VL 2B](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct) have Apache 2.0 model cards. Check the model license before selecting any alternatives. |

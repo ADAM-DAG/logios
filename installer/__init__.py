@@ -17,6 +17,8 @@ import time
 import urllib.request
 import webbrowser
 
+from .apps import APPS, SERVICES, app_ports, port_issues
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path(os.environ.get("LOGIOS_CONFIG", Path.home() / ".config/logios")).resolve()
 SETTINGS = CONFIG / "stack.env"
@@ -57,7 +59,11 @@ def settings():
 def available(port):
     with socket.socket() as sock:
         try:
+            # Recently stopped Docker listeners can leave connections in TIME_WAIT.
+            if os.name == "posix":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", port))
+            sock.listen(1)
             return True
         except OSError:
             return False
@@ -89,7 +95,7 @@ def checks():
         cpus=int(resources[0]) if measured else None,
         memoryGiB=round(int(resources[1]) / 2**30, 1) if measured else None,
         resources=(
-            f"{resources[0]} CPUs · {int(resources[1])/2**30:.1f} GB RAM"
+            f"{resources[0]} CPUs · {int(resources[1]) / 2**30:.1f} GB RAM"
             if measured
             else ""
         ),
@@ -117,6 +123,11 @@ def checks():
         t3=(Path.home() / ".t3/userdata").is_dir(),
         disk=shutil.disk_usage(ROOT).free // 2**30,
         existing=SETTINGS.exists(),
+        apps=APPS,
+        appPorts=app_ports(
+            port("LOGIOS_PORT", 8787),
+            settings().get("LOGIOS_APPS_PORT", os.getenv("LOGIOS_APPS_PORT")),
+        ),
         selected=settings().get("COMPOSE_PROFILES", "").split(","),
         port=port("LOGIOS_PORT", 8787),
         automation=port("LOGIOS_N8N_PORT", 5679),
@@ -147,14 +158,35 @@ def cli(*args, capture=False, env=None):
 
 def health(output):
     import re
+
     # Project only known status labels. Never forward process logs to the browser.
-    labels = ("Hermes", "Ollama", "OpenAI-compatible", "Dictation", "n8n", "Mail",
-              "GitHub", "Home Assistant", "Vikunja", "Enkrio", "Uptime Kuma", "Restic", "Gitea", "Proxmox VE")
+    labels = (
+        "Hermes",
+        "Ollama",
+        "OpenAI-compatible",
+        "Dictation",
+        "n8n",
+        "Mail",
+        "GitHub",
+        "Home Assistant",
+        "Vikunja",
+        "Enkrio",
+        "Uptime Kuma",
+        "Restic",
+        "Gitea",
+        "Proxmox VE",
+    )
+    labels = (*labels, *("Installed " + app["name"] for app in APPS.values()))
     return [
         line
         for line in output.splitlines()
-        if line in {f"{label} {state}" for label in labels for state in ("up", "down", "partial")}
-        or re.fullmatch(r"custom-[a-z0-9][a-z0-9-]{0,47} (up|down|partial)",line)
+        if line
+        in {
+            f"{label} {state}"
+            for label in labels
+            for state in ("up", "down", "partial")
+        }
+        or re.fullmatch(r"custom-[a-z0-9][a-z0-9-]{0,47} (up|down|partial)", line)
     ]
 
 
@@ -172,7 +204,7 @@ def stop():
         )
 
 
-def install(mode, choices, reports, ports, starter=True):
+def install(mode, choices, reports, ports, starter=True, apps_start=None):
     global CHILD
     try:
         step("Checking your host")
@@ -239,14 +271,21 @@ def install(mode, choices, reports, ports, starter=True):
                 raise ValueError(
                     "Docker is pointing at another machine. Use the SSH server option or select a local Docker context."
                 )
-            if (not host["existing"] and not available(board)) or (
-                "automation" in choices
-                and "automation" not in host["selected"]
-                and not available(host["automation"])
-            ):
-                raise ValueError(
-                    "A service port is busy. Choose a free port in System details or set LOGIOS_PORT and LOGIOS_N8N_PORT before starting setup."
-                )
+            binding = host["appPorts"]
+            if not host["existing"] and not host["remote"] and apps_start is not None:
+                binding = app_ports(board, apps_start)
+            issues = port_issues(
+                {"dashboard": board, "automation": host["automation"], **binding},
+                choices,
+                host["selected"],
+                host["existing"],
+                available,
+                PORT,
+            )
+            if issues:
+                raise ValueError(issues[0] + " Review System details before retrying.")
+            if any(k in APPS for k in choices):
+                step("Getting selected apps from their publishers")
             step("Building Logios and starting containers")
             if host["existing"]:
                 if set(choices) == set(filter(None, host["selected"])):
@@ -267,6 +306,7 @@ def install(mode, choices, reports, ports, starter=True):
                     env=dict(
                         os.environ,
                         LOGIOS_PORT=str(board),
+                        LOGIOS_APPS_PORT=str(binding["gitea"]),
                         LOGIOS_N8N_PORT=str(host["automation"]),
                     ),
                 )
@@ -301,6 +341,31 @@ def install(mode, choices, reports, ports, starter=True):
                 STATUS["warning"] = (
                     "Some services are still offline. Inspect them under Services."
                 )
+        STATUS["apps"] = (
+            {
+                k: {**APPS[k], "port": binding.get(k)}
+                for k in choices
+                if k in APPS
+                and "Installed " + APPS[k]["name"] + " up" in STATUS.get("health", [])
+            }
+            if mode == "docker"
+            else {}
+        )
+        forward = [name for name, app in STATUS["apps"].items() if app["port"]]
+        if os.getenv("LOGIOS_WIZARD_TUNNEL") == "1" and forward:
+            import select
+
+            print("LOGIOS_APPS " + ",".join(forward), flush=True)
+            if (
+                not select.select([sys.stdin], [], [], 25)[0]
+                or sys.stdin.readline().strip() != "ready"
+            ):
+                STATUS["warning"] = (
+                    "Apps installed. Reopen with connect --ssh to forward their private ports."
+                )
+                STATUS["apps"] = {
+                    name: app for name, app in STATUS["apps"].items() if not app["port"]
+                }
         STATUS.update(
             stage="ready",
             mode=mode,
@@ -381,6 +446,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             return self.send(STATUS.copy())
         with LOCK:
+            if (
+                self.path == "/backup"
+                and STATUS["stage"] == "ready"
+                and "restic" in STATUS.get("apps", {})
+            ):
+                try:
+                    result = json.loads(cli("backup", capture=True))
+                    return self.send({"latest": result["latest"]})
+                except Exception:
+                    return self.send({}, status=503)
             if self.path == "/open" and STATUS["stage"] == "ready":
                 try:
                     ticket = (
@@ -447,7 +522,15 @@ class Handler(BaseHTTPRequestHandler):
                 if (
                     mode not in ("docker", "preview")
                     or not isinstance(choices, list)
-                    or not set(choices) <= {"ai", "voice", "automation"}
+                    or not set(choices) <= set(SERVICES)
+                    or len(choices) != len(set(choices))
+                    or (
+                        data.get("appsStart") is not None
+                        and (
+                            type(data["appsStart"]) is not int
+                            or not 1024 <= data["appsStart"] <= 65532
+                        )
+                    )
                 ):
                     raise ValueError()
             except (TypeError, KeyError, ValueError):
@@ -461,6 +544,7 @@ class Handler(BaseHTTPRequestHandler):
                     data.get("reports") is True,
                     ports,
                     data.get("starter", True) is True,
+                    data.get("appsStart"),
                 ),
                 daemon=True,
             ).start()
@@ -487,6 +571,12 @@ def launch():
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     try:
         server.timeout = 1
+        # A dropped SSH session leaves stdin at EOF. Release the wizard port
+        # once idle, leaving the project and any active install alone.
+        tunnel = os.getenv("LOGIOS_WIZARD_TUNNEL") == "1"
+        if tunnel:
+            import select
+
         deadline = time.monotonic() + 1800
         while time.monotonic() < deadline:
             server.handle_request()
@@ -494,6 +584,12 @@ def launch():
                 break
             if STATUS["stage"] in ("installing", "stopping"):
                 deadline = time.monotonic() + 1800
+            elif (
+                tunnel
+                and not LOCK.locked()
+                and select.select([sys.stdin], [], [], 0)[0]
+            ):
+                break
         server.server_close()
         if CHILD:
             CHILD.wait()

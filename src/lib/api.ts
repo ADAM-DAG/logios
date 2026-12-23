@@ -32,13 +32,14 @@ export type ConnectionRow = {
 };
 export type ConnectionPanel = { shortcut?: boolean; name: string; href?: string; checkedAt: number; rows: ConnectionRow[] };
 export interface Overview {
+  apps?: { id: string; name: string; url?: string; latest?: number }[];
   panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
   mailModel?: string | null;
   reports: boolean;
   n8nPort?: number;
   schedule: { times: string[]; zone: string };
-  services: (Service & { partial?: boolean })[];
+  services: (Service & { partial?: boolean; launchUrl?: string })[];
   samples: { at: number; up: Record<string, boolean> }[];
 }
 export interface LiveSnapshot {

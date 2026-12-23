@@ -23,15 +23,73 @@ Extract the entire ZIP into a folder you can keep. The launcher runs a private s
    python3 logios.py
    ```
 
-3. Choose **Self-hosted server** for the full stack. Leave Local AI, Dictation and Automations checked, then choose **Install Logios**. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
+3. Choose **Self-hosted server**. Select the core services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. Automations (n8n) and all optional apps start off on new installs. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
 4. Choose **Open Logios**. On localhost a one-time ticket signs you in automatically. Create the separate n8n owner account immediately if you enabled Automations. Add a mail account if desired. Set a briefing time, try a Home widget or go straight to **Open dashboard**. The gear reopens these settings.
 5. Try **Ask** with a short message, a small photo or an audio file. The waveform transcribes audio before you send it. The first transcription downloads Whisper base. CPU inference can take several minutes.
 
-The first full install needs roughly 20 GB on the Docker host and 12 GB of available memory. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
+The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
 
 **Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" node server/key.mjs key`. This is a separate installation from Docker.
 
 **Docker** runs in the background. Reopen setup to resume, change the service selection or stop the stack. Changes preserve the volumes. The installer closes after handoff or after 30 minutes idle. Keep the terminal and its private link to yourself. If a step fails, read the last lines in Terminal, fix the problem and choose **Review setup**. To use different ports set `LOGIOS_SETUP_PORT`, `LOGIOS_PORT` and `LOGIOS_N8N_PORT` before first launch.
+
+## Install optional apps
+
+Open setup locally or [over SSH](#on-a-remote-linux-server). In **Self-hosted server → Optional apps**, choose any combination. **Downloads and licenses** shows the pinned versions. Docker pulls each selected app directly from its publisher. The source ZIP contains no third-party images. You need internet access to install. Check the [terms](LICENSES.md) for your use, particularly for n8n and Vikunja.
+
+Use a trusted, single-owner Docker host. Choose **Open** on the completion screen and claim each administrator account immediately. The dashboard also has **Home → Services** shortcuts. For live cards, open **Settings → Your services → Installed**, then complete the prefilled form. Existing connections stay intact until you change them.
+
+| App | First steps | Default port |
+| --- | --- | --- |
+| Gitea | Keep SQLite and the server URL. Create an administrator during setup. Add a repository and connect it by `owner/repository`. Git uses HTTP over loopback. SSH, Actions and open registration are disabled. | 28787 |
+| Uptime Kuma | Choose SQLite, create an owner and add monitors. Create a status page with slug `home` or change the prefilled URL. Anyone who can reach the page can read its monitor data. | 28788 |
+| Vikunja | Register, then use a read-only token for your task card. To use Enkrio instead, leave Vikunja off and connect Enkrio MCP. | 28789 |
+| Home Assistant Container | Set up the owner and add devices by address. This bridge-network install has no USB passthrough, privileged mode or host networking. Automatic discovery can be limited. | 28790 |
+| Restic | Select **Back up now** for a local encrypted dashboard snapshot. [Save the recovery key](#dashboard-snapshots) separately. | None |
+
+Reopen setup and choose **Apply changes** to add apps or stop ones you no longer want. Docker keeps their data volumes and cached images. Select a stopped app again to resume it. A saved connection to that local app pauses while it is off. Back up your volumes and config before upgrades, as upstream apps can migrate data.
+
+Web apps bind to loopback. Use [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/#publishing-ports) for localhost isolation. Use the generated `*.localhost` links in a compatible browser such as Chrome. [Cookies can cross ports](https://www.rfc-editor.org/rfc/rfc6265#section-8.5), so each app has its own hostname. Other users and processes on the host may reach local ports. Do not expose setup pages or publish these ports to the internet.
+
+The default first app port is 20000 plus the dashboard port modulo 30000. **System details** or `--apps-port` on first install sets the start of the four-port range in table order. Keep the chosen ports free on both ends of an SSH tunnel. The wizard uses a second SSH connection with key or agent authentication for the newly selected apps. For a password-only host or a failed forward, finish setup, close the tunnel and run `python3 logios.py connect --ssh user@server` with the same instance. Leave it open while using the apps.
+
+Agents can run `python3 logios.py agent catalog` to see installable IDs and `python3 logios.py agent services catalog` to see connectors. For example, to install just the Docker dashboard, Gitea and Kuma on a fresh machine, run the following from the extracted folder. For SSH add `--ssh user@server` throughout. To change an existing stack, include **every** service to keep and pass `--reconfigure` to both plan and apply.
+
+```sh
+python3 logios.py agent plan --services gitea,kuma
+python3 logios.py agent apply --services gitea,kuma
+python3 logios.py agent status
+python3 logios.py connect
+```
+
+Enkrio, GitHub, external email accounts and [Proxmox VE](https://www.proxmox.com/en/products/proxmox-virtual-environment/get-started) use existing services. Proxmox is a hypervisor whose installation can erase disks. For other tools, run them separately and add a [custom connection](#connect-your-tools). The installer only runs reviewed Compose profiles. The dashboard has no Docker socket.
+
+### Dashboard snapshots
+
+Enable Restic, then choose **Back up now** on the setup completion screen. For repeat backups, run the following with the same target and instance as the installation.
+
+```sh
+python3 logios.py agent backup
+python3 logios.py agent verify-backup
+```
+
+The first backup creates `restic.key` on the Docker host in `~/.config/logios/` (or `~/.config/logios-INSTANCE/` for a named instance). If you override `LOGIOS_CONFIG`, use that directory. Store a protected copy of the key separately. Losing the key can make all snapshots unreadable. Verification runs a repository consistency check and looks up the latest dashboard snapshot. Test a restore too.
+
+This is a manual backup of the live dashboard volume. It may include credentials and may capture changes in progress. Other app volumes and host configuration need separate backups. There is no automatic scheduling, pruning or off-site copy. Monitor space, keep an independent backup off this disk and stop writes for a consistent full-stack backup. The [external Restic card](#report-restic-backups) tracks a separate job.
+
+To test recovery on a Linux Docker host with the default project, restore to a fresh directory. For other projects replace `logios_snapshots` with the existing `PROJECT_snapshots` volume name and adjust the key path. This writes recovered files under `source/` without touching the running board.
+
+```sh
+docker volume inspect logios_snapshots >/dev/null &&
+recovery=$(mktemp -d) &&
+docker run --rm --network none -i --read-only --tmpfs /tmp --entrypoint sh \
+  --mount type=volume,source=logios_snapshots,target=/repo,readonly \
+  --mount type=bind,source="$recovery",target=/restore \
+  restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76 \
+  -ec 'umask 077; cat >/tmp/password; restic --no-cache --no-lock -r /repo -p /tmp/password restore latest --target /restore --verify' \
+  < "$HOME/.config/logios/restic.key" &&
+printf 'Recovered into %s/source\n' "$recovery"
+```
 
 ## Make it yours
 
@@ -138,7 +196,7 @@ Direct model requests use one turn at a time. Hermes handles its own chat sessio
 
 ### Connect your tools
 
-Open **Settings → Your services**, then search or choose a category. Select a service and follow its instructions, or use **Copy agent instructions**. These optional connections read an existing account or server and add cards to the web dashboard, including the Home Screen web app. Logios leaves installation and administration of these external services to you.
+Open **Settings → Your services**, then search or choose a category. Select a service and follow its instructions, or use **Copy agent instructions**. These optional connections read an existing account or server and add cards to the web dashboard, including the Home Screen web app. For a new local service, use [Optional apps](#install-optional-apps) first.
 
 #### Start with [Enkrio](https://enkrio.com/)
 
@@ -178,7 +236,7 @@ Save **Restic** with the maximum acceptable age (36 hours by default). Import a 
 restic snapshots --latest 1 --json | python3 logios.py agent services report restic --ssh user@server
 ```
 
-Omit `--ssh user@server` when Docker runs on the backup host. For a named instance include `--instance NAME`. Use `--preview` instead for a local dashboard-only session. The reporting process needs administrative access to the chosen Logios installation. Only use this on a trusted host. The browser or CLI extracts the newest timestamp before contacting the board. Files, paths and repository passwords stay on the backup host when using the command. No snapshots are created, checked for integrity or restored by Logios. A recent snapshot from one job can mask an older one, so filter the Restic command to the job you want to track.
+Omit `--ssh user@server` when Docker runs on the backup host. For a named instance include `--instance NAME`. Use `--preview` instead for a local dashboard-only session. The reporting process needs administrative access to the chosen Logios installation. Only use this on a trusted host. The browser or CLI extracts the newest timestamp before contacting the board. Files, paths and repository passwords stay on the backup host when using the command. This reporting command only records a timestamp. A recent snapshot from one job can mask an older one, so filter the Restic command to the job you want to track.
 
 #### Privacy and refresh
 

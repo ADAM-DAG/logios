@@ -57,6 +57,43 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.call("status")["state"], "absent")
         self.run_cli.assert_not_called()
 
+    def test_installable_catalog_and_port_selection(self):
+        catalog = self.call("catalog")
+        self.assertEqual(set(catalog["apps"]), {"gitea", "kuma", "restic", "vikunja", "homeassistant"})
+        self.assertNotIn("proxmox", catalog["services"])
+        plan = self.call("plan", "--services", "kuma,restic", "--apps-port", "26500")
+        self.assertTrue(plan["ok"])
+        self.assertEqual(plan["apps"]["kuma"]["port"], 26501)
+        self.assertIsNone(plan["apps"]["restic"]["port"])
+        self.assertNotIn("gitea", plan["apps"])
+        for value in ("", "kuma,other", "proxmox", "core,gitea"):
+            self.assertFalse(self.call("apply", "--services", value)["ok"])
+        self.assertFalse(self.call("apply", "--services", "kuma", "--apps-port", "8786")["ok"])
+        self.assertFalse(self.call("plan", "--apps-port", "65533")["ok"])
+        self.run_cli.assert_not_called()
+
+    def test_reconfiguring_checks_only_new_ports(self):
+        self.checks.return_value.update(existing=True, selected=["gitea"])
+        self.available.return_value = False
+        self.assertTrue(self.call("plan")["ok"])
+        self.assertFalse(self.call("backup")["ok"])
+        self.assertFalse(self.call("apply", "--reconfigure", "--services", "kuma")["ok"])
+        self.assertTrue(self.call("plan", "--reconfigure", "--services", "restic")["ok"])
+        self.run_cli.assert_not_called()
+
+    @patch("installer.remote.subprocess.Popen")
+    def test_only_selected_web_apps_get_tunnels(self, popen):
+        ports = {"gitea": 25000, "kuma": 25001}
+        for value in ("", "restic", "kuma,kuma", "admin", "22"):
+            with self.assertRaises(RuntimeError):
+                remote.app_tunnel("home", value, ports)
+        popen.assert_not_called()
+        popen.return_value.stdout.readline.return_value = "ready\n"
+        remote.app_tunnel("home", "kuma", ports)
+        cmd = popen.call_args.args[0]
+        self.assertIn("127.0.0.1:25001:127.0.0.1:25001", cmd)
+        self.assertNotIn("25000", str(cmd))
+
     def test_preflight_guards(self):
         self.available.return_value = False
         self.assertFalse(self.call("apply")["ok"])

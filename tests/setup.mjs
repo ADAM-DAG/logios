@@ -105,11 +105,23 @@ try {
       });
       await page.setViewportSize({ width: 1250, height: 875 });
       if (!docker) {
+        assert.equal(await page.locator("#appChoices input").count(), 5);
+        assert.equal(await page.locator("#appChoices :checked").count(), 0);
+        await page.locator("#appChoices [value=gitea]").check();
         await page.locator("#options input[value=ai]").uncheck();
         await page.locator("#refresh").click();
         await page.waitForSelector("#refresh:enabled");
         assert.equal(await page.locator("#starterRow").isVisible(), false);
+        assert.equal(
+          await page.locator("#appCount").textContent(),
+          "1 selected",
+        );
         await page.locator("#options input[value=ai]").check();
+        assert.equal(
+          await page.locator("#options input[value=automation]").isChecked(),
+          false,
+        );
+        await page.locator("#options input[value=automation]").check();
         await page.locator("#advanced summary").click();
         await page
           .locator("#automationPort")
@@ -117,6 +129,13 @@ try {
         await page.locator("#install").click();
         assert.equal(await page.locator("#automationPort:invalid").count(), 1);
         await page.locator("#automationPort").fill("19589");
+        await page
+          .locator("#appsPort")
+          .fill(await page.locator("#boardPort").inputValue());
+        await page.locator("#install").click();
+        assert.equal(await page.locator("#appsPort:invalid").count(), 1);
+        await page.locator("#appsPort").fill("29587");
+        await page.locator("#appChoices [value=gitea]").uncheck();
         await page.locator("#advanced summary").click();
       }
     }
@@ -173,15 +192,25 @@ try {
     assert.ok(await page.locator("#copy").isDisabled());
     await page.locator("#customBoard").fill("19887");
     assert.match(await page.locator("#snippet").textContent(), /--port 19887$/);
+    await page.locator("#customApps").fill("19885");
+    assert.ok(await page.locator("#copy").isDisabled());
+    await page.locator("#customApps").fill("");
     await page.locator("#customBoard").fill("");
     await page.locator("#more summary").click();
     await page.setViewportSize({ width: 320, height: 740 });
     await page.locator("#agent").click();
+    await page.locator("#agentApps summary").click();
+    await page.locator("#agentChoices [value=kuma]").check();
+    await page.locator("#profile").selectOption("core");
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /--services kuma\b/,
+    );
     await page.locator("#profile").selectOption("full");
     const prompt = await page.locator("#snippet").textContent();
     assert.ok(
       prompt.includes("agent plan --ssh demo@home-server") &&
-        prompt.includes("--starter-models"),
+        prompt.includes("--services ai,voice,automation,kuma --starter-models"),
     );
     assert.equal(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),

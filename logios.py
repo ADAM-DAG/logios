@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Manage a private Compose project. No generated credentials in the checkout."""
+
 import argparse
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import secrets
 import subprocess
 import sys
 import time
+
+from installer.apps import GROUPS, SERVICES, app_ports, port_env, app_health
 
 root = Path(__file__).resolve().parent
 if sys.argv[1:3] == ["agent", "services"]:
@@ -38,6 +41,8 @@ parser.add_argument(
         "key",
         "rotate",
         "model",
+        "backup",
+        "verify-backup",
         "check",
         "update",
         "trust",
@@ -46,7 +51,7 @@ parser.add_argument(
         "freescout",
     ],
 )
-parser.add_argument("--services", help="comma-separated ai,voice,automation or core")
+parser.add_argument("--services", help="core or comma-separated " + ",".join(SERVICES))
 parser.add_argument("--model", choices=["chat", "vision", "both"], default="both")
 parser.add_argument("--phone", default="")
 parser.add_argument("--managed-only", action="store_true", help=argparse.SUPPRESS)
@@ -95,20 +100,20 @@ if args.command == "install":
     if settings.exists():
         sys.exit("Already installed. Use start or update.")
     selection = args.services
-    if not selection:
+    if selection is None:
         selection = (
-            input(
-                "Services [ai,voice,automation] or core for just the dashboard: "
-            ).strip()
-            or "ai,voice,automation"
+            input("Services [ai,voice] or core for just the dashboard: ").strip()
+            or "ai,voice"
         )
-    if (
-        not set(selection.split(",")) <= {"ai", "voice", "automation"}
-        and selection != "core"
-    ):
+    if not set(selection.split(",")) <= set(SERVICES) and selection != "core":
         sys.exit("Unknown service")
     overrides = {}
-    for name in ("LOGIOS_PORT", "LOGIOS_N8N_PORT", "LOGIOS_PROJECT"):
+    for name in (
+        "LOGIOS_PORT",
+        "LOGIOS_N8N_PORT",
+        "LOGIOS_APPS_PORT",
+        "LOGIOS_PROJECT",
+    ):
         if name not in os.environ:
             continue
         value = os.environ[name]
@@ -125,11 +130,16 @@ if args.command == "install":
         elif not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 65535:
             sys.exit("Invalid " + name)
         overrides[name] = value
+    overrides["LOGIOS_APPS_PORT"] = str(
+        app_ports(
+            int(overrides.get("LOGIOS_PORT", 8787)), overrides.get("LOGIOS_APPS_PORT")
+        )["gitea"]
+    )
     with settings.open("x") as f:
         print("COMPOSE_PROFILES=" + ("" if selection == "core" else selection), file=f)
         for name, value in overrides.items():
             print(name + "=" + value, file=f)
-        for name in ("HERMES", "SPEECH"):
+        for name in ("HERMES", "SPEECH", "VIKUNJA"):
             print(f"LOGIOS_{name}_KEY={secrets.token_hex(32)}", file=f)
 if not settings.exists():
     sys.exit("Run install first.")
@@ -138,6 +148,8 @@ for line in settings.read_text().splitlines():
     if line and not line.startswith("#"):
         k, v = line.split("=", 1)
         env[k] = v
+ports = app_ports(int(env.get("LOGIOS_PORT", 8787)), env.get("LOGIOS_APPS_PORT"))
+env.update(port_env(ports))
 base = [
     "docker",
     "compose",
@@ -165,14 +177,19 @@ def compose(*words):
 
 def configure(selection):
     if not selection or (
-        selection != "core"
-        and not set(selection.split(",")) <= {"ai", "automation", "voice"}
+        selection != "core" and not set(selection.split(",")) <= set(SERVICES)
     ):
-        sys.exit("Choose ai, voice, automation, or core.")
+        sys.exit("Choose core or a selection of " + ",".join(SERVICES))
     updated = "" if selection == "core" else selection
     removed = set(env["COMPOSE_PROFILES"].split(",")) - set(updated.split(","))
-    groups = {"ai": ["hermes", "ollama"], "voice": ["speech"], "automation": ["n8n"]}
+    groups = GROUPS
     stop = [name for group in removed for name in groups.get(group, [])]
+    # Resolve and download new apps before stopping anything.
+    for name in set(updated.split(",")) - set(env["COMPOSE_PROFILES"].split(",")):
+        if name in ports or name == "restic":
+            if name == "vikunja":
+                compose("--profile", name, "pull", "tasks-init")
+            compose("--profile", name, "pull", name)
     if stop:
         compose("stop", *stop)
     text = settings.read_text().splitlines()
@@ -187,6 +204,11 @@ def configure(selection):
                 ),
                 file=f,
             )
+        if not any(row.startswith("LOGIOS_VIKUNJA_KEY=") for row in text):
+            env["LOGIOS_VIKUNJA_KEY"] = secrets.token_hex(32)
+            print("LOGIOS_VIKUNJA_KEY=" + env["LOGIOS_VIKUNJA_KEY"], file=f)
+        if not any(row.startswith("LOGIOS_APPS_PORT=") for row in text):
+            print("LOGIOS_APPS_PORT=" + str(ports["gitea"]), file=f)
     temp.replace(settings)
     env["COMPOSE_PROFILES"] = updated
 
@@ -260,14 +282,28 @@ try:
                         check=True,
                     )
                 print("Installed", name)
+    elif args.command in ("backup", "verify-backup"):
+        from installer.backup import snapshot
+
+        try:
+            snapshot(base, env, root, home, args.command == "verify-backup")
+        except (RuntimeError, ValueError, OSError):
+            sys.exit(
+                "Backup failed. Check Restic, repository access, the original password file and disk space."
+            )
     elif args.command == "model":
         pull_model()
     elif args.command == "stop":
         compose("stop")
     elif args.command == "check":
         compose("config", "--quiet")
+        apps = app_health(base, env, root)
+        for label, status in apps.items():
+            print(label, status, flush=True)
         extra = ["--managed-only"] if args.managed_only else []
         compose("exec", "-T", "board", "node", "server/check.mjs", *extra)
+        if "down" in apps.values():
+            sys.exit(1)
     else:
         compose("ps")
 except subprocess.CalledProcessError as error:

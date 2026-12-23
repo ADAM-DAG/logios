@@ -64,10 +64,8 @@ export function Stack() {
   const stale = useStore((s) => s.syncError);
   if (!overview) return null;
   const { services, samples, n8nPort } = overview;
-  const editor =
-    n8nPort && ["localhost", "127.0.0.1"].includes(location.hostname)
-      ? "http://localhost:" + n8nPort
-      : null;
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const editor = n8nPort && local ? "http://localhost:" + n8nPort : null;
   const up = services.filter((s) => s.status === "up" && !s.partial).length;
   return (
     <Card
@@ -87,7 +85,45 @@ export function Stack() {
         }
       />
       <div className="divide-y divide-line">
-        {services.length === 0 && (
+        {overview.apps?.map((app) => {
+          const Icon = icons[app.id];
+          const link = local && app.url;
+          return (
+            <div key={app.id} className="flex items-center gap-3 px-5 py-3">
+              <Icon size={18} strokeWidth={1.6} className="text-t2 shrink-0" />
+              <button
+                className="flex-1 min-w-0 text-left"
+                onClick={() => settings(app.id)}
+              >
+                <span className="block font-medium">{app.name}</span>
+                <span className="block text-xs text-t2">
+                  {app.latest
+                    ? "Dashboard backup · " +
+                      new Date(app.latest).toLocaleString()
+                    : app.id === "restic"
+                      ? "Ready for a dashboard backup"
+                      : "Installed with Logios"}
+                </span>
+              </button>
+              {link ? (
+                <a
+                  aria-label={"Launch " + app.name}
+                  className="text-sm text-t2 hover:text-t1 inline-flex items-center gap-1 py-2"
+                  href={link}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open <ArrowUpRight size={14} />
+                </a>
+              ) : (
+                <Button variant="ghost" onClick={() => settings(app.id)}>
+                  Manage
+                </Button>
+              )}
+            </div>
+          );
+        })}
+        {services.length === 0 && !overview.apps?.length && (
           <div className="flex items-center gap-6 px-5 pb-5 pt-1">
             <div className="flex-1">
               <p className="text-xl font-medium tracking-tight">
@@ -109,6 +145,8 @@ export function Stack() {
           </div>
         )}
         {services.map((service) => {
+          const launch =
+            service.id === "n8n" ? editor : local && service.launchUrl;
           const Icon = icons[service.id] || icons.custom;
           const history = samples.filter((t) => service.id in t.up).slice(-22);
           const summary =
@@ -177,17 +215,19 @@ export function Stack() {
                           ? service.latencyMs + " ms"
                           : "Online"}
                 </span>
-                {!(service.id === "n8n" && editor) && (
+                {!launch && (
                   <ChevronRight className="shrink-0 text-t3" size={14} />
                 )}
               </button>
-              {service.id === "n8n" && editor ? (
+              {launch ? (
                 <a
                   className="p-1 text-t2 hover:text-t1"
                   target="_blank"
                   rel="noreferrer"
-                  aria-label="Open n8n"
-                  href={editor}
+                  aria-label={
+                    service.id === "n8n" ? "Open n8n" : "Launch " + service.name
+                  }
+                  href={launch}
                 >
                   <ArrowUpRight size={16} />
                 </a>
