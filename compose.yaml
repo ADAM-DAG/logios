@@ -134,7 +134,7 @@ services:
     depends_on: [board]
     network_mode: none
     command: ["version"]
-    volumes: [board:/source:ro, snapshots:/repository]
+    volumes: [snapshots:/repository]
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]

@@ -118,6 +118,8 @@ export function request(id, path, init = {}, settings = config(id)) {
 }
 export async function inspect(id, settings = config(id), fresh = false) {
   const { name, path, detail } = plugins[provider(id)];
+  const backup =
+    id === "restic" && apps.restic ? read("stack-backup", null) : null;
   const info = {
     id,
     name: customId(id) ? cardName(id, settings) : name,
@@ -129,9 +131,11 @@ export async function inspect(id, settings = config(id), fresh = false) {
           installed: {
             url: apps[id].url,
             latest:
-              id === "restic"
+              backup?.latest ??
+              (id === "restic"
                 ? read("dashboard-backup", {})?.latest
-                : undefined,
+                : undefined),
+            volumes: backup?.volumes,
           },
         }
       : {}),

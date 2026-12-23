@@ -153,7 +153,14 @@ def run(*cmd, env=None, capture=False, timeout=3600):
 
 
 def cli(*args, capture=False, env=None):
-    return run(sys.executable, "logios.py", *args, capture=capture, env=env)
+    return run(
+        sys.executable,
+        "logios.py",
+        *args,
+        capture=capture,
+        env=env,
+        timeout=None if args[0] == "backup" else 3600,
+    )
 
 
 def health(output):
@@ -453,7 +460,13 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 try:
                     result = json.loads(cli("backup", capture=True))
-                    return self.send({"latest": result["latest"]})
+                    return self.send(
+                        {
+                            "latest": result["latest"],
+                            "volumes": len(result["volumes"]),
+                            "warning": result.get("warning"),
+                        }
+                    )
                 except Exception:
                     return self.send({}, status=503)
             if self.path == "/open" and STATUS["stage"] == "ready":
@@ -582,7 +595,7 @@ def launch():
             server.handle_request()
             if STATUS["stage"] == "opened":
                 break
-            if STATUS["stage"] in ("installing", "stopping"):
+            if STATUS["stage"] in ("installing", "stopping") or LOCK.locked():
                 deadline = time.monotonic() + 1800
             elif (
                 tunnel

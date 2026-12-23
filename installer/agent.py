@@ -169,19 +169,26 @@ def execute(args):
         return plan
     if args.action != "apply" and not plan["installed"]:
         return dict(plan, ok=False, state="absent", next="Run plan, then apply.")
-    if args.action in ("backup", "verify-backup"):
+    if args.action in ("backup", "verify-backup", "restore"):
         if "restic" not in plan["services"]:
             raise RuntimeError("Enable Restic in setup first.")
-        result = run_cli(args.action)
+        extra = ["--into", args.into] if args.action == "restore" else []
+        result = run_cli(args.action, *extra, timeout=None)
         if result.returncode:
+            if result.stdout.startswith('{"error":'):
+                raise RuntimeError(json.loads(result.stdout)["error"])
             raise RuntimeError(
-                "Check Docker, available space, the repository and the original restic.key."
+                "Check Docker, service status, available space, the repository and the original restic.key."
             )
         return dict(
             ok=True,
-            state="verified" if args.action == "verify-backup" else "backed_up",
+            state={
+                "verify-backup": "verified",
+                "backup": "backed_up",
+                "restore": "restored_stopped",
+            }[args.action],
             project=plan["project"],
-            latest=json.loads(result.stdout)["latest"],
+            **json.loads(result.stdout),
         )
     if args.action == "status":
         return inspect_stack(plan)
@@ -234,9 +241,11 @@ def main(argv):
                 "stop",
                 "backup",
                 "verify-backup",
+                "restore",
                 "catalog",
             ),
         )
+        parser.add_argument("--into", help="Restore into a new, stopped instance")
         parser.add_argument(
             "--services", help="core, or comma-separated " + ",".join(SERVICES)
         )
@@ -267,6 +276,14 @@ def main(argv):
     )
     args = parser.parse_args(argv[1:])
     try:
+        if agent and (args.action == "restore" or args.into is not None):
+            if (
+                args.action != "restore"
+                or not args.into
+                or args.into == args.instance
+                or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", args.into)
+            ):
+                raise RuntimeError("Use restore --into with a new instance name.")
         if agent and args.action == "catalog":
             print(
                 json.dumps(

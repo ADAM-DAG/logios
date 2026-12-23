@@ -82,10 +82,16 @@ test("Stopped local apps do not trigger probes or outage alerts", async (t) => {
   assert.equal(request.mock.callCount(), 0);
 });
 
-test("The dashboard backup timestamp stays separate from external Restic reports", async () => {
+test("Legacy dashboard and full stack backups stay distinct from external Restic reports", async () => {
   const latest = Date.now();
   save("dashboard-backup", { latest });
   const result = await inspect("restic");
   assert.equal(result.installed.latest, latest);
+  assert.equal(result.installed.volumes, undefined);
   assert.equal(result.status, "unknown");
+  save("stack-backup", { latest: latest + 1, volumes: 11 });
+  const stack = await inspect("restic");
+  assert.equal(stack.installed.latest, latest + 1);
+  assert.equal(stack.installed.volumes, 11);
+  assert.equal(stack.status, "unknown");
 });

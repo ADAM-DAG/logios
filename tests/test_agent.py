@@ -94,6 +94,23 @@ class PlanTests(unittest.TestCase):
         self.assertIn("127.0.0.1:25001:127.0.0.1:25001", cmd)
         self.assertNotIn("25000", str(cmd))
 
+    def test_restore_needs_distinct_destination_and_passes_through_ssh(self):
+        self.checks.return_value.update(existing=True, selected=["restic"])
+        self.assertFalse(self.call("restore")["ok"])
+        self.assertFalse(self.call("restore", "--into", "../home")["ok"])
+        self.assertFalse(self.call("backup", "--into", "anything")["ok"])
+        self.assertFalse(self.call("restore", "--instance", "demo", "--into", "demo")["ok"])
+        self.run_cli.assert_not_called()
+        self.run_cli.return_value = subprocess.CompletedProcess(
+            [], 0, '{"instance":"recovered","scope":"stack","volumes":["board"]}'
+        )
+        self.assertEqual(self.call("restore","--into","recovered")["state"], "restored_stopped")
+        self.run_cli.assert_called_once_with("restore","--into","recovered",timeout=None)
+        with patch("installer.remote.transfer",return_value=("rev", {"ok":True})) as transfer:
+            self.call("restore","--ssh","my-host","--instance","demo","--into","recovered")
+            self.assertEqual(remote.agent_options(transfer.call_args.args[1]),
+                ["restore","--instance","demo","--into","recovered"])
+
     def test_preflight_guards(self):
         self.available.return_value = False
         self.assertFalse(self.call("apply")["ok"])
@@ -154,7 +171,7 @@ class PlanTests(unittest.TestCase):
         for bad in ("-oForwardAgent=yes", "a;echo", "a b", "a\n", "$(id)", "a@-f", ""):
             with self.assertRaises(RuntimeError):
                 remote.validate_host(bad)
-        for host in ("tuf-t3", "me@home.tailnet.ts.net", "100.100.10.1"):
+        for host in ("my-server", "me@home.tailnet.ts.net", "100.100.10.1"):
             remote.validate_host(host)
         opts = remote.ssh_base("home", True)
         self.assertIn("StrictHostKeyChecking=yes", opts)

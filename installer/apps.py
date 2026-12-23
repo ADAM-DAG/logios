@@ -45,10 +45,10 @@ APPS = {
     "restic": dict(
         name="Restic",
         icon="DatabaseBackup",
-        detail="Back up Logios dashboard data on demand",
+        detail="Back up the full stack on demand",
         version="0.18.1",
         license="BSD-2-Clause",
-        guide="Save the recovery key separately. Local snapshots do not protect against disk loss.",
+        guide="Backups stop running services while saving all app data, settings and models. Keep the key separately.",
     ),
 }
 WEB = tuple(k for k, v in APPS.items() if "path" in v)

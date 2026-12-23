@@ -32,7 +32,7 @@ export type ConnectionRow = {
 };
 export type ConnectionPanel = { shortcut?: boolean; name: string; href?: string; checkedAt: number; rows: ConnectionRow[] };
 export interface Overview {
-  apps?: { id: string; name: string; url?: string; latest?: number }[];
+  apps?: { id: string; name: string; url?: string; latest?: number; volumes?: number }[];
   panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
   mailModel?: string | null;

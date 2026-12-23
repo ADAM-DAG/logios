@@ -24,7 +24,7 @@ export type IntegrationItem = {
   partial?: boolean;
   target?: Record<string, string>;
   shortcut?: boolean;
-  installed?: { url?: string; latest?: number };
+  installed?: { url?: string; latest?: number; volumes?: number };
   paused?: boolean;
   form?: {
     name: string;
@@ -113,12 +113,15 @@ function Fields({
       {item.id === "restic" && item.installed && (
         <p className="text-sm text-t2">
           {item.installed.latest
-            ? "Last dashboard backup · " +
+            ? (item.installed.volumes
+                ? "Last stack backup · "
+                : "Previous backup covered the dashboard only · ") +
               new Date(item.installed.latest).toLocaleString() +
               ". "
             : ""}
-          Use Back up now in the installer for the dashboard. Use the form below
-          for a separate backup job.
+          Choose Back up stack in setup to save all managed volumes and
+          settings. Services stop during the backup. The form below tracks a
+          separate job.
         </p>
       )}
       <p className="text-sm text-t2">{form.guide}</p>

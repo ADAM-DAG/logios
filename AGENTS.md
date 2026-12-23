@@ -22,13 +22,19 @@ python3 logios.py agent status --ssh user@server
 2. On an existing installation, confirm any changes with the owner. Applying rebuilds and resumes the project with its saved volumes. Omitting services preserves the existing selection, or chooses core on first install. To deliberately change services, pass `--reconfigure` and the complete desired selection to both plan and apply. This stops excluded services. For a separate install use `--instance demo --port 19887 --n8n-port 19679` with unused ports. Keep the same instance on every command including connect. Reserve four free consecutive ports for web apps on the target and client. Set the first with `--apps-port` during the initial plan and apply.
 3. Apply only after a successful plan. A nonzero exit indicates failure. Consult `state`, `issues` and `next`. After fixing a failure, repeat the same plan and apply. Never delete volumes, reset credentials, prune Docker or modify unrelated projects as a retry. To stop a requested instance use `python3 logios.py agent stop --ssh user@server`.
 4. Verify `state` is `ready` and the dashboard and chosen services show `up` in `checks`. This checks connectivity. A model inference, actual mail delivery and device pairing need separate verification.
-5. Give the owner the exact **connect command** below, including their host and instance. Let them run it privately in Terminal. Keep the terminal open for SSH. Have the owner promptly claim each app account in private from Home → Services. Follow the returned setup guides and [app instructions](README.md#install-optional-apps). Use the exact installed URL from `agent services list` for a local connector. Keep provider sign-ins, mail and device pairing private. Restic runs only on demand. With owner consent use `agent backup` then `agent verify-backup` on the same target. Explain the [coverage and recovery key](README.md#dashboard-snapshots) without opening the key.
+5. Give the owner the exact **connect command** below, including their host and instance. Let them run it privately in Terminal. Keep the terminal open for SSH. Have the owner promptly claim each app account in private from Home → Services. Follow the returned setup guides and [app instructions](README.md#install-optional-apps). Use the exact installed URL from `agent services list` for a local connector. Keep provider sign-ins, mail and device pairing private.
 
 ```sh
 python3 logios.py connect --ssh user@server
 ```
 
 Never collect or post private links, session cookies, API keys, pairing files, owner keys, raw logs or expanded Compose configuration. The interactive launcher, `connect`, `ticket` and `key` are for the owner. Keep public access off. See the [README](README.md) for private HTTPS, provisioning and client builds.
+
+## Stack recovery
+
+Restic is manual. Explain [coverage, downtime, disk space and key storage](README.md#stack-backups-and-restore). Agree on a safe time with the owner before `python3 logios.py agent backup`, which stops running services and restarts those same containers. Use the same `--ssh` and `--instance` throughout. Wait for completion, inspect `warning`, then run `agent verify-backup`. Check `ok`, matching snapshot IDs, scope `stack` and the expected volumes. Check `agent status` for a previously running stack. Never print or transmit `restic.key`, config or snapshot contents.
+
+For an authorized recovery, use `agent restore --into NEW_NAME` with the original source options. Verify `restored_stopped`. Never overwrite the original or start the copy as part of verification. Restored services can send mail or run workflows. Confirm cutover separately. Old dashboard-only backups must be recovered separately.
 
 ## Optional connections
 

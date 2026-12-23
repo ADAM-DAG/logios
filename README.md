@@ -45,7 +45,7 @@ Use a trusted, single-owner Docker host. Choose **Open** on the completion scree
 | Uptime Kuma | Choose SQLite, create an owner and add monitors. Create a status page with slug `home` or change the prefilled URL. Anyone who can reach the page can read its monitor data. | 28788 |
 | Vikunja | Register, then use a read-only token for your task card. To use Enkrio instead, leave Vikunja off and connect Enkrio MCP. | 28789 |
 | Home Assistant Container | Set up the owner and add devices by address. This bridge-network install has no USB passthrough, privileged mode or host networking. Automatic discovery can be limited. | 28790 |
-| Restic | Select **Back up now** for a local encrypted dashboard snapshot. [Save the recovery key](#dashboard-snapshots) separately. | None |
+| Restic | Select **Back up stack** for an encrypted local snapshot. [Save the recovery key](#stack-backups-and-restore) separately. | None |
 
 Reopen setup and choose **Apply changes** to add apps or stop ones you no longer want. Docker keeps their data volumes and cached images. Select a stopped app again to resume it. A saved connection to that local app pauses while it is off. Back up your volumes and config before upgrades, as upstream apps can migrate data.
 
@@ -64,32 +64,54 @@ python3 logios.py connect
 
 Enkrio, GitHub, external email accounts and [Proxmox VE](https://www.proxmox.com/en/products/proxmox-virtual-environment/get-started) use existing services. Proxmox is a hypervisor whose installation can erase disks. For other tools, run them separately and add a [custom connection](#connect-your-tools). The installer only runs reviewed Compose profiles. The dashboard has no Docker socket.
 
-### Dashboard snapshots
+### Stack backups and restore
 
-Enable Restic, then choose **Back up now** on the setup completion screen. For repeat backups, run the following with the same target and instance as the installation.
+Enable **Restic** under **Optional apps**. When setup finishes, choose **Back up stack**. Wait for active workflows, imports and updates to finish before confirming. **Running services go offline during the snapshot.** Logios restarts only the containers that were running. It also works with a stopped stack. Allow extra time and disk space for the first backup, especially when you have large models.
+
+From the extracted Logios folder, run these commands to repeat a backup and read back the repository data for verification. For a remote installation append `--ssh user@server` to each command. For a named project also append `--instance NAME`. Use the same target throughout.
 
 ```sh
 python3 logios.py agent backup
 python3 logios.py agent verify-backup
+python3 logios.py agent status
 ```
 
-The first backup creates `restic.key` on the Docker host in `~/.config/logios/` (or `~/.config/logios-INSTANCE/` for a named instance). If you override `LOGIOS_CONFIG`, use that directory. Store a protected copy of the key separately. Losing the key can make all snapshots unreadable. Verification runs a repository consistency check and looks up the latest dashboard snapshot. Test a restore too.
+Check `ok`, `scope` (stack), `snapshot`, `volumes` and any `warning`. The two snapshot IDs should match. Check status again if a service is slow to start. An intentionally stopped stack stays offline. A restart failure needs attention even if a snapshot was saved. The dashboard timestamp is updated when the board was running. The CLI is authoritative for backups made offline.
 
-This is a manual backup of the live dashboard volume. It may include credentials and may capture changes in progress. Other app volumes and host configuration need separate backups. There is no automatic scheduling, pruning or off-site copy. Monitor space, keep an independent backup off this disk and stop writes for a consistent full-stack backup. The [external Restic card](#report-restic-backups) tracks a separate job.
+| Included | Details |
+| --- | --- |
+| Dashboard | Owner and device state, settings, connections, local mail history and attachments, drafts, notification keys and other board files |
+| Automations | The entire [n8n data volume](https://docs.n8n.io/hosting/installation/docker/), including its SQLite database, workflows, credentials and encryption configuration |
+| AI and voice | Hermes data, Ollama models and speech cache |
+| Apps | Gitea repositories and config, Uptime Kuma, Vikunja database and files, Home Assistant configuration and data |
+| Host configuration | `stack.env`, optional `apns.p8`, `apns.json`, `smtp.json` and generated voice pairing files |
 
-To test recovery on a Linux Docker host with the default project, restore to a fresh directory. For other projects replace `logios_snapshots` with the existing `PROJECT_snapshots` volume name and adjust the key path. This writes recovered files under `source/` without touching the running board.
+Each snapshot includes all existing managed data volumes, even those retained after deselecting an app. Missing required volumes stop the backup. Containers and images are rebuilt from the matching Logios source. Keep a copy of that version. External servers, cloud accounts, remote mailboxes, custom mounts, T3 reports, unrelated host files and the dashboard-only Node preview need their own backups. The [external Restic card](#report-restic-backups) tracks a separate job.
+
+**Protect two things separately.** The encrypted repository lives in the Docker volume `PROJECT_snapshots` (default `logios_snapshots`). The first backup creates `restic.key` on the Docker host in `~/.config/logios/`, `~/.config/logios-INSTANCE/` or your custom `LOGIOS_CONFIG`. The key stays outside the snapshot. Keep a secure copy of the key and an independent off-site copy of the entire repository while idle. Disk loss can destroy both originals. Backups are manual, with no scheduled copies or automatic pruning. Never publish a backup, key or recovered directory.
+
+#### Recover without overwriting the original
+
+To recover the latest complete stack snapshot, pick an unused instance name. For SSH or a named source, include the same target options used above. Allow space for a second copy.
 
 ```sh
-docker volume inspect logios_snapshots >/dev/null &&
-recovery=$(mktemp -d) &&
-docker run --rm --network none -i --read-only --tmpfs /tmp --entrypoint sh \
-  --mount type=volume,source=logios_snapshots,target=/repo,readonly \
-  --mount type=bind,source="$recovery",target=/restore \
-  restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76 \
-  -ec 'umask 077; cat >/tmp/password; restic --no-cache --no-lock -r /repo -p /tmp/password restore latest --target /restore --verify' \
-  < "$HOME/.config/logios/restic.key" &&
-printf 'Recovered into %s/source\n' "$recovery"
+python3 logios.py agent restore --into rescue
 ```
+
+Look for `restored_stopped`. Logios verifies restored files, creates new volumes under `logios-rescue` and writes private settings to `~/.config/logios-rescue/` on the target. An existing name is refused. If interrupted, inspect the partial recovery and use a different name to retry. The original volumes and backup repository are left in place. The restored instance starts its own backup history on its first backup.
+
+**Before starting the copy**, review addresses, ports, credentials and outgoing automations privately. The restored project retains the original ports and accounts. Stop the original before cutover to prevent duplicate mail, notifications, workflows and home automation. Run `python3 logios.py agent plan --instance rescue`, then `python3 logios.py agent apply --instance rescue` and `python3 logios.py agent status --instance rescue` with the same SSH target. Reconnect using `python3 logios.py connect --instance rescue`.
+
+If the Docker host is lost, the standard Restic client can read an independent copy without Logios. On an isolated recovery host with the repository mounted at `/mnt/logios-backup`, run the following using a protected password file and an empty private destination. Check the snapshot ID before substituting it. The restored tree contains sensitive plaintext. Preserve numeric ownership when moving data back to Docker volumes.
+
+```sh
+export RESTIC_REPOSITORY=/mnt/logios-backup
+export RESTIC_PASSWORD_FILE="$HOME/.config/logios/restic.key"
+restic snapshots --tag stack
+recovery=$(mktemp -d) && restic restore SNAPSHOT_ID --verify --target "$recovery"
+```
+
+Look in `stack/config/` and `stack/volumes/` under that directory. Older snapshots tagged `dashboard` still contain only `/source`. Use `restic snapshots --tag dashboard` and restore the chosen ID to another empty directory. Stack verification and recovery never select a dashboard-only or unfinished backup.
 
 ## Make it yours
 
@@ -270,7 +292,7 @@ Other clients
 
 The owner key grants full access. Service credentials, push tokens and drafts are stored in the private board volume, without application-level encryption. Protect the host account, Docker access, local browser profile, devices and backups. The default configuration directory is `~/.config/logios`. It holds stack.env with separately generated service keys. Never post that file, pairing data, raw runtime logs, Docker inspect output or expanded Compose configuration. Use `check` for diagnostics. A private endpoint is still required even with an access key.
 
-The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Back up the private configuration directory and Docker volumes for the board, agent and workflows together with the services stopped. The models and speech volumes are download caches. Keep your backups encrypted. No installer step removes a volume.
+The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Use [stack backups](#stack-backups-and-restore) to save the private configuration and managed volumes together. Keep your backups encrypted. No installer step removes a volume.
 
 ## Development
 
@@ -282,7 +304,7 @@ The original Logios platform code is licensed under the [Apache License 2.0](LIC
 
 The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons and Flutter templates. Read the [distribution review](LICENSES.md) before sharing builds.
 
-Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://docs.n8n.io/sustainable-use-license/).
+Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://support.n8n.io/article/can-i-use-your-license-for-my-use-case).
 
 ## Signing and distribution
 

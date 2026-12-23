@@ -108,20 +108,33 @@ function firstRun(apps) {
       row.append(link);
     } else if (id === "restic") {
       const button = document.createElement("button");
-      button.textContent = "Back up now";
+      button.textContent = "Back up stack";
+      note.setAttribute("role", "status");
       button.onclick = async () => {
+        if (
+          !confirm(
+            "Back up the full Logios stack? Running services will stop during the backup and restart afterwards. Wait for active workflows to finish first. Large models can take time and disk space.",
+          )
+        )
+          return;
         button.disabled = $("open").disabled = true;
         button.textContent = "Backing up…";
+        note.textContent =
+          "Keep this window and Terminal open while Logios saves the stack and restarts services.";
         try {
           const data = await api("backup");
           button.textContent = "Backed up";
           note.textContent =
-            "Dashboard snapshot saved at " +
-            new Date(data.latest).toLocaleTimeString() +
-            ". Keep a separate copy of restic.key from your Logios config folder.";
+            data.warning ||
+            "Stack saved at " +
+              new Date(data.latest).toLocaleTimeString() +
+              " · " +
+              data.volumes +
+              (data.volumes === 1 ? " volume" : " volumes") +
+              " and settings. Store restic.key separately and keep an off-site copy.";
         } catch {
           note.textContent =
-            "Check the repository, original key and available space before retrying.";
+            "Check that services restarted. Check the original restic.key and available space before retrying.";
           button.textContent = "Retry backup";
           button.disabled = false;
         } finally {

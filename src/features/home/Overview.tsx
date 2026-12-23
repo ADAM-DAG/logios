@@ -98,10 +98,10 @@ export function Stack() {
                 <span className="block font-medium">{app.name}</span>
                 <span className="block text-xs text-t2">
                   {app.latest
-                    ? "Dashboard backup · " +
+                    ? (app.volumes ? "Stack backup · " : "Dashboard only · ") +
                       new Date(app.latest).toLocaleString()
                     : app.id === "restic"
-                      ? "Ready for a dashboard backup"
+                      ? "Ready for a stack backup"
                       : "Installed with Logios"}
                 </span>
               </button>

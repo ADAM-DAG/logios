@@ -104,6 +104,7 @@ def agent_options(args):
     opts = [getattr(args, "action", "plan")]
     for name in (
         "instance",
+        "into",
         "port",
         "n8n_port",
         "apps_port",
@@ -138,7 +139,11 @@ def transfer(mode, args):
         input=data,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if mode == "agent" else None,
-        timeout=8000 if save else 120,
+        timeout=None
+        if mode == "agent" and args.action in ("backup", "verify-backup", "restore")
+        else 8000
+        if save
+        else 120,
     )
     if run.returncode == 255:
         raise RuntimeError(

@@ -9,6 +9,12 @@ Reviewed on 23 December 2026 for the source ZIP and the versions declared in thi
 - [Third-party notices](THIRD_PARTY_NOTICES.md) include [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) and the [Flutter templates](https://github.com/flutter/flutter/blob/master/LICENSE). Provider names and marks remain subject to their owners’ rights.
 - The ZIP includes source, configuration templates and dependency manifests. It excludes populated volumes, runtime dependencies, Docker images and model weights. The optional FreeScout reader operates against a separate existing install. No FreeScout distribution is included.
 
+## Publishing Logios with optional n8n support
+
+The free Logios source package includes a Compose reference and integration code. It contains no copy of n8n. The owner chooses Automations, pulls the upstream image directly, sets up a separate n8n account and runs the editor on their own host. Logios reads workflow status when authorized. Backups stay on the owner’s host. Keep private data, backups, images and keys out of all releases.
+
+Describe Logios as open source and n8n as an optional, separately licensed integration. The Apache license on Logios does not grant rights to n8n. Under [n8n’s licensing guidance](https://support.n8n.io/article/can-i-use-your-license-for-my-use-case), installing on the user’s own server is permitted. Hosting n8n for others, white-labeling it or giving external customers workflow authoring access on your instance, including through an agent or API, requires separate commercial terms. Check with n8n before offering such a service or distributing an appliance. Do not remove upstream notices.
+
 ## What the installer fetches
 
 The optional app profiles refer to separate publisher images by tag and manifest digest. The user's Docker engine retrieves them directly. Logios does not mirror them or include them in the ZIP. These app code licenses do not cover every component of a container. Review the exact version, layers and notices before redistributing any image, including a preloaded appliance.

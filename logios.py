@@ -2,6 +2,9 @@
 """Manage a private Compose project. No generated credentials in the checkout."""
 
 import argparse
+import atexit
+from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import secrets
@@ -43,6 +46,7 @@ parser.add_argument(
         "model",
         "backup",
         "verify-backup",
+        "restore",
         "check",
         "update",
         "trust",
@@ -52,6 +56,7 @@ parser.add_argument(
     ],
 )
 parser.add_argument("--services", help="core or comma-separated " + ",".join(SERVICES))
+parser.add_argument("--into", help="New, unused instance name for restore")
 parser.add_argument("--model", choices=["chat", "vision", "both"], default="both")
 parser.add_argument("--phone", default="")
 parser.add_argument("--managed-only", action="store_true", help=argparse.SUPPRESS)
@@ -79,6 +84,8 @@ parser.add_argument(
     "--dashboard-only", action="store_true", help="Import into the local Node dashboard"
 )
 args = parser.parse_args()
+if bool(args.into) != (args.command == "restore"):
+    sys.exit("Use restore --into NEW_INSTANCE.")
 if args.command == "freescout":
     from installer.freescout import transfer
 
@@ -96,6 +103,25 @@ if root == home or root in home.parents:
     sys.exit("Keep LOGIOS_CONFIG outside the checkout")
 home.mkdir(mode=0o700, parents=True, exist_ok=True)
 settings = home / "stack.env"
+if args.command in (
+    "install",
+    "start",
+    "update",
+    "configure",
+    "stop",
+    "model",
+    "backup",
+    "verify-backup",
+    "restore",
+):
+    from installer.backup import project_lock
+
+    lock = ExitStack()
+    try:
+        lock.enter_context(project_lock(home))
+    except RuntimeError as err:
+        sys.exit(str(err))
+    atexit.register(lock.close)
 if args.command == "install":
     if settings.exists():
         sys.exit("Already installed. Use start or update.")
@@ -282,14 +308,21 @@ try:
                         check=True,
                     )
                 print("Installed", name)
-    elif args.command in ("backup", "verify-backup"):
+    elif args.command in ("backup", "verify-backup", "restore"):
+        import tarfile
         from installer.backup import snapshot
+        from installer import checks
 
         try:
-            snapshot(base, env, root, home, args.command == "verify-backup")
-        except (RuntimeError, ValueError, OSError):
+            if not checks()["localDocker"]:
+                raise RuntimeError("Use a local Docker socket on the target.")
+            print(json.dumps(snapshot(base, env, root, home, args.command, args.into)))
+        except RuntimeError as err:
+            print(json.dumps({"error": str(err)}))
+            sys.exit(1)
+        except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError):
             sys.exit(
-                "Backup failed. Check Restic, repository access, the original password file and disk space."
+                "Check Restic, disk space, the original restic.key and service status."
             )
     elif args.command == "model":
         pull_model()
