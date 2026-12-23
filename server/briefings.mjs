@@ -7,6 +7,7 @@ export function preferences() {
   return {
     schedule: state.schedule ?? { times: [], zone: "UTC" },
     push: appleReady(),
+    serviceAlerts: !!state.serviceAlerts,
     devices: state.devices.length,
     widgets: state.widgetDevices?.length ?? 0,
     reports: !!(process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT),
@@ -62,6 +63,13 @@ export function digest(data, now = Date.now()) {
         (waiting === 1 ? " coding thread waiting" : " coding threads waiting")
       : null,
     data.overview?.services.find((s) => s.id === "mail" && s.partial)?.detail,
+    ...(data.overview?.services ?? [])
+      .filter(
+        (s) =>
+          s.status === "up" &&
+          ["github", "vikunja", "homeassistant"].includes(s.id),
+      )
+      .map((s) => s.name + " · " + s.detail),
     unavailable.length ? "Offline: " + unavailable.join(", ") : null,
   ]
     .filter(Boolean)

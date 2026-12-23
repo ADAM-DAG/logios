@@ -421,10 +421,10 @@ try {
         ),
       );
       await page.setViewportSize({ width: 1250, height: 875 });
-      await page.route("**/api/snapshot", (route) => route.abort());
+      await page.route("**/api/snapshot?fresh=1", (route) => route.abort());
       await page.getByLabel("Refresh dashboard").click();
       await page.getByText(/Server unreachable/).waitFor();
-      await page.unroute("**/api/snapshot");
+      await page.unroute("**/api/snapshot?fresh=1");
       await page.getByText("Retry now").click();
       await page.getByText(/Server unreachable/).waitFor({ state: "detached" });
       await page

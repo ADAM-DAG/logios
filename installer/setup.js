@@ -391,8 +391,8 @@ async function progress() {
       s.health.map((item) => {
         const ok = item.endsWith(" up");
         return [
-          item.replace(/ (up|down)$/, ""),
-          ok ? "Connected" : "Offline",
+          item.replace(/ (up|down|partial)$/, ""),
+          ok ? "Connected" : item.endsWith(" partial") ? "Partial" : "Offline",
           null,
           ok ? "good" : "bad",
         ];

@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Terminal,
 } from "lucide-react";
+import { useMedia } from "@/lib/media";
 import { useStore } from "@/lib/store";
 import { icons, settings } from "@/lib/services";
 import { Card, CardHeader, Button, IconButton, Tip, AsciiMark } from "@/ui";
@@ -22,13 +23,14 @@ export function Day() {
   const last = useStore((s) => s.lastSync);
   const failed = useStore((s) => s.syncError);
   const today = new Date(now);
+  const compact = useMedia("(max-width: 375px)");
   return (
     <div className="flex items-center justify-between gap-2 pb-1">
       <h1 className="text-2xl tracking-tight font-medium max-sm:text-xl">
         {today.toLocaleDateString("en-GB", {
-          weekday: "long",
+          weekday: compact ? "short" : "long",
           day: "numeric",
-          month: "long",
+          month: compact ? "short" : "long",
         })}
       </h1>
       <div className="flex shrink-0 items-center gap-2 text-xs text-t2">
@@ -45,7 +47,7 @@ export function Day() {
         <IconButton
           label="Refresh dashboard"
           disabled={busy}
-          onClick={() => void refresh()}
+          onClick={() => void refresh(true)}
         >
           <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
         </IconButton>
@@ -286,7 +288,15 @@ export function Connect({ mail = false }: { mail?: boolean }) {
         {mail ? "Add an inbox" : "Set up reports"}
         <ChevronRight size={14} />
       </Button>
-      {mail && <Button variant="ghost" className="mt-3" onClick={()=>settings("migration")}>Import from FreeScout</Button>}
+      {mail && (
+        <Button
+          variant="ghost"
+          className="mt-3"
+          onClick={() => settings("migration")}
+        >
+          Import from FreeScout
+        </Button>
+      )}
     </div>
   );
 }

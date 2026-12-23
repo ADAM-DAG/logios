@@ -1,3 +1,8 @@
+import {
+  connections,
+  connectionSettings,
+  inspectConnection,
+} from "./connections.mjs";
 import { overview, handledMail } from "./overview.mjs";
 import { collect } from "./mail.mjs";
 import os from "node:os";
@@ -39,6 +44,7 @@ export const plugins = {
   n8n: { name: "n8n", path: "/healthz", detail: "Workflow automation" },
   speech: { name: "Dictation", path: "/health", detail: "Speech to text" },
   mail: { name: "Mail", detail: "Read your inbox over IMAP" },
+  ...connections,
 };
 export const config = (id) => state.plugins[id] ?? managed[id];
 export function validate(id, input) {
@@ -54,6 +60,10 @@ export function validate(id, input) {
       throw Error();
     return { host: input.host, user: String(input.user), secret };
   }
+  const extra = Object.hasOwn(connections, id)
+    ? connectionSettings(id, input, secret)
+    : {};
+  if (id === "github") return extra;
   const url = new URL(input.url);
   if (
     url.username ||
@@ -77,6 +87,7 @@ export function validate(id, input) {
     throw Error();
   const base = url.pathname.replace(/\/+$/, "");
   return {
+    ...extra,
     url: url.origin + (base || (id === "compatible" ? "/v1" : "")),
     secret,
   };
@@ -93,7 +104,7 @@ export function request(id, path, init = {}, settings = config(id)) {
     signal: init.signal ?? AbortSignal.timeout(4500),
   });
 }
-export async function inspect(id, settings = config(id)) {
+export async function inspect(id, settings = config(id), fresh = false) {
   const { name, path, detail } = plugins[id];
   const info = {
     id,
@@ -115,6 +126,12 @@ export async function inspect(id, settings = config(id)) {
     };
   }
   if (!settings) return info;
+  if (Object.hasOwn(connections, id)) {
+    return {
+      ...info,
+      ...(await inspectConnection(id, settings, request, fresh)),
+    };
+  }
   const start = Date.now();
   try {
     if (id === "mail") {
@@ -167,8 +184,8 @@ export async function inspect(id, settings = config(id)) {
     return { ...info, status: "down" };
   }
 }
-export const services = () =>
-  Promise.all(Object.keys(plugins).map((id) => inspect(id)));
+export const services = (fresh = false) =>
+  Promise.all(Object.keys(plugins).map((id) => inspect(id, config(id), fresh)));
 // Sample across requests. Load average also includes tasks waiting for CPU or I/O.
 function cpuTimes() {
   let total = 0,
@@ -194,7 +211,8 @@ function measureCpu() {
 setInterval(measureCpu, 3000).unref();
 
 export async function snapshot(probes) {
-  const checks = (probes ?? (await services())).map(({ models, ...item }) => item);
+  const results = probes ?? (await services());
+  const checks = results.map(({ models, panel, incomplete, ...item }) => item);
   const now = Date.now();
   const sources = {};
   for (const id of ["mail", "hermes", "t3", "mac", "tailscale"]) {
@@ -215,6 +233,11 @@ export async function snapshot(probes) {
     sources.mail = { ok: false, at: now, message: mail.detail };
   const context = overview(checks, now, {
     reports,
+    panels: Object.fromEntries(
+      results
+        .filter((x) => x.panel && !state.hiddenCards?.includes(x.id))
+        .map((x) => [x.id, { ...x.panel, checkedAt: x.checkedAt }]),
+    ),
     schedule: state.schedule ?? { times: [], zone: "UTC" },
     n8nPort:
       managed.n8n && config("n8n")?.url === managed.n8n.url

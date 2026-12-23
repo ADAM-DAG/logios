@@ -147,11 +147,12 @@ def cli(*args, capture=False, env=None):
 
 def health(output):
     # Project only known status labels. Never forward process logs to the browser.
-    labels = ("Hermes", "Ollama", "OpenAI-compatible", "Dictation", "n8n", "Mail")
+    labels = ("Hermes", "Ollama", "OpenAI-compatible", "Dictation", "n8n", "Mail",
+              "GitHub", "Home Assistant", "Vikunja")
     return [
         line
         for line in output.splitlines()
-        if line in {f"{label} {state}" for label in labels for state in ("up", "down")}
+        if line in {f"{label} {state}" for label in labels for state in ("up", "down", "partial")}
     ]
 
 
@@ -278,7 +279,7 @@ def install(mode, choices, reports, ports, starter=True):
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
                 try:
-                    result = cli("check", capture=True)
+                    result = cli("check", "--managed-only", capture=True)
                     STATUS["health"] = health(result)
                     break
                 except subprocess.CalledProcessError as e:

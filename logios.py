@@ -45,6 +45,7 @@ parser.add_argument(
 parser.add_argument("--services", help="comma-separated ai,voice,automation or core")
 parser.add_argument("--model", choices=["chat", "vision", "both"], default="both")
 parser.add_argument("--phone", default="")
+parser.add_argument("--managed-only", action="store_true", help=argparse.SUPPRESS)
 parser.add_argument("--defer-model", action="store_true", help=argparse.SUPPRESS)
 parser.add_argument("--container", help="FreeScout application container")
 parser.add_argument("--app-dir", default="/www/html", help="FreeScout application root")
@@ -261,7 +262,8 @@ try:
         compose("stop")
     elif args.command == "check":
         compose("config", "--quiet")
-        compose("exec", "-T", "board", "node", "server/check.mjs")
+        extra = ["--managed-only"] if args.managed_only else []
+        compose("exec", "-T", "board", "node", "server/check.mjs", *extra)
     else:
         compose("ps")
 except subprocess.CalledProcessError as error:

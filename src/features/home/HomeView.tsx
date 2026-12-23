@@ -1,3 +1,4 @@
+import { ConnectionCard } from "./ConnectionCard";
 import { Capture } from "./Capture";
 import { Day, Stack, Shortcuts } from "./Overview";
 import { Widgets } from "./Widgets";
@@ -50,6 +51,8 @@ export default function HomeView() {
                 )}
               </>
             )}
+            <ConnectionCard id="vikunja" />
+            <ConnectionCard id="github" />
             {reports && (
               <motion.div variants={rise}>
                 <Threads />
@@ -63,6 +66,7 @@ export default function HomeView() {
             </motion.div>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
+            <ConnectionCard id="homeassistant" />
             <motion.div variants={rise}>
               <Machines />
             </motion.div>

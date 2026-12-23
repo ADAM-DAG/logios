@@ -1,3 +1,5 @@
+import { attachMonitor } from "./monitor.mjs";
+import { connections, ConnectionError } from "./connections.mjs";
 import { attachHistory, historySummary } from "./history.mjs";
 import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
@@ -90,21 +92,46 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 attachWebPush(app);
+attachMonitor(app, plugins);
 app.post("/api/logout", (c) => {
   forgetBrowser(c);
   deleteCookie(c, "logios", { path: "/" });
   return c.json({ ok: true });
 });
 app.get("/api/services", async (c) => {
-  const all = await services();
+  const all = await services(c.req.query("fresh") === "1");
   return c.json({
     ready: !!state.ready,
     preferences: {
       ...preferences(),
       history: historySummary(),
       dashboardOnly: process.env.LOGIOS_SERVICES === undefined,
+      cards: Object.entries(connections)
+        .filter(([id]) => config(id))
+        .map(([id, { name }]) => ({
+          id,
+          name,
+          visible: !state.hiddenCards?.includes(id),
+        })),
     },
-    services: all.map(({ models, ...service }) => service),
+    services: all.map(({ models, panel, incomplete, ...service }) => {
+      if (
+        service.mailboxes?.some((box) => !box.online) &&
+        service.status === "up"
+      )
+        service.partial = true;
+      if (!Object.hasOwn(connections, service.id)) return service;
+      const settings = config(service.id);
+      if (!settings) return service;
+      // Prefill only the non-secret target on edit. Tokens are write-only.
+      return {
+        ...service,
+        target:
+          service.id === "github"
+            ? { repo: settings.repo }
+            : { url: settings.url, entities: settings.entities },
+      };
+    }),
     ai: modelOptions(all),
   });
 });
@@ -117,10 +144,25 @@ app.put("/api/services/:id", async (c) => {
   const id = c.req.param("id"),
     input = await c.req.json();
   if (!Object.hasOwn(plugins, id)) return c.notFound();
-  const settings =
-    managed[id] && id === "n8n" && !input.url
-      ? { ...managed[id], secret: input.secret }
-      : validate(id, input);
+  let settings;
+  try {
+    settings =
+      managed[id] && id === "n8n" && !input.url
+        ? { ...managed[id], secret: input.secret }
+        : validate(id, input);
+  } catch (error) {
+    return c.json(
+      {
+        error:
+          error instanceof ConnectionError
+            ? error.message
+            : id === "mail"
+              ? "Check the IMAP host, username and password."
+              : "Use an HTTPS server address without credentials or query parameters, or a local loopback address.",
+      },
+      400,
+    );
+  }
   if (id === "mail") {
     try {
       await connectMail(input, settings);
@@ -135,7 +177,18 @@ app.put("/api/services/:id", async (c) => {
       );
     }
   }
-  if ((await inspect(id, settings)).status !== "up")
+  const probe = await inspect(id, settings);
+  if (probe.incomplete)
+    return c.json(
+      {
+        error:
+          "One or more entities could not be read. Check each ID and try again.",
+      },
+      422,
+    );
+  if (probe.status !== "up" && Object.hasOwn(connections, id))
+    return c.json({ error: probe.detail }, 422);
+  if (probe.status !== "up")
     return c.json(
       { error: "Could not connect. Check the address and credentials." },
       422,
@@ -151,9 +204,25 @@ app.put("/api/services/:id", async (c) => {
 });
 app.delete("/api/services/:id", (c) => {
   const id = c.req.param("id");
+  if (!Object.hasOwn(plugins, id)) return c.notFound();
   if (id === "mail") return c.json({ error: "Choose a specific mailbox" }, 400);
   resetRoutes(id);
   delete state.plugins[id];
+  if (state.hiddenCards)
+    state.hiddenCards = state.hiddenCards.filter((key) => key !== id);
+  persist();
+  return c.json({ ok: true });
+});
+app.put("/api/home/connections/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!Object.hasOwn(connections, id) || !config(id)) return c.notFound();
+  const { visible } = await c.req.json();
+  if (typeof visible !== "boolean")
+    return c.json({ error: "Choose whether to show the card." }, 400);
+  const hidden = new Set(state.hiddenCards);
+  if (visible) hidden.delete(id);
+  else hidden.add(id);
+  state.hiddenCards = [...hidden];
   persist();
   return c.json({ ok: true });
 });
@@ -161,7 +230,7 @@ app.delete("/api/mailboxes/:id", (c) =>
   disconnectMail(c.req.param("id")) ? c.json({ ok: true }) : c.notFound(),
 );
 app.get("/api/snapshot", async (c) => {
-  const all = await services();
+  const all = await services(c.req.query("fresh") === "1");
   const data = await snapshot(all);
   const { models, routes } = modelOptions(all);
   data.overview.history = historySummary();

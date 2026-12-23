@@ -136,6 +136,20 @@ Direct model requests use one turn at a time. Hermes handles its own chat sessio
 - **Home widgets** can be edited in Services. Plain text, headings, lists and simple color attributes render to inert images in three sizes. Long content is clipped to fit. You can also ask for a widget from iOS. Scripts, remote assets and arbitrary CSS are unsupported.
 - **Automations** run in n8n. Use the editor to create workflows. Add your n8n API key in Services to see active workflow counts and receive alerts for newly detected failed executions on a configured phone.
 
+### Connect your tools
+
+Open the gear, search **Your services**, select a service and choose **Test and save**. The following connections read an existing account or server. They add cards to the web dashboard, including the Home Screen web app. They do not install extra containers. To hide a card while keeping status checks and summary counts, open **Home widgets → Service cards**. To stop checks, disconnect the service.
+
+| Service | What appears on Home | Setup |
+| --- | --- | --- |
+| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | The five most recently updated open pull requests for one repository, with draft status and links | Enter `owner/repository`. For private access, use a fine-grained token limited to that repository with read access to pull requests. Public repositories work without a token. |
+| [Vikunja](https://vikunja.io/docs/filters/) | Up to five unfinished tasks with due dates, earliest first, in your browser’s time zone | Enter the server root, for example `https://tasks.example.org`, and an API token with **Tasks → Read all**. The server must support `GET /api/v1/tasks`. |
+| [Home Assistant](https://developers.home-assistant.io/docs/api/rest/) | Current readings for up to six entities, including units and unavailable states | Enter the server root and a long-lived token from a dedicated user with limited access. Add comma-separated entity IDs such as `sensor.office_temperature, light.hall`. Logios only reads the selected states. |
+
+Use private HTTPS for remote servers. A loopback URL points to the board’s own machine or container. Enter access tokens only in the credential field. Editing a connection requires re-entering any required token. The settings file is private to the server and contains the credentials in plaintext. Keep backups private.
+
+While the dashboard is open, the board reuses GitHub checks for two minutes and Vikunja and Home Assistant checks for 20 seconds. Refresh on Home or in Services to check again immediately. Daily briefings include counts and service health. Task descriptions, pull request bodies and unrelated device attributes are excluded from the dashboard.
+
 ## Optional host reports
 
 The Mac dashboard can read local T3 activity when you check the opt-in box. You can also set `LOGIOS_T3_DIR` to a trusted T3 root. The read-only integration uses T3's internal SQLite tables and caches. It exports thread titles, project names, links, models, activity, token aggregates and available plan limits. It does not need provider credentials. T3 format changes can leave sections empty. Subscription details can also be added manually.
@@ -152,6 +166,8 @@ Use a private reverse proxy with a trusted TLS certificate and the original Host
 
 The board generates a private Web Push signing key in its data volume. It sends encrypted, generic new mail, briefing and failed workflow alerts directly to your browser vendor’s push service. The provider can see delivery metadata. No Logios relay or inbound public port is needed. The server needs outbound HTTPS, and your phone needs access to the private server to open an alert. Optionally set `LOGIOS_PUSH_CONTACT` in stack.env to a public HTTPS contact URL or a `mailto:` address for the provider. The default is the project URL.
 
+**Service alerts** are off by default. In Services, turn on **Service alerts** after connecting a browser or iPhone. The server checks connected services every two minutes while a push destination is registered. Two consecutive failures trigger one outage alert, followed by one recovery alert when the service responds. A single missing sensor or inbox on an otherwise working connection is shown as partial. Service names can appear on the lock screen. The server cannot alert you about its own shutdown. Restarting it resets the failure counters.
+
 **Native iPhone notifications** use [your own signed iOS build and APNs credentials](apps/ios/README.md). Open Mail in the app, allow notifications and use **Services → iPhone app → Send iPhone test**. Choose one alert channel per device to avoid duplicates. Native widgets and Live Activities use the iPhone app.
 
 Other clients
@@ -166,7 +182,7 @@ The board does not mount Docker's socket. Configured services receive the data s
 
 ## Development
 
-Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
+Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 
 ## License and credits
 

@@ -167,7 +167,7 @@ interface Actions {
   dismissToast: (id: string) => void;
 
   /** Pull the latest state from the server. Resolves false when there is no server. */
-  refresh: () => Promise<boolean>;
+  refresh: (fresh?: boolean) => Promise<boolean>;
 }
 
 export type Store = Snapshot & UIState & Actions;
@@ -509,12 +509,12 @@ export const useStore = create<Store>((set, get) => ({
   toast: (message, undo, link) => set((s) => ({ toasts: [...s.toasts.slice(-2), { id: uid(), message, undo, link }] })),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  refresh: async () => {
+  refresh: async (fresh = false) => {
     const request = ++latestRefresh;
     set({ refreshing: true });
     let snap: LiveSnapshot;
     try {
-      snap = await api.snapshot();
+      snap = await api.snapshot(fresh);
       if (request !== latestRefresh) return false;
     } catch {
       if (request === latestRefresh) set({ syncError: true, refreshing: false });

@@ -21,7 +21,17 @@ import type {
  */
 
 export type HistorySummary = {total:number;messages:number;files:number;missing:number;at:number};
+export type ConnectionRow = {
+  title: string;
+  note?: string;
+  href?: string;
+  due?: number;
+  value?: string;
+  warning?: boolean;
+};
+export type ConnectionPanel = { href: string; checkedAt: number; rows: ConnectionRow[] };
 export interface Overview {
+  panels?: Partial<Record<"github" | "vikunja" | "homeassistant", ConnectionPanel>>;
   history?: HistorySummary|null;
   mailModel?: string | null;
   reports: boolean;
@@ -82,7 +92,7 @@ const post = <T>(path: string, body?: unknown) =>
   json<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
-  snapshot: () => json<LiveSnapshot>("/api/snapshot", { signal: AbortSignal.timeout(25000) }),
+  snapshot: (fresh = false) => json<LiveSnapshot>(fresh ? "/api/snapshot?fresh=1" : "/api/snapshot", { signal: AbortSignal.timeout(25000) }),
   mail: (id: string) => json<MailDetail>(`/api/mail/${id}`),
   /** Ask Logios to read the conversation. Slow (10 to 60 seconds). */
   brief: (id: string) => post<MailDetail>(`/api/mail/${id}/brief`),

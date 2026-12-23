@@ -29,7 +29,7 @@ def run_cli(*args, timeout=3600):
 
 
 def inspect_stack(plan):
-    result = run_cli("check", timeout=60)
+    result = run_cli("check", "--managed-only", timeout=60)
     states = dict(line.rsplit(" ", 1) for line in health(result.stdout))
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -46,8 +46,11 @@ def inspect_stack(plan):
         and result.returncode == 0
         and all(states.get(k) == "up" for k in required)
     )
+    optional = [name for name, state in states.items()
+                if name not in required and name != "Dashboard" and state != "up"]
     return dict(
         plan,
+        attention=optional,
         ok=ready,
         state="ready" if ready else "unhealthy",
         checks=states,

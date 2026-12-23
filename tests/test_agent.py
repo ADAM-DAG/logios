@@ -98,6 +98,21 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(self.call("status")["ok"])
         self.assertEqual(self.call("stop")["state"], "stopped")
 
+    @patch("installer.agent.urllib.request.build_opener")
+    def test_optional_failures_are_reported_separately(self, opener):
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        opener.return_value.open.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
+        self.run_cli.return_value = subprocess.CompletedProcess(
+            [], 0, "Hermes up\nOllama up\nGitHub down\nHome Assistant partial\nprivate-marker up"
+        )
+        result = self.call("status")
+        self.assertEqual(self.run_cli.call_args.args, ("check", "--managed-only"))
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual(result["attention"], ["GitHub", "Home Assistant"])
+        self.assertEqual(result["checks"]["Home Assistant"], "partial")
+        self.run_cli.return_value = subprocess.CompletedProcess([], 1, "Hermes down\nOllama up")
+        self.assertFalse(self.call("status")["ok"])
+
     def test_remote_input_and_payload(self):
         for bad in ("-oForwardAgent=yes", "a;echo", "a b", "a\n", "$(id)", "a@-f", ""):
             with self.assertRaises(RuntimeError):

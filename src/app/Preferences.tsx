@@ -3,11 +3,14 @@ import { FreeScout } from "./FreeScout";
 import type { HistorySummary } from "@/lib/api";
 import { Models, describe, type AI } from "./Models";
 import {
+  Activity,
   ArchiveRestore,
   Bell,
   SlidersHorizontal,
   CalendarClock,
   ChevronRight,
+  Eye,
+  EyeOff,
   Info,
   LayoutGrid,
   Smartphone,
@@ -22,6 +25,8 @@ export type Options = {
   dashboardOnly: boolean;
   schedule: { times: string[]; zone: string };
   push: boolean;
+  serviceAlerts: boolean;
+  cards: { id: string; name: string; visible: boolean }[];
   devices: number;
   widgets: number;
   reports: boolean;
@@ -36,6 +41,7 @@ const sectionIcons = {
   widgets: LayoutGrid,
   phone: Smartphone,
   notifications: Bell,
+  alerts: Activity,
   reports: Terminal,
   about: Info,
 };
@@ -58,7 +64,7 @@ function Section({
       open={selectedSection === id}
       onToggle={({ currentTarget }) => {
         if (
-          ["about", "notifications", "phone"].includes(id) &&
+          ["about", "notifications", "phone", "alerts"].includes(id) &&
           currentTarget.open
         )
           currentTarget.scrollIntoView({ block: "nearest" });
@@ -87,6 +93,10 @@ export function Preferences({
   change: (path: string, body?: object, method?: string) => Promise<any>;
   refresh: () => void;
 }) {
+  const [savingCard, setSavingCard] = useState(false);
+  const [cardError, setCardError] = useState("");
+  const [savingAlerts, setSavingAlerts] = useState(false);
+  const [alertError, setAlertError] = useState("");
   const [webStatus, setWebStatus] = useState("Browser and Home Screen alerts");
   const [times, update] = useState(o.schedule.times.join(", "));
   const [zone, setZone] = useState(
@@ -139,8 +149,8 @@ export function Preferences({
           }
         >
           <p>
-            Get a summary of unread mail, waiting threads and offline services.
-            Logios must be running at the scheduled time.
+            Get a summary of unread mail, waiting threads, tasks, pull requests
+            and service health. Logios must be running at the scheduled time.
           </p>
           <label>
             Times, up to eight per day
@@ -201,8 +211,56 @@ export function Preferences({
         <Section
           id="widgets"
           title="Home widgets"
-          detail="Show a note on your dashboard and iPhone"
+          detail={
+            o.cards.length
+              ? "Service cards and custom widgets"
+              : "Show a note on your dashboard and iPhone"
+          }
         >
+          {o.cards.length > 0 && (
+            <div className="grid gap-2 border-b border-line pb-3">
+              <h3 className="font-medium">Service cards</h3>
+              {o.cards.map((card) => (
+                <div
+                  key={card.id}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>{card.name}</span>
+                  <Button
+                    aria-label={
+                      (card.visible ? "Hide " : "Show ") + card.name + " card"
+                    }
+                    disabled={savingCard}
+                    onClick={async () => {
+                      setSavingCard(true);
+                      setCardError("");
+                      try {
+                        await change(
+                          "home/connections/" + card.id,
+                          { visible: !card.visible },
+                          "PUT",
+                        );
+                        await refresh();
+                      } catch {
+                        setCardError(
+                          "Could not save your Home layout. Try again.",
+                        );
+                      } finally {
+                        setSavingCard(false);
+                      }
+                    }}
+                  >
+                    {card.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                  </Button>
+                </div>
+              ))}
+              {cardError && (
+                <p role="alert" className="text-warn">
+                  {cardError}
+                </p>
+              )}
+            </div>
+          )}
           <Widgets edit />
         </Section>
         <Section
@@ -211,6 +269,53 @@ export function Preferences({
           detail={webStatus}
         >
           <WebNotifications onStatus={setWebStatus} />
+        </Section>
+        <Section
+          id="alerts"
+          title="Service alerts"
+          detail={
+            o.serviceAlerts
+              ? "On · checks every two minutes"
+              : "Off · outages and recovery"
+          }
+        >
+          <p>
+            Check connected services every two minutes while a browser or iPhone
+            is registered. Get one alert after two failed checks and another
+            when the service responds again.
+          </p>
+          <div>
+            <Button
+              disabled={savingAlerts}
+              onClick={async () => {
+                setSavingAlerts(true);
+                setAlertError("");
+                try {
+                  await change(
+                    "service-alerts",
+                    { enabled: !o.serviceAlerts },
+                    "PUT",
+                  );
+                  await refresh();
+                } catch {
+                  setAlertError(
+                    "Could not save your alert settings. Try again.",
+                  );
+                } finally {
+                  setSavingAlerts(false);
+                }
+              }}
+            >
+              {o.serviceAlerts
+                ? "Turn off service alerts"
+                : "Turn on service alerts"}
+            </Button>
+          </div>
+          {alertError && (
+            <p role="alert" className="text-warn">
+              {alertError}
+            </p>
+          )}
         </Section>
         <Section
           id="phone"

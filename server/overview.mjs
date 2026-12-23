@@ -2,16 +2,26 @@
 const samples = [];
 export function overview(checks, now, options) {
   const services = checks.filter((c) => c.status !== "unknown");
+  const recent =
+    samples.length && now - samples.at(-1).at < 15000 ? samples.pop() : null;
   const sample = {
     at: now,
     up: Object.fromEntries(
-      services.map((s) => [
-        s.id,
-        s.status === "up" && !s.mailboxes?.some((m) => !m.online),
-      ]),
+      services
+        .filter(
+          (s) =>
+            !s.checkedAt ||
+            s.checkedAt > (samples.at(-1)?.at ?? 0) ||
+            (recent && s.id in recent.up),
+        )
+        .map((s) => [
+          s.id,
+          s.status === "up" &&
+            !s.partial &&
+            !s.mailboxes?.some((m) => !m.online),
+        ]),
     ),
   };
-  if (samples.length && now - samples.at(-1).at < 15000) samples.pop();
   samples.push(sample);
   while (samples.length > 60 || samples[0].at < now - 1200000) samples.shift();
   return {
@@ -19,7 +29,8 @@ export function overview(checks, now, options) {
     samples,
     services: services.map(({ mailboxes, ...s }) => ({
       ...s,
-      partial: mailboxes?.some((m) => !m.online) && s.status === "up",
+      partial:
+        s.partial || (mailboxes?.some((m) => !m.online) && s.status === "up"),
     })),
   };
 }

@@ -37,7 +37,7 @@ try {
   );
   if (await page.locator("header").count())
     await page.getByLabel("Services", { exact: true }).click();
-  await page.getByText("Your services").waitFor();
+  await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();
   await page.screenshot({ path: "build/setup.png" });
   await page.getByText("Open dashboard").click();
   await page.locator("header").waitFor();
@@ -88,7 +88,7 @@ try {
   await page.waitForTimeout(550);
   await page.screenshot({ path: "build/mobile-home.png" });
   await page.getByLabel("Services", { exact: true }).click();
-  await page.getByText("Your services").waitFor();
+  await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();
   await page.getByText("Mail", { exact: true }).click();
   await page.getByLabel("IMAP host").waitFor();
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
