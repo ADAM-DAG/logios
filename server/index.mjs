@@ -206,6 +206,8 @@ app.put("/api/services/:id", async (c) => {
       409,
     );
   const previous = replace ? config(replace) : undefined;
+  if (id === "n8n" && managed.n8n && !input.url && !input.secret?.trim())
+    return c.json({ error: "Enter the API key from your n8n editor." }, 422);
   let settings;
   try {
     settings =
@@ -324,7 +326,8 @@ app.delete("/api/mailboxes/:id", (c) =>
 app.get("/api/snapshot", async (c) => {
   const all = await services(c.req.query("fresh") === "1");
   const data = await snapshot(all);
-  const { models, routes } = modelOptions(all);
+  const { models, routes, chatStatus } = modelOptions(all);
+  data.overview.chatStatus = chatStatus;
   data.overview.history = historySummary();
   data.overview.mailModel =
     models.find((m) => m.id === routes.mail)?.label ?? null;

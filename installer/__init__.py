@@ -197,6 +197,24 @@ def health(output):
     ]
 
 
+def setup_state(output):
+    """Allow only known setup states from the server through to clients."""
+    lines = output.splitlines()
+    return {
+        "chat": next(
+            (
+                state
+                for state in ("off", "unselected", "unavailable", "untested", "tested")
+                if "Chat " + state in lines
+            ),
+            "unknown",
+        ),
+        "missingHermesStarter": "Hermes starter absent" in lines,
+        "emptyOllama": "Ollama empty" in lines,
+        "missingN8nKey": "n8n key absent" in lines,
+    }
+
+
 def stop():
     try:
         if not checks()["localDocker"]:
@@ -329,10 +347,12 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
             while time.monotonic() < deadline:
                 try:
                     result = cli("check", "--managed-only", capture=True)
-                    STATUS["health"] = health(result)
+                    STATUS.update(health=health(result), setup=setup_state(result))
                     break
                 except subprocess.CalledProcessError as e:
-                    STATUS["health"] = health(e.stdout or "")
+                    STATUS.update(
+                        health=health(e.stdout or ""), setup=setup_state(e.stdout or "")
+                    )
                     time.sleep(4)
             else:
                 try:
@@ -495,11 +515,15 @@ class Handler(BaseHTTPRequestHandler):
                     # Never forward a local sign-in ticket to a configurable origin.
                     if not origin.startswith("https://"):
                         return self.send({}, status=400)
-                    self.send(dict(url=origin))
+                    self.send(dict(url=origin.rstrip("/") + "/#services"))
                     STATUS["stage"] = "opened"
                     return
                 self.send(
-                    dict(url=f"http://127.0.0.1:{STATUS['board']}/#ticket=" + ticket)
+                    dict(
+                        url=f"http://127.0.0.1:{STATUS['board']}/#ticket="
+                        + ticket
+                        + "&setup"
+                    )
                 )
                 STATUS["stage"] = "opened"
                 return
@@ -509,7 +533,12 @@ class Handler(BaseHTTPRequestHandler):
                 and STATUS["stage"] in ("choose", "failed", "stopped")
             ):
                 STATUS.update(
-                    stage="stopping", steps=[], error="", health=[], warning=""
+                    stage="stopping",
+                    steps=[],
+                    error="",
+                    health=[],
+                    warning="",
+                    setup={},
                 )
                 threading.Thread(target=stop, daemon=True).start()
                 return self.send({"ok": True})
@@ -548,7 +577,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
             except (TypeError, KeyError, ValueError):
                 return self.send({}, status=400)
-            STATUS.update(stage="installing", steps=[], error="", health=[], warning="")
+            STATUS.update(
+                stage="installing", steps=[], error="", health=[], warning="", setup={}
+            )
             threading.Thread(
                 target=install,
                 args=(

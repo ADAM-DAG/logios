@@ -36,6 +36,7 @@ export interface Overview {
   panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
   mailModel?: string | null;
+  chatStatus?: "off" | "unselected" | "unavailable" | "untested" | "tested";
   reports: boolean;
   n8nPort?: number;
   schedule: { times: string[]; zone: string };

@@ -76,7 +76,11 @@ export function Stack() {
     >
       <CardHeader
         title="Services"
-        count={services.length ? up + " / " + services.length : undefined}
+        count={
+          services.length
+            ? up + " / " + services.length + " reachable"
+            : undefined
+        }
         className="mx-5 mt-5 mb-2"
         action={
           <Button variant="ghost" className="-mr-2" onClick={() => settings()}>
@@ -246,7 +250,7 @@ export function Shortcuts() {
   const go = useStore((s) => s.go);
   if (!o) return null;
   const has = (id: string) => o.services.some((s) => s.id === id);
-  const chat = has("hermes") || has("ollama") || has("compatible");
+  const chat = o.chatStatus === "tested" || o.chatStatus === "untested";
   const rows = [
     {
       icon: MessageCircle,

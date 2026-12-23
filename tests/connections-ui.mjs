@@ -161,7 +161,7 @@ try {
       .waitFor();
   }
   await page.getByLabel("Clear search").click();
-  await page.getByText(/2 connected · 1 partial/).waitFor();
+  await page.getByText(/2 reachable · 1 partial/).waitFor();
   await screen("connections");
   const widgets = page.locator("#setting-widgets");
   await widgets.locator("summary").click();

@@ -14,6 +14,8 @@ function provider(id) {
 
 export function resetRoutes(id) {
   if (!providers.includes(id)) return;
+  if (state.chatTest && provider(state.chatTest.id) === id)
+    delete state.chatTest;
   for (const task of tasks)
     if (provider(state.routes?.[task] || "") === id) state.routes[task] = "off";
 }
@@ -39,7 +41,10 @@ export function modelOptions(services) {
   const vision = local.find((m) => m.name === localVision)?.id;
   const download = !!managed.ollama && managed.ollama === config("ollama");
   const needsStarter =
-    download && !starter && managed.hermes === config("hermes");
+    download &&
+    !starter &&
+    !!managed.hermes &&
+    managed.hermes === config("hermes");
 
   let chat = "off";
   if (config("hermes") && !needsStarter) chat = "hermes";
@@ -54,6 +59,13 @@ export function modelOptions(services) {
     mail: (download && starter) || "off",
     ...state.routes,
   };
+  const selected = models.find((m) => m.id === routes.chat);
+  const testedAt =
+    selected &&
+    state.chatTest?.id === selected.id &&
+    state.chatTest.name === selected.name
+      ? state.chatTest.at
+      : null;
   return {
     provider: "Logios",
     models,
@@ -62,6 +74,18 @@ export function modelOptions(services) {
     efforts: [],
     download,
     needsStarter,
+    starterTag: needsStarter ? localChat : null,
+    chatStatus:
+      routes.chat === "off"
+        ? state.routes?.chat === "off"
+          ? "off"
+          : "unselected"
+        : !selected
+          ? "unavailable"
+          : testedAt
+            ? "tested"
+            : "untested",
+    testedAt,
   };
 }
 
@@ -79,7 +103,7 @@ export async function resolveModel(task, override) {
   const model = models.find((m) => m.id === selected);
   if (!model) throw Error("Model unavailable");
   const id = provider(selected);
-  return { id, settings: config(id), name: model.name };
+  return { id, settings: config(id), name: model.name, route: selected };
 }
 
 let pulling = false;
@@ -100,6 +124,7 @@ export function attachModels(app) {
         );
       routes[task] = choice;
     }
+    if (state.chatTest?.id !== routes.chat) delete state.chatTest;
     state.routes = routes;
     persist();
     return c.json({ ok: true });

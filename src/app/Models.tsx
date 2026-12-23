@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowDownToLine } from "lucide-react";
+import { ArrowDownToLine, MessageCircle } from "lucide-react";
 import { Button } from "@/ui";
 
 const tasks = {
@@ -13,6 +13,9 @@ export type AI = {
   routes: Record<Task, string>;
   download: boolean;
   needsStarter: boolean;
+  starterTag: string | null;
+  chatStatus: "off" | "unselected" | "unavailable" | "untested" | "tested";
+  testedAt: number | null;
 };
 export function describe(ai: AI, id: string) {
   return id === "off"
@@ -23,10 +26,12 @@ const field =
   "block bg-bg w-full min-w-0 border border-line rounded-md px-2 py-2 mt-1 text-base text-t1";
 export function Models({
   ai,
+  openService,
   change,
   refresh,
 }: {
   ai: AI;
+  openService: (id: string) => void;
   change: (path: string, body: object, method: string) => Promise<unknown>;
   refresh: () => void;
 }) {
@@ -40,12 +45,33 @@ export function Models({
   const [name, setName] = useState("");
   const mailAgent =
     routes.mail === "hermes" || routes.mail.startsWith("hermes:");
-  async function submit(download = false) {
+  async function testChat() {
+    if (
+      !confirm(
+        "Send a short test prompt to " +
+          describe(ai, routes.chat) +
+          "? Your provider may charge for a reply.",
+      )
+    )
+      return;
+    setBusy("test");
+    tell("");
+    try {
+      await change("models/test", { id: routes.chat }, "POST");
+      tell("Chat test passed");
+    } catch (e) {
+      tell((e as Error).message);
+    } finally {
+      refresh();
+      setBusy("");
+    }
+  }
+  async function submit(download = "") {
     if (
       download &&
       !confirm(
         "Download " +
-          name.trim() +
+          download +
           " on the Docker host? This can use several GB of disk space.",
       )
     )
@@ -63,7 +89,7 @@ export function Models({
     tell("");
     try {
       if (download) {
-        await change("models/download", { name: name.trim() }, "POST");
+        await change("models/download", { name: download }, "POST");
         setName("");
         tell("Downloaded. Choose where to use the model above.");
       } else {
@@ -79,12 +105,31 @@ export function Models({
   }
   return (
     <>
-      {ai.needsStarter && (
-        <p className="text-t2">
-          Bundled Hermes needs its starter model unless you configured it
-          separately. Download a model below and select it directly, or connect
-          an existing gateway.
-        </p>
+      {ai.needsStarter && ai.starterTag && (
+        <div className="grid gap-2 min-w-0">
+          <p className="text-t2">
+            The default Hermes profile needs{" "}
+            <span className="font-mono text-t1 break-all">{ai.starterTag}</span>
+            . Download it here, choose another model directly or connect your
+            own gateway under Hermes.
+          </p>
+          <Button
+            className="justify-self-start"
+            disabled={!!busy}
+            onClick={() => void submit(ai.starterTag!)}
+          >
+            <ArrowDownToLine size={14} /> Download Hermes model
+          </Button>
+        </div>
+      )}
+      {(!ai.models.length || ai.needsStarter) && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => openService("hermes")}>Connect Hermes</Button>
+          <Button onClick={() => openService("ollama")}>Connect Ollama</Button>
+          <Button onClick={() => openService("compatible")}>
+            Other provider
+          </Button>
+        </div>
       )}
       {ai.models.length ? (
         <>
@@ -131,20 +176,44 @@ export function Models({
               Use a trusted Hermes profile with tools disabled for mail.
             </p>
           )}
-          <Button
-            variant="solid"
-            size="md"
-            className="justify-self-start"
-            disabled={!!busy}
-            onClick={() => void submit()}
-          >
-            {busy === "save" ? "Saving…" : "Save AI defaults"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="solid"
+              size="md"
+              className="justify-self-start"
+              disabled={!!busy}
+              onClick={() => void submit()}
+            >
+              {busy === "save" ? "Saving…" : "Save AI defaults"}
+            </Button>
+            <Button
+              size="md"
+              disabled={
+                !!busy ||
+                routes.chat !== ai.routes.chat ||
+                routes.chat === "off" ||
+                describe(ai, routes.chat) === "Unavailable"
+              }
+              onClick={() => void testChat()}
+            >
+              <MessageCircle size={14} />
+              {busy === "test" ? "Testing…" : "Test chat"}
+            </Button>
+          </div>
+          <p className="text-t2">
+            {routes.chat !== ai.routes.chat
+              ? "Save your choice before testing chat."
+              : ai.testedAt
+                ? "Last test passed · " + new Date(ai.testedAt).toLocaleString()
+                : routes.chat === "off"
+                  ? "Choose a chat model to enable the reply test."
+                  : "Test chat sends a short prompt in a separate session. Provider fees may apply."}
+          </p>
         </>
       ) : (
         <p className="text-t2">
-          Connect Hermes, Ollama or an OpenAI-compatible server under Your
-          services to choose models.
+          No models available. Connect a provider to choose models for chat,
+          photos and mail.
         </p>
       )}
       {ai.download && (
@@ -152,7 +221,7 @@ export function Models({
           className="grid gap-2 border-t border-line pt-3 min-w-0"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(true);
+            void submit(name.trim());
           }}
         >
           <label>

@@ -157,11 +157,15 @@ class PlanTests(unittest.TestCase):
         self.checks.return_value.update(existing=True, selected=["ai"])
         opener.return_value.open.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
         self.run_cli.return_value = subprocess.CompletedProcess(
-            [], 0, "Hermes up\nOllama up\nGitHub down\nHome Assistant partial\nprivate-marker up"
+            [], 0, "Hermes up\nOllama up\nGitHub down\nHome Assistant partial\nprivate-marker up\nChat unselected\nHermes starter absent\nChat private-marker"
         )
         result = self.call("status")
         self.assertEqual(self.run_cli.call_args.args, ("check", "--managed-only"))
-        self.assertEqual(result["state"], "ready")
+        self.assertEqual(result["state"], "running")
+        self.assertEqual(result["setup"]["chat"], "unselected")
+        self.assertTrue(result["setup"]["missingHermesStarter"])
+        self.assertIn("Test chat", " ".join(result["next"]))
+        self.assertNotIn("private-marker", str(result))
         self.assertEqual(result["attention"], ["GitHub", "Home Assistant"])
         self.assertEqual(result["checks"]["Home Assistant"], "partial")
         self.run_cli.return_value = subprocess.CompletedProcess([], 1, "Hermes down\nOllama up")

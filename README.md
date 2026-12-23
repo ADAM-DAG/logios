@@ -8,11 +8,10 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ## Start here
 
-Choose where Logios will run before you install.
+Start by choosing who guides you.
 
-- **This device** runs the selected services here. On macOS this option is called **This Mac**.
-- **SSH server** runs the stack on a [remote Linux server](#on-a-remote-linux-server). Use this for a home server reached through Tailscale.
-- **AI agent** creates a setup request for a coding agent. Select the destination and services, then copy the request. The [agent guide](AGENTS.md) includes noninteractive installation, verification and recovery.
+- **Set up manually** asks where Logios should run. Choose **This Mac** (or **This device**) for a local installation. Choose **SSH server** for a [remote Linux server](#on-a-remote-linux-server), including one you reach over Tailscale.
+- **Use my AI agent** gives you instructions to copy into your own coding agent with terminal access to the extracted folder. Leave preferences on **Ask me first** for a guided conversation. The agent asks about your goals, host, models and services and waits for approval before installing. The [agent guide](AGENTS.md) covers verification and recovery.
 
 Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
@@ -23,9 +22,10 @@ Extract the entire ZIP into a folder you can keep. The launcher runs a private s
    python3 logios.py
    ```
 
-3. Choose **Self-hosted server**. Select the core services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. Automations (n8n) and all optional apps start off on new installs. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
-4. Choose **Open Logios**. On localhost a one-time ticket signs you in automatically. Create the separate n8n owner account immediately if you enabled Automations. Add a mail account if desired. Set a briefing time, try a Home widget or go straight to **Open dashboard**. The gear reopens these settings.
-5. Try **Ask** with a short message, a small photo or an audio file. The waveform transcribes audio before you send it. The first transcription downloads Whisper base. CPU inference can take several minutes.
+3. For manual setup, choose a location, then **Self-hosted server**. Select the core services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. Automations (n8n) and all optional apps start off on new installs. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
+4. **Dashboard running** means Logios has started. **Reachable** means a service responded to a health check. Choose **Continue to settings** to see your next steps. On localhost a one-time ticket signs you in. Create each app’s owner account privately on first use. Add an n8n API key to show workflow counts.
+5. For chat, open **AI defaults**. Download the default Hermes model, choose a different model or connect your own provider. Save your choice, then select **Test chat**. With your approval Logios sends a short fixed prompt in a separate session and checks for the expected reply. Provider fees can apply. The test records the route, model name and time of the last pass. Test photos and dictation separately in **Ask**. First transcription downloads Whisper base.
+6. You can choose **Open dashboard** at any time. The gear reopens Settings with outstanding steps. The **Use my AI agent** button there also works with an existing installation.
 
 The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
 
@@ -127,7 +127,7 @@ To choose alternate local Docker ports before the first installation, open **Sys
 
 Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
 
-Open the launcher, select **SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
+Open the launcher, select **Set up manually → SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
 
 ```sh
 python3 logios.py remote user@server

@@ -7,7 +7,7 @@ const coreChoices = [...document.querySelectorAll("#options input[value]")];
 const [ai, , automation] = coreChoices;
 let choices = coreChoices;
 let host,
-  method = "local",
+  method = "welcome",
   busy = false;
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg";
@@ -87,7 +87,7 @@ function firstRun(apps) {
   card.hidden = !apps || !Object.keys(apps).length;
   if (card.hidden) return;
   const heading = document.createElement("h2");
-  heading.textContent = "Finish setup";
+  heading.textContent = "Finish app setup";
   card.append(heading);
   for (const [id, app] of Object.entries(apps)) {
     const row = document.createElement("div"),
@@ -235,18 +235,28 @@ function select() {
 function showMethod(next) {
   method = next;
   const agent = method === "agent";
-  for (const button of $("targets").children)
-    button.setAttribute("aria-pressed", String(button.id === method));
+  const picker = method === "welcome" || method === "targets";
+  $("welcome").hidden = method !== "welcome";
+  $("targets").hidden = method !== "targets";
+  $("previous").hidden = host.remote || method === "welcome";
+  $("previous").querySelector("span").textContent =
+    agent || picker ? "Setup method" : "Location";
   $("choose").hidden = method !== "local";
-  $("handoff").hidden = method === "local";
+  $("handoff").hidden = !agent && method !== "remote";
   $("targetRow").hidden = $("profileRow").hidden = !agent;
   $("actionRow").hidden = agent;
-  $("method").textContent = agent ? "Set up with an AI agent" : "SSH server";
-  $("commandTitle").textContent = agent ? "Agent request" : host.shell;
+  $("method").textContent = agent ? "Set up with your AI agent" : "SSH server";
+  $("commandTitle").textContent = agent
+    ? "Instructions for your agent"
+    : host.shell;
   $("copy").querySelector("span").textContent = agent
-    ? "Copy request"
+    ? "Copy instructions"
     : "Copy command";
-  updateSnippet();
+  if (!$("handoff").hidden) updateSnippet();
+  window.scrollTo(0, 0);
+  document
+    .querySelector("section:not([hidden]) h1")
+    .focus({ preventScroll: true });
 }
 function updateSnippet() {
   const agent = method === "agent",
@@ -292,12 +302,12 @@ function updateSnippet() {
           .filter(Boolean)
           .join(" · ");
   $("methodHint").textContent = agent
-    ? "Use an agent with terminal access to this folder. Sign in to personal accounts yourself."
+    ? "These preferences are optional. Your agent can help you choose them."
     : connect
       ? "The server must already be running. Closing this tunnel leaves your services online."
       : "The server needs Python 3.9+, Docker and Compose. SSH handles authentication in your terminal.";
   $("instruction").textContent = agent
-    ? "Paste this request into your coding agent."
+    ? "Paste into a coding agent with terminal access to this folder. You’ll approve the plan before it installs anything."
     : "Run this on your computer and leave the terminal open. " +
       (connect ? "Your dashboard" : "The server setup") +
       " will open in your browser.";
@@ -332,31 +342,42 @@ function updateSnippet() {
         (profile === "full" ? " --starter-models" : "");
   $("snippet").textContent = agent
     ? [
-        "Set up Logios " +
-          (remote ? "only on SSH host " + target + "." : "on this computer."),
-        "Read AGENTS.md beside logios.py first.",
-        "Start with " +
-          host.launcher +
-          " agent plan" +
-          (remote ? " --ssh " + target : "") +
-          suffix +
-          options,
-        !options
-          ? optional.length
-            ? "Include " +
-              optional.join(", ") +
-              " and ask about other services before the final plan."
-            : "Ask which services I want before applying."
-          : "Use the same selection when applying.",
-        "Verify the resources, apply and check status. Ask before changing an existing installation. Keep credentials private. Give me the connect command.",
-      ].join("\n")
+        "Guide me through Logios setup. Read AGENTS.md beside logios.py. Ask one question at a time, starting with what I want to do.",
+        remote
+          ? "Use only SSH host " + target + "."
+          : $("target").value === "local"
+            ? "Use this computer."
+            : "Ask where to host it (this computer or an SSH server) before running any commands.",
+        "Walk me through each relevant service. Offer to install, connect an existing service or skip it. Ask about AI models and Hermes separately.",
+        !options && optional.length
+          ? "Include " + optional.join(", ") + " in the plan."
+          : "",
+        $("target").value === "ask"
+          ? "Use " +
+            host.launcher +
+            " agent plan with the agreed target and services. Include --ssh HOST on every remote operation." +
+            (suffix || options ? " Requested flags:" + suffix + options : "")
+          : "Plan with " +
+            host.launcher +
+            " agent plan" +
+            (remote ? " --ssh " + target : "") +
+            suffix +
+            options +
+            (options ? "" : " and the agreed service flags."),
+        "Check resources. Explain downloads and costs. Wait for my approval before making changes. Guide me through private sign-ins, never ask for secrets in chat. Verify each feature with me and list what still needs setup.",
+      ]
+        .filter(Boolean)
+        .join("\n")
     : host.launcher +
       (connect ? " connect --ssh " : " remote ") +
       target +
       suffix;
 }
-for (const button of $("targets").children)
-  button.onclick = () => showMethod(button.id);
+$("previous").onclick = () =>
+  showMethod(method === "local" || method === "remote" ? "targets" : "welcome");
+$("manual").onclick = () => showMethod("targets");
+for (const id of ["local", "remote", "agent"])
+  $(id).onclick = () => showMethod(id);
 $("destination").oninput = updateSnippet;
 $("copy").onclick = async () => {
   try {
@@ -382,14 +403,21 @@ async function inspect() {
     host = await api("checks");
     appChoices();
     $("host").textContent = host.os;
-    $("targets").hidden = host.remote;
+
     $("tunnel").hidden = !host.remote;
     const local = host.os.startsWith("macOS") ? "This Mac" : "This device";
-    $("local").querySelector("span").textContent = local;
+    $("localName").textContent = local;
+    $("localInfo").textContent = host.existing
+      ? "Manage the existing installation on this device."
+      : "Use Docker for services or start just the dashboard.";
     $("machineTitle").textContent = host.remote ? "SSH server" : local;
     $("heading").textContent = host.existing
       ? "Manage Logios"
-      : "Set up Logios";
+      : host.remote
+        ? "Set up on your SSH server"
+        : local === "This Mac"
+          ? "Set up on this Mac"
+          : "Set up on this device";
     if (host.docker && !host.localDocker) {
       host.docker = "";
       $("docker").textContent =
@@ -463,6 +491,8 @@ async function progress() {
   const s = await api("status");
   if (s.stage === "choose") return inspect();
   $("check").hidden =
+    $("welcome").hidden =
+    $("previous").hidden =
     $("targets").hidden =
     $("handoff").hidden =
     $("choose").hidden =
@@ -476,7 +506,7 @@ async function progress() {
   const title = stopped
     ? "Logios is stopped"
     : ready
-      ? "Logios is ready"
+      ? "Dashboard running"
       : error
         ? "Setup paused"
         : s.stage === "stopping"
@@ -490,26 +520,37 @@ async function progress() {
   $("status").textContent = stopped
     ? "Your volumes are preserved."
     : ready
-      ? s.warning ||
-        (s.mode === "preview"
-          ? "Keep this terminal open while you use Logios."
-          : s.remote
-            ? "Keep the SSH tunnel open while using the dashboard."
-            : "Your services are running. Connect accounts in the dashboard.")
+      ? [
+          s.warning,
+          s.mode === "preview"
+            ? "Keep this terminal open."
+            : s.remote
+              ? "Keep the SSH tunnel open."
+              : "",
+          s.mode === "preview"
+            ? "Only the dashboard started. Connect your existing services in Settings."
+            : "Continue to Settings to configure and test your services.",
+        ]
+          .filter(Boolean)
+          .join(" ")
       : error
         ? s.error
         : "Keep your terminal open. Large downloads can take several minutes.";
   $("address").textContent = ready ? s.address : "";
+  $("log").open = !ready;
+  $("log").querySelector("summary").hidden = !ready;
   $("steps").replaceChildren(
     ...s.steps.map((name, i) => {
       const row = document.createElement("div"),
         text = document.createElement("span");
       const state =
-        i < s.steps.length - 1 || ready || stopped
-          ? "done"
-          : error
-            ? "failed"
-            : "running";
+        i === s.steps.length - 1 && ready && s.warning
+          ? "failed"
+          : i < s.steps.length - 1 || ready || stopped
+            ? "done"
+            : error
+              ? "failed"
+              : "running";
       row.className = "step " + state;
       text.textContent = name;
       row.append(
@@ -537,19 +578,41 @@ async function progress() {
   $("health").hidden = !ready || !health.length;
   if (!$("health").hidden) {
     const dl = document.createElement("dl");
-    rows(
-      dl,
-      health.map((item) => {
+    const heading = document.createElement("h2");
+    heading.textContent = "Service checks";
+    const setup = s.setup || {};
+    const chat = {
+      off: "Off",
+      unselected: "Choose a model",
+      unavailable: "Model unavailable",
+      untested: "Test a reply",
+      tested: "Last test passed",
+    }[setup.chat];
+    const showChat =
+      chat &&
+      (setup.chat !== "unselected" ||
+        health.some((x) => /^(Hermes|Ollama|OpenAI-compatible) /.test(x)));
+    rows(dl, [
+      ...(showChat ? [["Chat", chat]] : []),
+      ...health.map((item) => {
         const ok = item.endsWith(" up");
+        if (item === "Hermes up" && setup.missingHermesStarter)
+          return ["Hermes", "Default model missing"];
+        if (item === "Ollama up" && setup.emptyOllama)
+          return ["Ollama", "No models installed"];
+        if (item === "n8n up" && setup.missingN8nKey)
+          return ["n8n", "Add API key for workflows"];
+        if (item === "Dictation up")
+          return ["Dictation", "Try a recording in Ask"];
         return [
           item.replace(/ (up|down|partial)$/, ""),
-          ok ? "Connected" : item.endsWith(" partial") ? "Partial" : "Offline",
+          ok ? "Reachable" : item.endsWith(" partial") ? "Partial" : "Offline",
           null,
-          ok ? "good" : "bad",
+          ok ? "" : "bad",
         ];
       }),
-    );
-    $("health").replaceChildren(dl);
+    ]);
+    $("health").replaceChildren(heading, dl);
   }
   $("open").hidden = !ready;
   $("back").hidden = !error && !stopped;

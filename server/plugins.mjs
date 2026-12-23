@@ -195,7 +195,7 @@ export async function inspect(id, settings = config(id), fresh = false) {
         if (!info.models.length && id !== "ollama") throw Error();
         info.detail =
           id === "hermes"
-            ? "Gateway default" +
+            ? "Gateway reachable" +
               (info.models.length > 1
                 ? " + " + (info.models.length - 1) + " routes"
                 : "")
@@ -213,7 +213,13 @@ export async function inspect(id, settings = config(id), fresh = false) {
         const flows = (await list.json()).data;
         info.detail =
           flows.filter((f) => f.active).length + " active workflows";
-      } else await res.body?.cancel();
+      } else {
+        if (id === "n8n") {
+          info.needsKey = true;
+          info.detail = "Editor reachable · API key missing";
+        }
+        await res.body?.cancel();
+      }
     }
     return { ...info, status: "up", latencyMs: Date.now() - start };
   } catch {

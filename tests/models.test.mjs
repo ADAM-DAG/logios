@@ -12,9 +12,11 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   const { state, read, randomKey } = await import("../server/state.mjs");
   const { managed, validate } = await import("../server/plugins.mjs");
   const { attachModels, resetRoutes } = await import("../server/models.mjs");
-  const { complete } = await import("../server/chat.mjs");
+  const { complete, attach } = await import("../server/chat.mjs");
   const requests = [];
   let online = true;
+  let localModels = [{ name: "custom:1b" }];
+  let reply = "reply";
   const server = createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/p/work/v1/models")
@@ -22,7 +24,7 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
         JSON.stringify({ data: [{ id: "work" }, { id: "fast" }] }),
       );
     if (req.url === "/api/tags")
-      return res.end(JSON.stringify({ models: [{ name: "custom:1b" }] }));
+      return res.end(JSON.stringify({ models: localModels }));
     if (req.url === "/v1/models")
       return res.end(
         JSON.stringify({ data: online ? [{ id: "org/vision" }] : [] }),
@@ -37,7 +39,7 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
     res.end(
       JSON.stringify({
         status: "success",
-        choices: [{ message: { content: "reply" } }],
+        choices: [{ message: { content: reply } }],
       }),
     );
   }).listen(0, "127.0.0.1");
@@ -120,4 +122,58 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
     assert.equal((await pull(bad)).status, 400);
   assert.equal((await pull("gemma3:1b")).status, 200);
   assert.deepEqual(requests.at(-1).body, { model: "gemma3:1b", stream: false });
+
+  // The gateway can advertise a route without a working model behind it.
+  const routesApp = new Hono();
+  attach(routesApp);
+  const probe = (id) =>
+    routesApp.request("/api/models/test", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  const options = async () => (await api("GET", "chat/models")).json();
+  localModels = [];
+  const empty = await options();
+  assert.equal(empty.chatStatus, "unselected");
+  assert.ok(empty.starterTag);
+  assert.equal(empty.current, null);
+  assert.equal((await probe("hermes")).status, 422);
+  localModels = [{ name: empty.starterTag }];
+  const installed = await options();
+  assert.equal(installed.routes.chat, "hermes");
+  assert.equal(installed.chatStatus, "untested");
+  const count = requests.length;
+  assert.equal((await probe("local:" + empty.starterTag)).status, 409);
+  assert.equal(requests.length, count);
+  reply = "Provider sign-in required: " + secret;
+  const failed = await probe("hermes");
+  assert.equal(failed.status, 422);
+  assert.ok(!(await failed.text()).includes(secret));
+  assert.equal((await options()).testedAt, null);
+  reply = "LOGIOS";
+  assert.equal((await probe("hermes")).status, 200);
+  assert.equal(requests.at(-1).url, "/p/work/v1/chat/completions");
+  assert.equal(requests.at(-1).body.messages.length, 1);
+  assert.ok(requests.at(-1).body.messages[0].content.includes("LOGIOS"));
+  assert.notEqual(requests.at(-1).headers["x-hermes-session-id"], "logios-one");
+  assert.equal((await options()).chatStatus, "tested");
+  assert.ok(read("settings.json").chatTest.at);
+  reply = "No credentials";
+  assert.equal((await probe("hermes")).status, 422);
+  assert.equal((await options()).chatStatus, "untested");
+  reply = "LOGIOS";
+  assert.equal((await probe("hermes")).status, 200);
+  const other = {
+    chat: "local:" + empty.starterTag,
+    vision: "off",
+    mail: "off",
+  };
+  assert.equal((await api("PUT", "models", other)).status, 200);
+  assert.equal((await options()).chatStatus, "untested");
+  assert.equal((await probe(other.chat)).status, 200);
+  localModels = [];
+  assert.equal((await options()).chatStatus, "unavailable");
+  resetRoutes("ollama");
+  assert.equal((await options()).chatStatus, "off");
+  assert.equal(state.chatTest, undefined);
 });

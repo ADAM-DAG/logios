@@ -7,6 +7,7 @@ import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
+import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
 type Service = IntegrationItem & {
@@ -18,6 +19,7 @@ type Service = IntegrationItem & {
     sending: boolean;
   }[];
   managed: boolean;
+  needsKey?: boolean;
 };
 const keywords: Record<string, string> = {
   enkrio: "tasks projects productivity mcp checklist",
@@ -60,6 +62,10 @@ function Connection({
   const [busy, setBusy] = useState(false);
   const Icon = icons[item.id];
   const mail = item.id === "mail";
+  const localWorkflows = item.id === "n8n" && item.managed;
+  const reachableOnly =
+    item.needsKey ||
+    ["hermes", "ollama", "compatible", "speech"].includes(item.id);
 
   async function save(
     values: object,
@@ -99,14 +105,20 @@ function Connection({
             <span
               className={
                 "size-1.5 rounded-full " +
-                (item.status === "up" && !item.partial ? "bg-ok" : "bg-warn")
+                (item.status === "up" && !item.partial
+                  ? reachableOnly
+                    ? "bg-t2"
+                    : "bg-ok"
+                  : "bg-warn")
               }
             />
           )}
           {item.status === "up"
             ? item.partial
               ? "Partial"
-              : "Connected"
+              : reachableOnly
+                ? "Reachable"
+                : "Connected"
             : item.status === "down"
               ? "Offline"
               : "Connect"}
@@ -133,7 +145,7 @@ function Connection({
             <p className="text-t2 text-sm">
               Managed by Docker Compose.{" "}
               {item.id === "n8n"
-                ? "Use the n8n editor to create workflows. Add an API key to show active workflow counts."
+                ? "In the n8n editor, open Settings → n8n API and create a key. Leave Server URL blank and paste the key below to show active workflow counts."
                 : "Enter another server to override this connection."}
             </p>
           )}
@@ -150,11 +162,17 @@ function Connection({
                 Open n8n and create your owner account ↗
               </a>
             )}
+          {item.id === "speech" && item.managed && (
+            <p className="text-t2 text-sm">
+              To test dictation, open Ask and record a short message. The first
+              transcription downloads the speech model.
+            </p>
+          )}
           {item.id === "hermes" && (
             <p className="text-t2 text-sm">
-              Enter your Hermes gateway URL and API server key. Keep your
-              provider or subscription login in Hermes. Choose its default or a
-              named route in AI defaults.
+              For a separate gateway, enter your Hermes URL and API server key.
+              Keep your provider or subscription login in Hermes. Choose its
+              default or a named route in AI defaults.
             </p>
           )}
           {item.id === "compatible" && (
@@ -234,13 +252,15 @@ function Connection({
             <input
               className={field}
               defaultValue={item.target?.url}
-              required={!(item.id === "n8n" && item.managed)}
+              required={!localWorkflows}
               type="url"
               aria-label="Server URL"
               placeholder={
                 item.id === "compatible"
                   ? "http://host.docker.internal:1234/v1"
-                  : "https://service.example.org"
+                  : localWorkflows
+                    ? "Bundled n8n server"
+                    : "https://service.example.org"
               }
               name="url"
             />
@@ -250,9 +270,15 @@ function Connection({
             type="password"
             autoComplete="new-password"
             name="secret"
-            required={mail}
+            required={mail || localWorkflows}
             aria-label="Credential"
-            placeholder={mail ? "App password" : "API key, if required"}
+            placeholder={
+              mail
+                ? "App password"
+                : localWorkflows
+                  ? "n8n API key"
+                  : "API key, if required"
+            }
           />
           {mail && (
             <details>
@@ -315,6 +341,7 @@ function Connection({
 
 export function Setup() {
   const [screen, setScreen] = useState("loading");
+  const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
   const [items, setItems] = useState<Service[]>([]);
@@ -335,8 +362,8 @@ export function Setup() {
         category === "All" ||
         (category === "Installed"
           ? !!s.installed
-          : category === "Connected"
-            ? s.status !== "unknown"
+          : category === "Reachable"
+            ? s.status === "up" && !s.shortcut
             : group(s) === category),
     )
     .filter((item) =>
@@ -364,6 +391,7 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
+      setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
       setPrefs(data.preferences);
@@ -385,11 +413,11 @@ export function Setup() {
     }
   }
   useEffect(() => {
-    const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})$/)?.[1];
+    const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
     if (ticket) {
       history.replaceState(null, "", "/");
-      void change("login", { ticket })
-        .then(() => load())
+      void change("login", { ticket: ticket[1] })
+        .then(() => load(!!ticket[2]))
         .catch(() => setScreen("login"));
     } else void load();
   }, []);
@@ -412,6 +440,24 @@ export function Setup() {
         ?.scrollIntoView({ block: "start" });
     }
   }, [screen]);
+  function showSetting(id: string) {
+    setFilter("");
+    setCategory("All");
+    setAdding(0);
+    // Expand inline so switching steps keeps edits in other forms intact.
+    requestAnimationFrame(() => {
+      const row = document.getElementById("setting-" + id);
+      if (!row) return;
+      const control = row.querySelector<HTMLElement>(
+        ":scope > button, :scope > summary",
+      );
+      if (row instanceof HTMLDetailsElement) row.open = true;
+      else if (control?.getAttribute("aria-expanded") === "false")
+        control.click();
+      control?.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "start" });
+    });
+  }
   async function leave(signOut = false) {
     setBusy(true);
     setError("");
@@ -498,6 +544,14 @@ export function Setup() {
         )}
         {screen === "services" && (
           <>
+            {ai && (
+              <SetupGuide
+                items={items}
+                ai={ai}
+                first={first}
+                open={showSetting}
+              />
+            )}
             <div className="grid gap-7 md:grid-cols-2 items-start">
               <section className="min-w-0">
                 <div className="flex items-center justify-between mb-4">
@@ -559,7 +613,7 @@ export function Setup() {
                   >
                     {[
                       "All",
-                      "Connected",
+                      "Reachable",
                       ...(items.some((s) => s.installed) ? ["Installed"] : []),
                       "Productivity",
                       "Code",
@@ -613,7 +667,7 @@ export function Setup() {
                       (i) => i.status === "up" && !i.shortcut && !i.partial,
                     ).length
                   }{" "}
-                  connected ·{" "}
+                  reachable ·{" "}
                   {shortcuts > 0 &&
                     shortcuts +
                       (shortcuts === 1 ? " shortcut · " : " shortcuts · ")}
@@ -643,6 +697,7 @@ export function Setup() {
                 {prefs && ai && (
                   <Preferences
                     ai={ai}
+                    openService={showSetting}
                     options={prefs}
                     change={change}
                     refresh={() => load(true)}

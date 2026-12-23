@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { streamSSE } from "hono/streaming";
 import { attachWidgets } from "./widgets.mjs";
 import { activity } from "./push.mjs";
-import { request } from "./plugins.mjs";
+import { config, request } from "./plugins.mjs";
+import { state, persist } from "./state.mjs";
 import { attachModels, resolveModel } from "./models.mjs";
 
 let session = randomUUID();
@@ -21,7 +22,17 @@ export async function complete(
 ) {
   const task =
     conversation === undefined ? "mail" : images.length ? "vision" : "chat";
-  const { id, settings, name } = await resolveModel(task, choice);
+  const model = await resolveModel(task, choice);
+  return generate(model, text, conversation, signal, images, publish);
+}
+async function generate(
+  { id, settings, name },
+  text,
+  conversation,
+  signal,
+  images,
+  publish,
+) {
   const agent = id === "hermes";
   const headers = { "Content-Type": "application/json" };
   if (agent && conversation)
@@ -85,6 +96,51 @@ export async function complete(
   return readReply(response, publish);
 }
 export function attach(app) {
+  // Only test the saved chat destination. Keep the probe out of conversations,
+  // history, mail and widgets, and never return provider errors or responses.
+  app.post("/api/models/test", async (c) => {
+    const { id } = await c.req.json();
+    const routes = state.routes;
+    const changed = () =>
+      c.json({ error: "Chat settings changed. Refresh and retry." }, 409);
+    let model;
+    try {
+      model = await resolveModel("chat");
+    } catch {
+      return c.json(
+        { error: "Select an available chat model and save AI defaults first." },
+        422,
+      );
+    }
+    if (model.route !== id || routes !== state.routes) return changed();
+    let passed = false;
+    try {
+      const reply = await generate(
+        model,
+        "Reply with only the word LOGIOS. Do not use any tools.",
+        randomUUID(),
+        AbortSignal.timeout(180000),
+        [],
+      );
+      passed = /^logios[.!]?$/i.test(reply.trim());
+    } catch {
+      /* Report a failed check without leaking upstream details. */
+    }
+    if (config(model.id) !== model.settings || state.routes !== routes)
+      return changed();
+    if (passed) state.chatTest = { id, name: model.name, at: Date.now() };
+    else delete state.chatTest;
+    persist();
+    return passed
+      ? c.json({ ok: true })
+      : c.json(
+          {
+            error:
+              "No matching reply. Check the model, provider sign-in and gateway settings, then retry.",
+          },
+          422,
+        );
+  });
   function follow(c, run) {
     if (!run) return c.json({ error: "Reply expired" }, 404);
     return streamSSE(c, async (stream) => {

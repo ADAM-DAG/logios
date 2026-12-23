@@ -49,12 +49,13 @@ export interface ComposerHandle {
 
 export const Composer = forwardRef<
   ComposerHandle,
-  { phone: boolean; offline?: boolean }
->(function Composer({ phone, offline }, ref) {
+  { phone: boolean; offline?: boolean; needsModel: boolean; hasVision: boolean }
+>(function Composer({ phone, offline, needsModel, hasVision }, ref) {
   const live = useStore((s) => s.live);
   const commands = live ? LIVE_COMMANDS : COMMANDS;
   const photo = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState("");
+  const missingModel = needsModel && !(image && hasVision);
   const audio = useRef<HTMLInputElement>(null);
   const [converting, setConverting] = useState(false);
   async function transcribe(file: File) {
@@ -118,6 +119,10 @@ export const Composer = forwardRef<
   }, [slash?.[1], value.startsWith("/")]);
 
   const send = (text = value) => {
+    if (missingModel) {
+      useStore.getState().toast("Choose a model in AI defaults before sending.");
+      return;
+    }
     if (offline) {
       useStore.getState().toast("Connect a chat service before sending.");
       return;
@@ -179,7 +184,7 @@ export const Composer = forwardRef<
     }
   };
 
-  const empty = offline || (!image && value.trim() === "");
+  const empty = offline || missingModel || (!image && value.trim() === "");
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
@@ -322,7 +327,7 @@ export const Composer = forwardRef<
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={offline ? "Chat unavailable" : "Write a message"}
+          placeholder={offline ? "Chat unavailable" : missingModel ? "Choose a model to send" : "Write a message"}
           aria-label="Message Logios"
           aria-autocomplete="list"
           aria-controls={menuOpen ? menuId : undefined}

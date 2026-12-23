@@ -8,7 +8,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
+let chatWorks = false;
 const model = createServer((req, res) => {
+  if (req.url === "/v1/chat/completions") {
+    res.setHeader("Content-Type", "application/json");
+    return res.end(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: chatWorks ? "LOGIOS" : "Provider not signed in",
+            },
+          },
+        ],
+      }),
+    );
+  }
   if (req.url === "/api/tags") {
     res.setHeader("Content-Type", "application/json");
     return res.end(JSON.stringify({ models: [{ name: "test-vision" }] }));
@@ -72,6 +87,63 @@ try {
   });
   const page = await context.newPage();
   await page.goto(url);
+  await page.locator("#welcome").waitFor();
+  assert.ok(await page.locator("#targets").isHidden());
+  assert.ok(await page.locator("#install").isHidden());
+  if (!docker) {
+    mkdirSync("build", { recursive: true });
+    await page.screenshot({
+      path: "build/welcome.png",
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.screenshot({
+      path: "build/welcome-phone.png",
+      animations: "disabled",
+      fullPage: true,
+    });
+    assert.ok(
+      await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    );
+    await page.setViewportSize({ width: 1250, height: 875 });
+    await page.locator("#agent").click();
+    assert.ok(await page.locator("#copy").isEnabled());
+    assert.ok(await page.locator("#sshRow").isHidden());
+    const brief = await page.locator("#snippet").textContent();
+    for (const phrase of [
+      "one question at a time",
+      "where to host",
+      "install, connect",
+      "Hermes",
+      "approval",
+      "secrets",
+      "Verify each feature",
+    ])
+      assert.ok(brief.includes(phrase));
+    assert.ok(!brief.includes(new URL(url).hash.slice(1)));
+    await page.screenshot({
+      path: "build/agent-guide.png",
+      animations: "disabled",
+    });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: base,
+    });
+    await page.locator("#copy").click();
+    await page.getByText("Copied", { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      brief,
+    );
+    await page.locator("#previous").click();
+  }
+  await page.locator("#manual").click();
+  assert.ok(await page.locator("#agent").isHidden());
+  if (!docker)
+    await page.screenshot({
+      path: "build/location.png",
+      animations: "disabled",
+    });
+  await page.locator("#local").click();
   await page.locator("#choose").waitFor();
   await page
     .getByText("Logios · Created by ADAM DAG", { exact: true })
@@ -169,6 +241,7 @@ try {
       await page.waitForSelector("#install:enabled");
       await page.locator("#advanced summary").click();
     }
+    await page.locator("#previous").click();
     await page.locator("#remote").click();
     assert.equal(await page.locator("#install").isVisible(), false);
     await page.locator("#sshHost").fill("-oProxyCommand=bad");
@@ -198,7 +271,10 @@ try {
     await page.locator("#customBoard").fill("");
     await page.locator("#more summary").click();
     await page.setViewportSize({ width: 320, height: 740 });
+    await page.locator("#previous").click();
+    await page.locator("#previous").click();
     await page.locator("#agent").click();
+    await page.locator("#target").selectOption("remote");
     await page.locator("#agentApps summary").click();
     await page.locator("#agentChoices [value=kuma]").check();
     await page.locator("#profile").selectOption("core");
@@ -226,6 +302,8 @@ try {
       await page.locator("#snippet").textContent(),
       /demo@home-server/,
     );
+    await page.locator("#previous").click();
+    await page.locator("#manual").click();
     await page.locator("#local").click();
     await page.setViewportSize({ width: 1250, height: 875 });
     if (!docker)
@@ -245,7 +323,10 @@ try {
       .waitFor({ timeout: 1800000 });
     if (await page.locator("#back").isVisible())
       console.error(await page.locator("#status").textContent());
-    assert.equal(await page.locator("#title").textContent(), "Logios is ready");
+    assert.equal(
+      await page.locator("#title").textContent(),
+      "Dashboard running",
+    );
     await page.screenshot({ path: "build/wizard-ready.png", fullPage: true });
     // Incognito Chromium denies notifications even when the context grants them.
     if (!docker)
@@ -264,6 +345,15 @@ try {
       200,
     );
     if (!docker) {
+      const guide = page.getByRole("region", { name: "Setup guide" });
+      await guide.getByText("Set up chat", { exact: true }).waitFor();
+      await guide.getByText("Use my AI agent").click();
+      await guide.getByText(/Ask one question at a time/).waitFor();
+      await guide.getByText("Set up manually").click();
+      await guide.getByText("Set up chat", { exact: true }).click();
+      await page.getByText("Connect Hermes", { exact: true }).waitFor();
+      await page.locator("#setting-models summary").click();
+      await page.screenshot({ path: "build/guide.png", fullPage: true });
       const web = page.locator("#setting-notifications");
       await web.locator("summary").click();
       await web
@@ -395,7 +485,7 @@ try {
         .fill("http://127.0.0.1:" + model.address().port);
       await page.getByText("Test and save").click();
       await page.getByText("test-vision", { exact: true }).waitFor();
-      await page.locator("summary").filter({ hasText: "AI defaults" }).click();
+      await guide.getByText("Test your chat model").click();
       await page.locator("#setting-models").scrollIntoViewIfNeeded();
       await page.screenshot({ path: "build/ai-open.png" });
       await page
@@ -407,6 +497,20 @@ try {
       );
       await page.getByText("Save AI defaults").click();
       await page.getByText("AI defaults saved").waitFor();
+      const testButton = page.getByRole("button", {
+        name: "Test chat",
+        exact: true,
+      });
+      page.once("dialog", (dialog) => dialog.accept());
+      await testButton.click();
+      await page.getByText(/No matching reply/).waitFor();
+      assert.ok(await guide.getByText("Test your chat model").isVisible());
+      chatWorks = true;
+      page.once("dialog", (dialog) => dialog.accept());
+      await testButton.click();
+      await page.getByText("Chat test passed").waitFor();
+      await page.getByText(/Last test passed/).waitFor();
+      assert.ok(await guide.getByText("Test your chat model").isHidden());
       await page.locator("#setting-models").scrollIntoViewIfNeeded();
       await page.screenshot({ path: "build/ai-mobile.png" });
       await page.setViewportSize({ width: 1250, height: 875 });

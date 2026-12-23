@@ -72,7 +72,12 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(env["LOGIOS_N8N_PORT"], "9013")
 
     def test_custom_model_install_skips_downloads(self):
+        self.cli.return_value = "Hermes up\nOllama up\nChat unselected\nOllama empty\nHermes starter absent\nChat private-marker"
         installer.install("docker", ["ai"], False, None, starter=False)
+        self.assertEqual(installer.STATUS["setup"]["chat"], "unselected")
+        self.assertTrue(installer.STATUS["setup"]["emptyOllama"])
+        self.assertTrue(installer.STATUS["setup"]["missingHermesStarter"])
+        self.assertNotIn("private-marker", str(installer.STATUS))
         self.assertEqual(installer.STATUS["stage"], "ready")
         self.assertEqual(
             [call.args[0] for call in self.cli.call_args_list], ["install", "check"]

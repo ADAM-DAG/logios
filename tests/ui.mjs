@@ -38,6 +38,17 @@ try {
   if (await page.locator("header").count())
     await page.getByLabel("Services", { exact: true }).click();
   await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();
+  const { ai, services } = await page.evaluate(async () => (await fetch("/api/services")).json());
+  const missing = ai.chatStatus === "unselected" && ai.needsStarter;
+  const guide = page.getByRole("region", { name: "Setup guide" });
+  if (missing) {
+    await guide.getByText("Choose a chat model").waitFor();
+    await guide.getByText("Choose a chat model").click();
+    await page.getByText("Download Hermes model").waitFor();
+    assert.ok(await page.getByRole("button", { name: "Test chat" }).isDisabled());
+  }
+  if (services.some((s) => s.id === "n8n" && s.needsKey))
+    await guide.getByText("Connect n8n workflows").waitFor();
   await page.screenshot({ path: "build/setup.png" });
   await page.getByText("Open dashboard").click();
   await page.locator("header").waitFor();
@@ -51,6 +62,15 @@ try {
   }
   await page.goto(base + "/#/home");
   await page.locator("[data-splash]").waitFor({ state: "detached" });
+  if (missing) {
+    await page.locator("header button[aria-pressed]").filter({ hasText: "Ask" }).click();
+    await page.getByPlaceholder("Choose a model to send").waitFor();
+    await page.getByText("Open AI defaults").click();
+    await page.locator("#setting-models[open]").waitFor();
+    await page.getByText("Open dashboard").click();
+    await page.locator("header").waitFor();
+    await page.locator("[data-splash]").waitFor({ state: "detached" });
+  }
   if (audio) {
     await page.getByText("Record", { exact: true }).click();
     await page.getByText("Transcribe", { exact: true }).waitFor();

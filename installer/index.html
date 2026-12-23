@@ -16,17 +16,6 @@
           >logios</strong
         ><span>/ setup</span>
       </div>
-      <nav id="targets" aria-label="Setup method" hidden>
-        <button id="local" aria-pressed="true">
-          <i data-icon="Laptop"></i><span>This device</span>
-        </button>
-        <button id="remote" aria-pressed="false">
-          <i data-icon="Server"></i>SSH server
-        </button>
-        <button id="agent" aria-pressed="false">
-          <i data-icon="Bot"></i>AI agent
-        </button>
-      </nav>
       <span id="host"></span>
     </header>
     <main>
@@ -34,9 +23,63 @@
         <i data-icon="LoaderCircle"></i>Checking this machine…
       </div>
       <noscript>Enable JavaScript and reopen the private setup link.</noscript>
+      <button id="previous" hidden>
+        <i data-icon="ChevronRight"></i><span>Back</span>
+      </button>
+      <section id="welcome" class="picker" hidden>
+        <h1 tabindex="-1">How do you want to set up Logios?</h1>
+        <p>Logios runs on this computer or a server you choose.</p>
+        <div class="card">
+          <button id="manual">
+            <i data-icon="SlidersHorizontal"></i>
+            <span
+              >Set up manually<small
+                >Choose a machine, pick services and configure them
+                yourself.</small
+              ></span
+            >
+            <i data-icon="ChevronRight"></i>
+          </button>
+          <button id="agent">
+            <i data-icon="Bot"></i>
+            <span
+              >Use my AI agent<small
+                >Copy instructions for your coding agent. It will ask what you
+                need and guide you through setup.</small
+              ></span
+            >
+            <i data-icon="ChevronRight"></i>
+          </button>
+        </div>
+      </section>
+      <section id="targets" class="picker" hidden>
+        <h1 tabindex="-1">Where should Logios run?</h1>
+        <p>
+          Choose the machine that will store your data and run your services.
+        </p>
+        <div class="card">
+          <button id="local">
+            <i data-icon="Laptop"></i>
+            <span
+              ><span id="localName">This device</span
+              ><small id="localInfo"></small
+            ></span>
+            <i data-icon="ChevronRight"></i>
+          </button>
+          <button id="remote">
+            <i data-icon="Server"></i>
+            <span
+              >SSH server<small
+                >Set up or reach another machine over SSH or Tailscale.</small
+              ></span
+            >
+            <i data-icon="ChevronRight"></i>
+          </button>
+        </div>
+      </section>
       <section id="choose" hidden>
         <div class="heading">
-          <h1 id="heading">Set up Logios</h1>
+          <h1 id="heading" tabindex="-1">Set up Logios</h1>
           <button id="refresh"><i data-icon="RefreshCw"></i>Check again</button>
         </div>
         <div class="columns">
@@ -62,7 +105,7 @@
                 ><i data-icon="Boxes"></i
                 ><span
                   >Local AI<small
-                    >Run Hermes and Ollama on this machine</small
+                    >Start the Hermes gateway and Ollama model server</small
                   ></span
                 ><input type="checkbox" value="ai" checked
               /></label>
@@ -70,7 +113,8 @@
                 ><i data-icon="Download"></i
                 ><span
                   >Starter models<small
-                    >Qwen3 4B for chat and Qwen3-VL 2B for photos</small
+                    >Download Qwen3 4B for chat and Qwen3-VL 2B for
+                    photos</small
                   ></span
                 ><input type="checkbox" id="starter" checked
               /></label>
@@ -210,7 +254,7 @@
         </footer>
       </section>
       <section id="handoff" hidden>
-        <div class="heading"><h1 id="method"></h1></div>
+        <div class="heading"><h1 id="method" tabindex="-1"></h1></div>
         <div class="columns">
           <div class="stack">
             <div class="card" id="destination">
@@ -221,7 +265,8 @@
                 </select></label
               >
               <label id="targetRow"
-                >Install on<select id="target">
+                >Location<select id="target">
+                  <option value="ask">Ask me first</option>
                   <option value="remote">SSH server</option>
                   <option value="local">This computer</option>
                 </select></label
@@ -335,14 +380,20 @@
           <h1 id="title" tabindex="-1" aria-live="polite">Setting up Logios</h1>
         </div>
         <p id="status"></p>
-        <div class="card" id="steps"></div>
+        <div class="card" id="health" hidden></div>
         <div class="card" id="firstRun" hidden></div>
-        <div id="health" hidden></div>
+        <details id="log" class="card" open>
+          <summary hidden>
+            <i data-icon="ListChecks"></i><span>Startup details</span
+            ><i data-icon="ChevronDown"></i>
+          </summary>
+          <div id="steps"></div>
+        </details>
         <footer>
           <span id="address"></span
           ><button id="back" hidden>Review setup</button
           ><button class="primary" id="open" hidden>
-            Open Logios<i data-icon="ChevronRight"></i>
+            Continue to settings<i data-icon="ChevronRight"></i>
           </button>
         </footer>
       </section>

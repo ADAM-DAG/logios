@@ -10,7 +10,7 @@ import sys
 import time
 import urllib.request
 
-from . import ROOT, available, checks, health, probe, settings
+from . import ROOT, available, checks, health, probe, settings, setup_state
 
 from .apps import APPS, SERVICES, app_ports, port_issues
 
@@ -45,7 +45,7 @@ def inspect_stack(plan):
         board = False
     states["Dashboard"] = "up" if board else "down"
     required = [name for s in plan["services"] for name in LABELS[s]]
-    ready = (
+    running = (
         board
         and result.returncode == 0
         and all(states.get(k) == "up" for k in required)
@@ -55,22 +55,36 @@ def inspect_stack(plan):
         for name, state in states.items()
         if name not in required and name != "Dashboard" and state != "up"
     ]
+    setup = setup_state(result.stdout)
     return dict(
         plan,
         attention=optional,
-        ok=ready,
-        state="ready" if ready else "unhealthy",
+        ok=running,
+        state="running" if running else "unhealthy",
         checks=states,
-        next=handoff(plan) if ready else "Check Docker status and configured services.",
+        setup=setup,
+        next=handoff(plan, setup)
+        if running
+        else "Check Docker status and configured services.",
     )
 
 
-def handoff(plan):
+def handoff(plan, setup):
     todo = ["Open Logios privately with the connect command."]
-    if "automation" in plan["services"]:
-        todo.append("Claim the private n8n owner account on first use.")
-    if "ai" in plan["services"]:
-        todo.append("Check model choices under AI defaults.")
+    if "automation" in plan["services"] and setup["missingN8nKey"]:
+        todo.append(
+            "Claim the private n8n owner account on first use. Add an API key to show workflows."
+        )
+    if "ai" in plan["services"] and setup["chat"] not in ("tested", "off"):
+        if setup["missingHermesStarter"]:
+            todo.append(
+                "For the default Hermes profile download its model in AI defaults, or choose another provider."
+            )
+        todo.append(
+            "Choose a model in AI defaults and run Test chat with the owner's permission."
+        )
+    if "voice" in plan["services"]:
+        todo.append("Try a short recording. First use may download the speech model.")
     for k in plan["services"]:
         if k in APPS:
             todo.append(APPS[k]["name"] + ". " + APPS[k]["guide"])

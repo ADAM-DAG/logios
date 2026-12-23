@@ -1,6 +1,20 @@
 import { managed, services } from "./plugins.mjs";
+import { modelOptions } from "./models.mjs";
 const list = await services();
 const managedOnly = process.argv.includes("--managed-only");
+if (managedOnly) {
+  const ai = modelOptions(list);
+  console.log("Chat", ai.chatStatus);
+  if (ai.needsStarter) console.log("Hermes starter absent");
+  if (
+    list.some(
+      (item) =>
+        item.id === "ollama" && item.status === "up" && !item.models?.length,
+    )
+  )
+    console.log("Ollama empty");
+  if (list.some((item) => item.needsKey)) console.log("n8n key absent");
+}
 for (const item of list) {
   if (item.shortcut) continue;
   const partial =

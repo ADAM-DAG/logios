@@ -58,7 +58,6 @@ svg {
 }
 header,
 .brand,
-nav,
 button,
 footer,
 .actions,
@@ -94,9 +93,7 @@ header {
   font-size: 16px;
   letter-spacing: -0.05em;
 }
-nav {
-  gap: 2px;
-}
+
 button {
   background: transparent;
   font-size: var(--text-sm);
@@ -124,7 +121,6 @@ button:hover {
 button:active:enabled {
   transform: scale(0.96);
 }
-button[aria-pressed="true"],
 #back,
 #retry {
   background: var(--color-sel);
@@ -175,6 +171,71 @@ h1 {
   line-height: 1.25;
   font-weight: 500;
   letter-spacing: -0.025em;
+}
+#previous {
+  margin: -10px 0 16px -12px;
+}
+#previous svg {
+  transform: rotate(180deg);
+}
+.picker {
+  max-width: 520px;
+  margin: clamp(32px, 15vh, 168px) auto 0;
+}
+#targets {
+  margin-top: clamp(0px, 15vh - 38px, 130px);
+}
+.picker h1 {
+  font-size: clamp(22px, 4vw, 26px);
+  text-wrap: balance;
+}
+section h1:focus {
+  outline: none;
+}
+.picker p {
+  margin: 8px 0 24px;
+}
+.picker button {
+  padding: 21px 20px;
+  width: 100%;
+  gap: 16px;
+  border-radius: 0;
+  white-space: normal;
+  text-align: left;
+  color: var(--color-t1);
+  font-size: var(--text-lg);
+}
+.picker button + button {
+  border-top: 1px solid var(--color-line);
+}
+.picker button > span {
+  flex: 1;
+}
+.picker button small {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  display: block;
+  margin-top: 3px;
+}
+.picker button svg {
+  color: var(--color-t2);
+  width: 18px;
+  height: 18px;
+}
+.picker button svg:first-child {
+  width: 21px;
+  height: 21px;
+  color: var(--color-t1);
+}
+.picker button:focus-visible {
+  outline-offset: -3px;
+}
+.picker button:active:enabled {
+  transform: none;
+}
+#snippet {
+  max-height: 36vh;
+  overflow-y: auto;
 }
 #refresh {
   margin-right: -8px;
@@ -443,9 +504,16 @@ pre {
 #progress .heading {
   margin-bottom: 8px;
 }
-#steps,
+#log,
 #health {
   margin-top: 18px;
+}
+#log summary {
+  color: var(--color-t2);
+  font-size: var(--text-sm);
+}
+#log summary:not([hidden]) + #steps {
+  border-top: 1px solid var(--color-line);
 }
 #steps:empty {
   display: none;
@@ -498,17 +566,6 @@ pre {
   }
   .brand {
     min-height: 52px;
-  }
-  nav {
-    grid-row: 2;
-    grid-column: 1/-1;
-    padding-bottom: 10px;
-  }
-  nav button {
-    flex: 1;
-    padding: 0 4px;
-    gap: 5px;
-    min-height: 38px;
   }
   main {
     max-width: 610px;
@@ -567,9 +624,6 @@ pre {
   }
 }
 @media (max-width: 380px) {
-  nav button svg {
-    display: none;
-  }
   #host {
     font-size: 11px;
   }
@@ -609,8 +663,13 @@ pre {
   border-top: 1px solid var(--color-line);
   padding: 16px 0;
 }
-#health dl {
-  padding: 0 4px;
+main:has(.picker:not([hidden])) .credit {
+  max-width: 520px;
+  margin: 20px auto;
+}
+main:has(#progress:not([hidden])) .credit {
+  max-width: 640px;
+  margin-inline: auto;
 }
 #progress .step:only-child {
   border: none;

@@ -469,9 +469,12 @@ export default function ChatPanel() {
   const open = useStore((s) => s.chatOpen);
   const live = useStore((s) => s.live);
   const model = useStore((s) => s.model);
+  const chatStatus = useStore((s) => s.overview?.chatStatus);
+  const [hasVision, setHasVision] = useState(false);
   const [defaults, setDefaults] = useState("AI defaults");
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
+  const needsModel = live && !model && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable");
   const offline = useStore(
     (s) =>
       s.syncError || !s.overview?.services.some((x) => aiServices.includes(x.id) && x.status === "up"),
@@ -484,13 +487,14 @@ export default function ChatPanel() {
       .then((data) => {
         if (!Array.isArray(data.models)) return;
         setModels(data.models);
+        setHasVision(data.models.some((m: { id: string }) => m.id === data.routes.vision));
         const label = (id: string) =>
           data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
         setDefaults("Chat · " + label(data.routes.chat) + " / Photos · " + label(data.routes.vision));
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [open, connected, offline]);
+  }, [open, connected, offline, chatStatus]);
   const setChatOpen = useStore((s) => s.setChatOpen);
   const queued = useQueue((q) => q.items);
   const phone = usePhone();
@@ -514,7 +518,9 @@ export default function ChatPanel() {
       ? "Typing"
       : offline
         ? "Offline"
-        : "Online";
+        : needsModel
+          ? "Choose a model"
+          : "Online";
   const lastMine = [...chat].reverse().find((m) => m.role === "me");
 
   // Messages present at mount render still; anything after springs in.
@@ -632,7 +638,7 @@ export default function ChatPanel() {
           <span
             className={cn(
               "size-1.5 rounded-full transition-colors duration-150",
-              status === "Offline" ? "bg-bad" : "bg-ok",
+              status === "Offline" ? "bg-bad" : needsModel ? "bg-t3" : "bg-ok",
             )}
           />
           <AnimatePresence mode="wait" initial={false}>
@@ -696,7 +702,7 @@ export default function ChatPanel() {
           aria-relevant="additions"
         >
           <div ref={content} className="flex min-h-full flex-col justify-end px-4 pb-4 pt-5">
-            {empty && connected && !offline && <Empty onFill={fill} offline={offline} />}
+            {empty && connected && !offline && !needsModel && <Empty onFill={fill} offline={offline} />}
             {chat.map((m, i) => {
               const prev = chat[i - 1];
               const gap = !prev || m.at - prev.at > HOUR;
@@ -757,6 +763,11 @@ export default function ChatPanel() {
             Chat unavailable · Check services
           </button>
         )}
+        {needsModel && connected && !offline && (
+          <button className="block text-left text-sm px-4 py-2 text-t2 hover:text-t1" onClick={() => settings("models")}>
+            {chatStatus === "unavailable" ? "Chat model unavailable" : "No chat model selected"} · <span className="underline">Open AI defaults</span>
+          </button>
+        )}
         {!connected && (
           <div className="p-4 mx-3 mb-4 rounded-xl border border-line bg-card">
             <Mark size={22} />
@@ -794,8 +805,8 @@ export default function ChatPanel() {
             <button type="button" className="underline ml-auto" onClick={()=>settings("models")}>Defaults</button>
           </div>
         )}
-        {!empty && connected && !offline && <Chips onFill={fill} />}
-        <Composer ref={composer} phone={phone} offline={offline} />
+        {!empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
+        <Composer ref={composer} phone={phone} offline={offline} needsModel={needsModel} hasVision={hasVision} />
       </div>
     </div>
   );

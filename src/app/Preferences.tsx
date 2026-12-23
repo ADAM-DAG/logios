@@ -85,11 +85,13 @@ function Section({
 export function Preferences({
   options: o,
   ai,
+  openService,
   change,
   refresh,
 }: {
   options: Options;
   ai: AI;
+  openService: (id: string) => void;
   change: (path: string, body?: object, method?: string) => Promise<any>;
   refresh: () => void;
 }) {
@@ -122,7 +124,12 @@ export function Preferences({
               : "Choose models for chat, photos and mail"
           }
         >
-          <Models ai={ai} change={change} refresh={refresh} />
+          <Models
+            ai={ai}
+            change={change}
+            refresh={refresh}
+            openService={openService}
+          />
         </Section>
         <Section
           id="migration"
