@@ -268,7 +268,7 @@ export function Preferences({
             {[
               ["License", "/license.txt"],
               ["Credits", "/notice.txt"],
-              ["Provider icons", "/provider-icons.txt"],
+              ["Third-party notices", "/third-party.txt"],
               ["Web dependencies", "/dependencies.txt"],
             ].map(([label, href]) => (
               <a

@@ -9,7 +9,16 @@ import sys
 import time
 
 root = Path(__file__).resolve().parent
-parser = argparse.ArgumentParser()
+if sys.argv[1:2] in (["agent"], ["remote"], ["connect"]):
+    from installer.agent import main
+
+    sys.exit(main(sys.argv[1:]))
+parser = argparse.ArgumentParser(
+    epilog=(
+        "For automated Docker setup see agent --help. Use remote HOST for the "
+        "SSH wizard or connect [--ssh HOST] for private sign-in."
+    )
+)
 parser.add_argument(
     "command",
     nargs="?",

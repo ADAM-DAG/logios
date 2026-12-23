@@ -41,6 +41,7 @@ const env = {
   LOGIOS_SETUP_PORT: "19586",
   LOGIOS_NO_BROWSER: "1",
 };
+delete env.SSH_CONNECTION;
 if (!docker)
   Object.assign(env, {
     LOGIOS_CONFIG: root,
@@ -83,7 +84,39 @@ try {
       .waitFor({ timeout: 180000 });
     console.log("Installer stopped the selected stack");
   } else {
-    if (!docker) await page.getByText("Dashboard only").click();
+    mkdirSync("build", { recursive: true });
+    await page.locator("#remote").click();
+    assert.equal(await page.locator("#install").isVisible(), false);
+    await page.locator("#sshHost").fill("-oProxyCommand=bad");
+    assert.equal(await page.locator("#copy").isDisabled(), true);
+    await page.locator("#sshHost").fill("demo@home-server");
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /remote demo@home-server$/,
+    );
+    await page.screenshot({ path: "build/remote.png" });
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.locator("#agent").click();
+    await page.locator("#profile").selectOption("full");
+    const prompt = await page.locator("#snippet").textContent();
+    assert.ok(
+      prompt.includes("agent plan --ssh demo@home-server") &&
+        prompt.includes("--starter-models"),
+    );
+    assert.equal(
+      await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      true,
+    );
+    await page.screenshot({ path: "build/agent.png", fullPage: true });
+    await page.locator("#target").selectOption("local");
+    assert.doesNotMatch(
+      await page.locator("#snippet").textContent(),
+      /demo@home-server/,
+    );
+    await page.locator("#local").click();
+    await page.setViewportSize({ width: 1250, height: 875 });
+    if (!docker)
+      await page.locator("#choose").getByText("Dashboard only").click();
     if (core) {
       page.on("dialog", (dialog) => dialog.accept());
       for (const input of await page.locator("#options input[value]").all())
@@ -124,7 +157,7 @@ try {
       for (const [label, expected] of [
         ["License", "Apache License"],
         ["Credits", "Created by ADAM DAG"],
-        ["Provider icons", "Copyright (c) 2023 LobeHub"],
+        ["Third-party notices", "Copyright (c) 2023 LobeHub"],
         ["Web dependencies", "react-dom"],
       ]) {
         const href = await about

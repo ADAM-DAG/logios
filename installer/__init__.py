@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -82,6 +83,16 @@ def checks():
             else ""
         ),
         remote=bool(os.getenv("SSH_CONNECTION")),
+        launcher=(
+            "& '"
+            + str(sys.executable).replace("'", "''")
+            + "' '"
+            + str(ROOT / "logios.py").replace("'", "''")
+            + "'"
+            if sys.platform == "win32"
+            else "python3 " + shlex.quote(str(ROOT / "logios.py"))
+        ),
+        shell="PowerShell" if sys.platform == "win32" else "Terminal",
         os=("macOS" if sys.platform == "darwin" else platform.system())
         + " · "
         + platform.machine(),

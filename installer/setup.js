@@ -60,6 +60,79 @@ function select() {
             : "Runs the dashboard in Docker without additional services."
         : "Keep the terminal open while using the dashboard. Stop with Control-C.";
 }
+function showMethod(method) {
+  const agent = method === "agent";
+  for (const button of $("targets").children)
+    button.setAttribute("aria-pressed", String(button.id === method));
+  $("choose").hidden = method !== "local";
+  $("handoff").hidden = method === "local";
+  $("targetRow").hidden = $("profileRow").hidden = !agent;
+  $("method").textContent = agent ? "Use an AI agent" : "Run on another server";
+  $("methodHint").textContent = agent
+    ? "Copy a setup request for an agent with terminal access to this folder. You keep control of account sign-ins."
+    : "Keep Docker and your data on the server. You’ll need SSH access, Python 3.9+ and Docker Compose there.";
+  $("instruction").textContent = agent
+    ? "Paste this into your coding agent."
+    : "Run this in " +
+      host.shell +
+      " here. Keep it open for the private tunnel. The server setup will open in your browser.";
+  $("copy").textContent = agent ? "Copy request" : "Copy command";
+  updateSnippet();
+}
+function updateSnippet() {
+  const agent = !$("targetRow").hidden;
+  const remote = !agent || $("target").value === "remote";
+  $("sshRow").hidden = !remote;
+  const name = $("sshHost").value.trim();
+  const valid =
+    !remote ||
+    /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name);
+  const target = valid ? name : "user@server";
+  $("copy").disabled = !valid;
+  $("copyStatus").textContent = valid
+    ? ""
+    : name
+      ? "Check the SSH destination."
+      : "Enter an SSH destination.";
+  $("fullHint").hidden = $("profile").value !== "full";
+  const service = {
+    ask: "Ask which services I want before applying.",
+    core: "Install only the Docker dashboard (--services core).",
+    full: "Install the full stack (--services ai,voice,automation --starter-models).",
+  }[$("profile").value];
+  $("snippet").textContent = agent
+    ? [
+        "Set up Logios " +
+          (remote
+            ? "only on SSH host " + target + ". Do not install locally."
+            : "on this computer."),
+        "Read AGENTS.md beside logios.py first.",
+        "Start with " +
+          host.launcher +
+          " agent plan" +
+          (remote ? " --ssh " + target : ""),
+        service,
+        "Check the plan and resources, apply and verify. Ask before changing an existing installation. Keep credentials private. Give me the connect command.",
+      ].join("\n")
+    : host.launcher + " remote " + target;
+}
+for (const button of $("targets").children)
+  button.onclick = () => showMethod(button.id);
+for (const id of ["target", "profile", "sshHost"])
+  $(id).oninput = updateSnippet;
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("snippet").textContent);
+    $("copyStatus").textContent = "Copied";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents($("snippet"));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    $("copyStatus").textContent = "Selected. Use Copy.";
+  }
+};
 async function inspect() {
   $("failure").textContent = "";
   $("refresh").disabled = true;
@@ -67,6 +140,12 @@ async function inspect() {
     host = await api("checks");
     stage(0);
     $("host").textContent = host.os;
+    $("targets").hidden = host.remote;
+    if (host.os.startsWith("macOS")) $("local").textContent = "This Mac";
+    if (host.remote) {
+      $("intro").textContent =
+        "Connected over SSH. Services and data stay on this server. Keep the tunnel open.";
+    }
     $("boardPort").value = host.port;
     $("automationPort").value = host.automation;
     $("engine").textContent = host.docker ? "v" + host.docker : "Offline";
@@ -109,7 +188,7 @@ async function progress() {
   const s = await api("status");
   if (s.stage === "choose") return inspect();
   $("check").hidden = true;
-  $("choose").hidden = true;
+  $("targets").hidden = $("handoff").hidden = $("choose").hidden = true;
   $("progress").hidden = false;
   const ready = s.stage === "ready",
     error = s.stage === "failed",

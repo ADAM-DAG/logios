@@ -20,6 +20,55 @@
         ><i></i><span>03 Open</span>
       </nav>
       <div id="check" role="status">Checking this machine…</div>
+      <div id="targets" role="group" aria-label="Setup method" hidden>
+        <button id="local" aria-pressed="true">This device</button>
+        <button id="remote" aria-pressed="false">SSH server</button>
+        <button id="agent" aria-pressed="false">AI agent</button>
+      </div>
+      <section id="handoff" hidden>
+        <h1 id="method"></h1>
+        <p id="methodHint"></p>
+        <div class="card" id="destination">
+          <label id="targetRow"
+            >Install on
+            <select id="target">
+              <option value="remote">SSH server</option>
+              <option value="local">This computer</option>
+            </select>
+          </label>
+          <label id="sshRow"
+            >SSH destination
+            <input
+              id="sshHost"
+              type="text"
+              placeholder="user@server"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              maxlength="255"
+            />
+            <small>Use an SSH alias, hostname or Tailscale address.</small>
+          </label>
+          <label id="profileRow"
+            >Services
+            <select id="profile">
+              <option value="ask">Ask me first</option>
+              <option value="core">Docker dashboard</option>
+              <option value="full">Full stack</option>
+            </select>
+            <small id="fullHint" hidden
+              >Includes starter models, dictation and n8n. Allow 20 GB of disk
+              and 12 GB of RAM.</small
+            >
+          </label>
+        </div>
+        <p id="instruction"></p>
+        <pre id="snippet" tabindex="0"></pre>
+        <footer>
+          <span id="copyStatus" role="status"></span>
+          <button class="primary" id="copy">Copy command</button>
+        </footer>
+      </section>
       <section id="choose" hidden>
         <h1>What should run here?</h1>
         <p id="intro">

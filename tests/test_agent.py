@@ -1,0 +1,134 @@
+"""Contract checks for the JSON interface and the SSH payload."""
+
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from installer import agent, remote
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("checks", "probe", "available", "settings", "run_cli"):
+            p = patch.object(agent, name)
+            setattr(self, name, p.start())
+            self.addCleanup(p.stop)
+        self.settings.return_value = {"LOGIOS_HERMES_KEY": "private-marker"}
+        self.checks.return_value = dict(
+            os="Linux",
+            docker="27",
+            compose="2",
+            resources="4 CPUs",
+            disk=40,
+            existing=False,
+            selected=[],
+            port=8787,
+            automation=5679,
+        )
+        self.probe.side_effect = lambda *a: (
+            "unix:///socket" if a[1] == "context" else ""
+        )
+        self.available.return_value = True
+        self.run_cli.return_value = subprocess.CompletedProcess(
+            [], 0, "private-marker\nHermes up\nOllama up"
+        )
+        self.env = patch.dict("os.environ", {}, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def call(self, *args):
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            code = agent.main(["agent", *args])
+        output = out.getvalue()
+        self.assertNotIn("private-marker", output)
+        result = json.loads(output)
+        self.assertEqual(code, int(not result["ok"]))
+        return result
+
+    def test_plan_and_status_do_not_install(self):
+        self.assertEqual(self.call("plan")["action"], "install")
+        self.assertEqual(self.call("status")["state"], "absent")
+        self.run_cli.assert_not_called()
+
+    def test_preflight_guards(self):
+        self.available.return_value = False
+        self.assertFalse(self.call("apply")["ok"])
+        self.assertFalse(self.call("apply", "--services", "invalid")["ok"])
+        self.assertFalse(self.call("apply", "--port", "65536")["ok"])
+        self.assertFalse(self.call("apply", "--starter-models")["ok"])
+        self.available.return_value = True
+        self.probe.side_effect = lambda *a: "ssh://other-machine"
+        self.assertFalse(self.call("apply")["ok"])
+        self.run_cli.assert_not_called()
+
+    def test_no_silent_reconfiguration(self):
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        self.assertEqual(self.call("plan")["services"], ["ai"])
+        self.assertFalse(self.call("apply", "--services", "core")["ok"])
+        self.assertEqual(
+            self.call("plan", "--reconfigure", "--services", "core")["action"],
+            "configure",
+        )
+        self.run_cli.assert_not_called()
+
+    @patch("installer.agent.urllib.request.build_opener")
+    def test_apply_and_resume(self, opener):
+        opener.return_value.open.return_value.__enter__.return_value.read.return_value = (
+            b'{"ok":true}'
+        )
+        result = self.call("apply", "--services", "ai", "--starter-models")
+        self.assertEqual(
+            result["checks"], {"Hermes": "up", "Ollama": "up", "Dashboard": "up"}
+        )
+        self.assertEqual(
+            [x.args[0] for x in self.run_cli.call_args_list],
+            ["install", "model", "check"],
+        )
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        self.call("apply")
+        self.assertEqual(self.run_cli.call_args_list[-2].args, ("start",))
+        opener.return_value.open.side_effect = OSError()
+        self.assertFalse(self.call("status")["ok"])
+        self.assertEqual(self.call("stop")["state"], "stopped")
+
+    def test_remote_input_and_payload(self):
+        for bad in ("-oForwardAgent=yes", "a;echo", "a b", "a\n", "$(id)", "a@-f", ""):
+            with self.assertRaises(RuntimeError):
+                remote.validate_host(bad)
+        for host in ("tuf-t3", "me@home.tailnet.ts.net", "100.100.10.1"):
+            remote.validate_host(host)
+        opts = remote.ssh_base("home", True)
+        self.assertIn("StrictHostKeyChecking=yes", opts)
+        self.assertIn("BatchMode=yes", opts)
+        with zipfile.ZipFile(io.BytesIO(remote.bundle())) as z:
+            self.assertIn("server/index.mjs", z.namelist())
+            self.assertIn("LICENSE", z.namelist())
+            self.assertFalse(
+                any(
+                    ".env" in name
+                    or "node_modules" in name
+                    or name.startswith("build/")
+                    for name in z.namelist()
+                )
+            )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "installer").mkdir()
+            (root / "installer/server.sha256").write_text("0" * 64 + "  file")
+            (root / "file").write_text("unexpected edit")
+            with self.assertRaises(RuntimeError):
+                remote.bundle(root)
+
+    def test_invalid_cli_usage(self):
+        p = subprocess.run(
+            [sys.executable, "logios.py", "agent", "plan", "--ssh", "x;bad"],
+            capture_output=True,
+        )
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(json.loads(p.stdout)["state"], "error")

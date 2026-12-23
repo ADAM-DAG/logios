@@ -14,7 +14,7 @@ export default defineConfig({
         for (const [fileName, path] of Object.entries({
           "license.txt": "LICENSE",
           "notice.txt": "NOTICE",
-          "provider-icons.txt": "THIRD_PARTY_NOTICES.md",
+          "third-party.txt": "THIRD_PARTY_NOTICES.md",
         })) {
           this.emitFile({
             type: "asset",

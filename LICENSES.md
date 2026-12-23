@@ -1,0 +1,23 @@
+# Logios licensing and distribution
+
+Reviewed on 23 December 2026 for the source ZIP and the versions declared in this repository. This inventory covers the source package and direct integrations. Check the exact artifacts again before publishing built images, signed apps, weights or a hosted product.
+
+## Source ZIP
+
+- The original Logios platform code uses [Apache 2.0](LICENSE). Keep the [NOTICE](NOTICE) credit to ADAM DAG. Follow [section 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution) when distributing copies or changes. The visible creator label is a design choice. Apache 2.0 allows other ways to carry attribution.
+- The original [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE) dictation code keeps its MIT licenses and copyright notices.
+- [Third-party notices](THIRD_PARTY_NOTICES.md) include [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) and the [Flutter templates](https://github.com/flutter/flutter/blob/master/LICENSE). Provider names and marks remain subject to their owners’ rights.
+- The ZIP includes source, configuration templates and dependency manifests. It excludes populated volumes, runtime dependencies, Docker images and model weights. The optional FreeScout reader operates against a separate existing install. No FreeScout distribution is included.
+
+## What the installer fetches
+
+| Component | Terms and practical implications |
+| --- | --- |
+| n8n 3.6.8 | [Sustainable Use License and enterprise exceptions](https://github.com/n8n-io/n8n/blob/n8n%403.6.8/LICENSE.md). This optional service is source-available. Personal and internal use are covered by the community terms. Distribution under those terms must be free and noncommercial. Review separate permissions before selling access or bundling n8n commercially. Omit `automation` to skip it. |
+| Hermes Agent and Ollama | [Hermes v1.0.8](https://github.com/NousResearch/hermes-agent/blob/v1.0.8/LICENSE) and [Ollama 0.13.5](https://github.com/ollama/ollama/blob/v0.13.5/LICENSE) publish their own code under MIT. Container layers and provider accounts have separate terms. |
+| Starter models | [Qwen3 4B Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) and [Qwen3-VL 2B](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct) have Apache 2.0 model cards. Check the model license before selecting any alternatives. |
+| Speech | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Whisper base](https://huggingface.co/Systran/faster-whisper-base) use MIT. Check [PyAV](https://pypi.org/project/av/16.0.1/) and the [FFmpeg build](https://www.ffmpeg.org/legal.html) when packaging binaries. The separate [GPU installation](dictation/server/README.md#dependencies) downloads its own runtime, libraries and models. |
+| Dashboard | The [npm lockfile](package-lock.json) records the package terms. The build emits browser notices under About Logios. Preserve server package notices as well. Distribution of the resvg bindings requires attention to [MPL 2.0 source availability](https://www.mozilla.org/en-US/MPL/2.0/). Keep [DejaVu font notices](https://github.com/dejavu-fonts/dejavu-fonts/blob/master/LICENSE) with copies of the fonts. |
+| Native clients | The [Flutter lockfile](dictation/mobile/pubspec.lock) pins plugin versions. Include the Flutter and plugin notices in shipped builds. Review platform SDK, signing and store terms for each distribution channel. |
+
+For a public source release, verify ownership of original code and artwork, keep these notices with the archive and check the release for secrets. For a binary release, inventory the final runtime libraries and image layers, preserve notices, and provide corresponding source or source access where required. A source review alone cannot clear every future binary or hosted use.

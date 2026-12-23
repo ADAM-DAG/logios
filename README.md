@@ -8,9 +8,15 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ## Start here
 
+Choose where Logios will run before you install.
+
+- **This device** runs the selected services here. On macOS this option is called **This Mac**.
+- **SSH server** runs the stack on a [remote Linux server](#on-a-remote-linux-server). Use this for a home server reached through Tailscale.
+- **AI agent** creates a setup request for a coding agent. Select the destination and services, then copy the request. The [agent guide](AGENTS.md) includes noninteractive installation, verification and recovery.
+
 Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
-1. Install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
+1. For a local installation, install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
 2. On **Mac**, double-click **Start Logios.command**. On **Windows**, extract first, then open **Start Logios.cmd** with Docker Desktop set to Linux containers. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
 
    ```sh
@@ -38,6 +44,20 @@ The first full install needs roughly 20 GB on the Docker host and 12 GB of avail
 To choose alternate local Docker ports before the first installation, open **System details**. Remote setup uses the server environment and SSH forwards.
 
 ## On a remote Linux server
+
+Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
+
+Open the launcher, select **SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
+
+```sh
+python3 logios.py remote user@server
+```
+
+The command checks a list of server files against the release manifest, copies them over SSH to `~/.local/share/logios/releases/` on the server and opens the installer through a private tunnel. Choose services in the new browser tab. Leave Terminal open while connected. Control-C disconnects the tunnel. Docker services keep running on the server. Reconnect any time with `python3 logios.py connect --ssh user@server`.
+
+The SSH wizard forwards setup on 18786, the dashboard on 8787 and the editor on 5679 by default. Keep these loopback ports free on both machines. For a separate installation use `--instance demo --setup-port 19886 --port 19887 --n8n-port 19679`. Include `--instance demo` when reconnecting. The SSH client handles authentication, including host key verification. Use an SSH config alias for custom ports or identities.
+
+### Manual tunnel
 
 Run `python3 logios.py` from the extracted directory over SSH. On your computer open a second terminal and use the tunnel command printed by the launcher. Replace `user@server` with your SSH destination. The defaults are shown below.
 
@@ -146,6 +166,6 @@ Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer beha
 
 The original Logios platform code is licensed under the [Apache License 2.0](LICENSE). You can use, modify and sell it. When redistributing it, include the license, retain applicable credits from [NOTICE](NOTICE) and mark modified files. See section 4 of the license for the full conditions.
 
-The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons.
+The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons and Flutter templates. Read the [distribution review](LICENSES.md) before sharing builds.
 
 Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://docs.n8n.io/sustainable-use-license/).
