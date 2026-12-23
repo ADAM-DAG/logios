@@ -24,6 +24,7 @@ struct ConnectionView: View {
                         defer { busy = false }
                         do {
                             try await Pairing.connect(address, key.trimmingCharacters(in: .whitespacesAndNewlines))
+                            Push.registerIfAllowed()
                             await store.refresh()
                             dismiss()
                         } catch { message = error.localizedDescription }

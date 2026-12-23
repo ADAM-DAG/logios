@@ -11,6 +11,7 @@ services:
       LOGIOS_SERVICES: ${COMPOSE_PROFILES:-}
       HERMES_KEY: ${LOGIOS_HERMES_KEY:-}
       SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
+      LOGIOS_PUSH_CONTACT: ${LOGIOS_PUSH_CONTACT:-}
       LOGIOS_ORIGIN: ${LOGIOS_ORIGIN:-}
     read_only: true
     tmpfs: [/tmp]

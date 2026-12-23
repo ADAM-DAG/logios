@@ -30,6 +30,10 @@ python3 logios.py connect --ssh user@server
 
 Never collect or post private links, session cookies, API keys, pairing files, owner keys, raw logs or expanded Compose configuration. The interactive launcher, `connect`, `ticket` and `key` are for the owner. Keep public access off. See the [README](README.md) for private HTTPS, provisioning and client builds.
 
+## Notifications
+
+For browser alerts, help the owner configure private HTTPS as described in [Phones and push](README.md#phones-and-push). On iPhone, have them add the site to the Home Screen, open that icon, sign in and choose **Services → Web notifications → Enable on this device → Send web test**. Permission and confirmation on the receiving device belong to the owner. For native push, follow [the iPhone guide](apps/ios/README.md) with their own signing team. Never ask for a signing key in chat. Report service acceptance separately from confirmed delivery.
+
 ## Maintaining the installer
 
 Run `python3 -m unittest discover tests`, `npm ci`, `npm run build`, `npm test` and `node tests/setup.mjs` on a disposable test host. The server transfer checks the digests in `installer/server.sha256`. After reviewing and staging intentional server changes, run `python3 scripts/server_manifest.py`, review the resulting transfer list, and stage that file too. Never regenerate the manifest to bypass a mismatch during installation.

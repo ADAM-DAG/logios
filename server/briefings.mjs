@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { state, persist, read } from "./state.mjs";
 import { snapshot, request, config } from "./plugins.mjs";
-import { broadcast } from "./push.mjs";
+import { broadcast, appleReady, hasAlerts } from "./push.mjs";
 
 export function preferences() {
   return {
     schedule: state.schedule ?? { times: [], zone: "UTC" },
-    push: !!read("apns.json", null),
+    push: appleReady(),
     devices: state.devices.length,
     widgets: state.widgetDevices?.length ?? 0,
     reports: !!(process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT),
@@ -108,7 +108,7 @@ async function tick() {
 }
 async function workflowAlerts() {
   const upstream = config("n8n");
-  if (!upstream?.secret || !state.devices.length) return;
+  if (!upstream?.secret || !hasAlerts()) return;
   const response = await request(
     "n8n",
     "/api/v1/executions?status=error&limit=1",

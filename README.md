@@ -148,7 +148,13 @@ Set `LOGIOS_REPORT_DIR` in the Docker host's private stack.env to that directory
 
 Use a private reverse proxy with a trusted TLS certificate and the original Host header. Forward to 127.0.0.1:8787, allow long chat requests and disable response buffering for SSE. Set `LOGIOS_ORIGIN=https://your-private-host` without a trailing slash in the private stack.env and run `start`. Sign in over HTTPS after this change. Only give the key to your own devices.
 
-- [iOS dashboard and optional APNs](apps/ios/README.md)
+**Web notifications** work without an Apple developer account. On iOS or iPadOS 16.4 or newer, open the private HTTPS address in Safari and choose **Share → Add to Home Screen**. Launch Logios from that icon and sign in there. On a desktop or Android, use a browser with Web Push. In **Services → Web notifications**, choose **Enable on this device**, allow notifications and select **Send web test**. Each browser needs its own permission. Signing out or turning off alerts removes that browser. Rotating the owner key resets all web registrations.
+
+The board generates a private Web Push signing key in its data volume. It sends encrypted, generic new mail, briefing and failed workflow alerts directly to your browser vendor’s push service. The provider can see delivery metadata. No Logios relay or inbound public port is needed. The server needs outbound HTTPS, and your phone needs access to the private server to open an alert. Optionally set `LOGIOS_PUSH_CONTACT` in stack.env to a public HTTPS contact URL or a `mailto:` address for the provider. The default is the project URL.
+
+**Native iPhone notifications** use [your own signed iOS build and APNs credentials](apps/ios/README.md). Open Mail in the app, allow notifications and use **Services → iPhone app → Send iPhone test**. Choose one alert channel per device to avoid duplicates. Native widgets and Live Activities use the iPhone app.
+
+Other clients
 - [Mac dictation](dictation/mac/README.md) and [Flutter recorder](dictation/mobile/README.md)
 - For the Compose voice endpoint, run `python3 deploy/pair.py https://your-private-host` on the server. Transfer the resulting private `voice/logios.pair.json` to the phone. For Mac run `dictation/mac/Scripts/pair YOUR_SSH_HOST --compose` using the default server configuration path. Pair again after TLS leaf renewal. Compose maps all client model and cleanup choices to Whisper base. For the standalone GPU server follow its own pairing instructions.
 

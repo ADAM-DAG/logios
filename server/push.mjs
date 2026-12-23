@@ -1,8 +1,17 @@
 import http2 from "node:http2";
-import { readFileSync } from "node:fs";
+import { sendWeb, webCount } from "./web-push.mjs";
+import { existsSync, readFileSync } from "node:fs";
 import { sign } from "node:crypto";
 import { join } from "node:path";
 import { home, state, persist, read } from "./state.mjs";
+
+export function appleReady() {
+  return !!read("apns.json", null) && existsSync(join(home, "apns.p8"));
+}
+
+export function hasAlerts() {
+  return (state.devices.length > 0 && appleReady()) || webCount() > 0;
+}
 
 export async function registerPush(c) {
   const { token, env } = await c.req.json();
@@ -11,8 +20,7 @@ export async function registerPush(c) {
     !["sandbox", "production"].includes(env)
   )
     return c.json({ error: "Invalid device" }, 400);
-  if (!read("apns.json", null))
-    return c.json({ error: "Push is disabled" }, 409);
+  if (!appleReady()) return c.json({ error: "Push is disabled" }, 409);
   const field = c.req.path.includes("/widgets/") ? "widgetDevices" : "devices";
   state[field] = [
     ...(state[field] ?? []).filter((d) => d.token !== token),
@@ -23,16 +31,31 @@ export async function registerPush(c) {
 }
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-async function send(device, body, type = "alert", payload) {
-  const { team, keyId, bundle } = read("apns.json");
+// Reuse a provider token for 45 minutes across alerts, widgets and Live Activities.
+let cached;
+function providerToken(team, keyId) {
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    cached?.team === team &&
+    cached.keyId === keyId &&
+    now >= cached.at &&
+    now - cached.at < 2700
+  )
+    return cached.token;
   const data =
     encode({ alg: "ES256", kid: keyId }) +
     "." +
-    encode({ iss: team, iat: Math.floor(Date.now() / 1000) });
+    encode({ iss: team, iat: now });
   const signature = sign("sha256", Buffer.from(data), {
     key: readFileSync(join(home, "apns.p8")),
     dsaEncoding: "ieee-p1363",
   }).toString("base64url");
+  cached = { team, keyId, at: now, token: data + "." + signature };
+  return cached.token;
+}
+async function send(device, body, type = "alert", payload, route = "home") {
+  const { team, keyId, bundle } = read("apns.json");
+  const token = providerToken(team, keyId);
   const host =
     device.env === "sandbox"
       ? "api.sandbox.push.apple.com"
@@ -48,7 +71,7 @@ async function send(device, body, type = "alert", payload) {
         "apns-topic": type === "alert" ? bundle : bundle + ".push-type." + type,
         "apns-priority": type === "alert" ? "10" : "5",
         "apns-push-type": type,
-        authorization: "bearer " + data + "." + signature,
+        authorization: "bearer " + token,
       });
       req.on("error", reject);
       req.on("response", (headers) => resolve(headers[":status"] === 200));
@@ -56,7 +79,7 @@ async function send(device, body, type = "alert", payload) {
         JSON.stringify(
           payload ?? {
             aps: { alert: { title: "Logios", body }, sound: "default" },
-            route: "home",
+            route,
           },
         ),
       );
@@ -65,14 +88,26 @@ async function send(device, body, type = "alert", payload) {
     client.destroy();
   }
 }
-export async function broadcast(body) {
+async function sendApple(body, route) {
+  if (!appleReady()) return 0;
   const outcomes = await Promise.allSettled(
-    state.devices.map((device) => send(device, body)),
+    state.devices.map((device) =>
+      send(device, body, "alert", undefined, route),
+    ),
   );
   return outcomes.filter((r) => r.value === true).length;
 }
+export async function broadcast(body, route = "home") {
+  const [apple, web] = await Promise.allSettled([
+    sendApple(body, route),
+    sendWeb(body, route),
+  ]);
+  return (apple.value ?? 0) + (web.value ?? 0);
+}
 export async function notify(c) {
-  return c.json({ sent: await broadcast("Notifications are connected.") });
+  return c.json({
+    sent: await sendApple("Notifications are connected.", "home"),
+  });
 }
 
 export async function pushWidgets() {

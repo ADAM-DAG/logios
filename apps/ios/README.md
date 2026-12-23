@@ -11,8 +11,10 @@ The dashboard uses SwiftUI, iOS 26 or newer, Swift 6, Xcode and XcodeGen. It inc
 
 ## Optional notifications and live updates
 
+For basic alerts without signing an app, use [Home Screen Web Push](../../README.md#phones-and-push). The two channels are independent. Native push requires the APNs credentials for the team and bundle that signed the app. Keep the key outside the source tree and never bundle it in the app.
+
 In the server's private configuration directory, place your Apple APNs signing key as `apns.p8` and an `apns.json` object with string fields `team`, `keyId`, and `bundle` (the main app's bundle ID). Protect both files, then run `python3 logios.py provision` on the server. Open Mail and allow notifications. After granting access, reopen the app if you provisioned push later. A generic alert is sent for new unread messages detected after the initial inbox poll. No message bodies are included.
 
-Use **Services → iPhone & notifications → Send test notification** to check Apple acceptance. WidgetKit subscriptions, Live Activity updates, scheduled briefing alerts and workflow failure notices also use your Apple credentials. Test delivery on a physical device. A reply preview can appear on the lock screen. Keep notifications private if your messages are sensitive.
+Use **Services → iPhone app → Send iPhone test** to check Apple acceptance. WidgetKit subscriptions, Live Activity updates, scheduled briefing alerts and workflow failure notices also use your Apple credentials. Test delivery on a physical device. A reply preview can appear on the lock screen. Keep notifications private if your messages are sensitive.
 
 The server supports text and photo chat, rendered Home widgets, multiple inboxes, scheduled briefings and signed replies. Widgets render a limited set of text tags. The app can be built directly from Xcode. No App Store or TestFlight upload is needed to test on your own device.

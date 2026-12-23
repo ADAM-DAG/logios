@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ test("push alerts, widget refreshes and live replies use separate Apple topics",
       req.end = (body) => {
         requests.push({
           host,
+          authorization: headers.authorization,
           topic: headers["apns-topic"],
           payload: JSON.parse(body),
         });
@@ -57,7 +58,7 @@ test("push alerts, widget refreshes and live replies use separate Apple topics",
       json: (o) => assert(o.ok),
     });
   }
-  assert.equal(await broadcast("New message"), 1);
+  assert.equal(await broadcast("New message", "mail"), 1);
   await pushWidgets();
   await activity(state.devices[0], {
     done: true,
@@ -75,6 +76,22 @@ test("push alerts, widget refreshes and live replies use separate Apple topics",
   assert(
     requests.every((r) => r.host === "https://api.sandbox.push.apple.com"),
   );
+  assert.equal(requests[0].payload.route, "mail");
+  const authorization = requests[0].authorization;
+  assert.ok(requests.every((r) => r.authorization === authorization));
+  assert.ok(authorization.startsWith("bearer "));
+  const [header, claims, signature] = authorization.slice(7).split(".");
+  assert.ok(
+    verify(
+      "sha256",
+      Buffer.from(header + "." + claims),
+      { key: privateKey, dsaEncoding: "ieee-p1363" },
+      Buffer.from(signature, "base64url"),
+    ),
+  );
+  state.devices[0].env = "production";
+  assert.equal(await broadcast("Test"), 1);
+  assert.equal(requests[3].host, "https://api.push.apple.com");
   assert.equal(requests[1].payload.aps["content-changed"], true);
   assert.equal(requests[2].payload.aps.event, "end");
   assert.equal(requests[2].payload.aps["content-state"].preview, "Finished");

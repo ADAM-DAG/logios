@@ -67,9 +67,10 @@ try {
     (await fetch(base + "/install", { method: "POST" })).status,
     403,
   );
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1250, height: 875 },
   });
+  const page = await context.newPage();
   await page.goto(url);
   await page.locator("#choose").waitFor();
   await page
@@ -217,6 +218,13 @@ try {
       console.error(await page.locator("#status").textContent());
     assert.equal(await page.locator("#title").textContent(), "Logios is ready");
     await page.screenshot({ path: "build/wizard-ready.png", fullPage: true });
+    // Incognito Chromium denies notifications even when the context grants them.
+    if (!docker)
+      await page.addInitScript(() =>
+        Object.defineProperty(Notification, "permission", {
+          get: () => "default",
+        }),
+      );
     await page.locator("#open").click();
     await page.waitForURL((u) => u.origin !== base);
     await page.locator("input[name=key],header, h1").first().waitFor();
@@ -227,6 +235,100 @@ try {
       200,
     );
     if (!docker) {
+      const web = page.locator("#setting-notifications");
+      await web.locator("summary").click();
+      await web
+        .locator("button:enabled")
+        .first()
+        .waitFor({ timeout: 9000 })
+        .catch(async (e) => {
+          console.error(await web.innerText());
+          throw e;
+        });
+      assert.equal(
+        await page.evaluate(
+          async () =>
+            new URL((await navigator.serviceWorker.ready).active.scriptURL)
+              .pathname,
+        ),
+        "/push-worker.js",
+      );
+      await page.screenshot({
+        path: "build/web-push.png",
+        animations: "disabled",
+      });
+      // Keep browser vendor traffic off the network while exercising registration and opt-out.
+      await page.evaluate(() => {
+        let subscription = null;
+        PushManager.prototype.getSubscription = async () => subscription;
+        PushManager.prototype.subscribe = async ({
+          userVisibleOnly,
+          applicationServerKey,
+        }) => {
+          if (!userVisibleOnly) throw Error();
+          const p256dh =
+            typeof applicationServerKey === "string"
+              ? applicationServerKey
+              : btoa(String.fromCharCode(...applicationServerKey))
+                  .replaceAll("+", "-")
+                  .replaceAll("/", "_")
+                  .replace(/=+$/, "");
+          subscription = {
+            toJSON: () => ({
+              endpoint: "https://web.push.apple.com/example",
+              keys: { auth: "A".repeat(22), p256dh },
+            }),
+            unsubscribe: async () => {
+              subscription = null;
+              return true;
+            },
+          };
+          return subscription;
+        };
+      });
+      const config = () =>
+        page.evaluate(async () => {
+          const { enabled, count } = await (
+            await fetch("/api/push/web")
+          ).json();
+          return { enabled, count };
+        });
+      await web.getByText("Enable on this device").click();
+      await web.getByText("Web notifications are on.").waitFor();
+      await web.getByText("On for this device", { exact: true }).waitFor();
+      assert.deepEqual(await config(), { enabled: true, count: 1 });
+      await page.route("**/api/push/web/test", (route) =>
+        route.fulfill({ json: { accepted: true } }),
+      );
+      await web.getByText("Send web test").click();
+      await web.getByText(/Push service accepted/).waitFor();
+      await web.getByText("Turn off on this device").click();
+      await web.getByText("Web notifications are off.").waitFor();
+      await web.getByText("Off for this device", { exact: true }).waitFor();
+      assert.deepEqual(await config(), { enabled: false, count: 0 });
+      await web.locator("summary").click();
+      const phone = await page.context().newPage();
+      await phone.setViewportSize({ width: 390, height: 844 });
+      await phone.addInitScript(() =>
+        Object.defineProperty(navigator, "userAgent", { value: "iPhone" }),
+      );
+      await phone.goto(new URL("/#services/notifications", page.url()).href);
+      await phone.getByText(/in Safari, tap Share/).waitFor();
+      await phone.screenshot({
+        path: "build/push-iphone.png",
+        animations: "disabled",
+      });
+      await phone.close();
+      const denied = await page.context().newPage();
+      await denied.addInitScript(() =>
+        Object.defineProperty(Notification, "permission", {
+          get: () => "denied",
+        }),
+      );
+      await denied.goto(new URL("/#services/notifications", page.url()).href);
+      await denied.getByText(/Notifications are blocked/).waitFor();
+      assert.ok(await denied.getByText("Enable on this device").isDisabled());
+      await denied.close();
       const about = page.locator("#setting-about");
       await about.getByText("Created by ADAM DAG", { exact: true }).click();
       await page.waitForFunction(() => {

@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Bell,
   CalendarClock,
   ChevronRight,
   LayoutGrid,
@@ -220,6 +221,11 @@ export function Shortcuts() {
         : "Schedule a briefing",
       note: o.schedule.times.join(" · "),
       action: () => settings("schedule"),
+    },
+    {
+      icon: Bell,
+      title: "Web notifications",
+      action: () => settings("notifications"),
     },
     {
       icon: LayoutGrid,

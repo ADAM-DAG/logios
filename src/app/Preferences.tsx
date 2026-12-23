@@ -1,8 +1,10 @@
+import { WebNotifications } from "./WebNotifications";
 import { FreeScout } from "./FreeScout";
 import type { HistorySummary } from "@/lib/api";
 import { Models, describe, type AI } from "./Models";
 import {
   ArchiveRestore,
+  Bell,
   SlidersHorizontal,
   CalendarClock,
   ChevronRight,
@@ -33,6 +35,7 @@ const sectionIcons = {
   schedule: CalendarClock,
   widgets: LayoutGrid,
   phone: Smartphone,
+  notifications: Bell,
   reports: Terminal,
   about: Info,
 };
@@ -54,7 +57,10 @@ function Section({
       className="group scroll-mb-24"
       open={selectedSection === id}
       onToggle={({ currentTarget }) => {
-        if (id === "about" && currentTarget.open)
+        if (
+          ["about", "notifications", "phone"].includes(id) &&
+          currentTarget.open
+        )
           currentTarget.scrollIntoView({ block: "nearest" });
       }}
     >
@@ -81,6 +87,7 @@ export function Preferences({
   change: (path: string, body?: object, method?: string) => Promise<any>;
   refresh: () => void;
 }) {
+  const [webStatus, setWebStatus] = useState("Browser and Home Screen alerts");
   const [times, update] = useState(o.schedule.times.join(", "));
   const [zone, setZone] = useState(
     o.schedule.times.length
@@ -199,12 +206,19 @@ export function Preferences({
           <Widgets edit />
         </Section>
         <Section
+          id="notifications"
+          title="Web notifications"
+          detail={webStatus}
+        >
+          <WebNotifications onStatus={setWebStatus} />
+        </Section>
+        <Section
           id="phone"
-          title="iPhone & notifications"
+          title="iPhone app"
           detail={
             o.push
               ? o.devices + " phones · " + o.widgets + " widget subscriptions"
-              : "Apple push is off"
+              : "Pair your phone · Apple push is off"
           }
         >
           <p>
@@ -219,9 +233,9 @@ export function Preferences({
           </p>
           {!o.push && (
             <p>
-              Enable push with your own Apple credentials. Follow
-              apps/ios/README.md to provision the server and allow notifications
-              on your phone.
+              For native alerts, widgets and Live Activities, use your own Apple
+              signing team and APNs key. Follow apps/ios/README.md. Web
+              notifications work without these credentials.
             </p>
           )}
           <div>
@@ -242,7 +256,7 @@ export function Preferences({
                 }
               }}
             >
-              Send test notification
+              Send iPhone test
             </Button>
           </div>
           <p role="status">{push}</p>

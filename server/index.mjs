@@ -21,7 +21,8 @@ import {
 } from "./plugins.mjs";
 import { collect, connectMail, disconnectMail } from "./mail.mjs";
 import { attach, complete } from "./chat.mjs";
-import { registerPush, notify, broadcast } from "./push.mjs";
+import { attachWebPush, forgetBrowser } from "./web-push.mjs";
+import { registerPush, notify, broadcast, hasAlerts } from "./push.mjs";
 
 if (!read("owner", null)) save("owner", randomKey());
 const app = new Hono();
@@ -88,7 +89,9 @@ app.use("/api/*", async (c, next) => {
     return c.json({ error: "Sign in" }, 401);
   await next();
 });
+attachWebPush(app);
 app.post("/api/logout", (c) => {
+  forgetBrowser(c);
   deleteCookie(c, "logios", { path: "/" });
   return c.json({ ok: true });
 });
@@ -293,7 +296,7 @@ serve({
 
 const prior = new Map();
 setInterval(async () => {
-  if (!state.devices.length) return;
+  if (!hasAlerts()) return;
   try {
     const { rows, mailboxes } = await collect();
     let notify = false;
@@ -308,7 +311,7 @@ setInterval(async () => {
         notify = true;
       prior.set(box.id, new Set(current.map((m) => m.id)));
     }
-    if (notify) await broadcast("You have new mail.");
+    if (notify) await broadcast("You have new mail.", "mail");
   } catch {
     /* Retry on the next poll. */
   }

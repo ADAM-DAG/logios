@@ -1,3 +1,5 @@
+import { generateVAPIDKeys } from "web-push";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -58,6 +60,37 @@ test("private install, login, connectors, media, persistent state and revocation
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie };
   assert.equal((await api("snapshot")).status, 401);
+  assert.equal((await api("push/web")).status, 401);
+  const pushConfig = async () => (await api("push/web", { headers })).json();
+  const { publicKey } = await pushConfig();
+  assert.deepEqual(await pushConfig(), { publicKey, enabled: false, count: 0 });
+  const registered = await api("push/web", {
+    headers,
+    method: "PUT",
+    body: JSON.stringify({
+      publicKey,
+      subscription: {
+        endpoint: "https://web.push.apple.com/test",
+        keys: {
+          auth: randomBytes(16).toString("base64url"),
+          p256dh: generateVAPIDKeys().publicKey,
+        },
+      },
+    }),
+  });
+  assert.equal(registered.status, 200);
+  assert.equal((await pushConfig()).count, 1);
+  const browser = registered.headers.get("set-cookie").split(";")[0];
+  assert.equal(
+    (
+      await api("logout", {
+        method: "POST",
+        headers: { cookie: cookie + "; " + browser },
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await pushConfig()).count, 0);
   assert.equal(
     (
       await api("services", {
@@ -196,6 +229,7 @@ test("private install, login, connectors, media, persistent state and revocation
   child.kill();
   await once(child, "exit");
   await start();
+  assert.equal((await pushConfig()).publicKey, publicKey);
   assert.equal((await (await api("services", { headers })).json()).ready, true);
   assert.equal(
     (await (await api("widgets", { headers })).json()).home[0].size,
@@ -211,6 +245,14 @@ test("private install, login, connectors, media, persistent state and revocation
     stdio: "ignore",
   });
   assert.equal((await api("snapshot", { headers })).status, 401);
+  const renewed = execFileSync(process.execPath, ["server/key.mjs"], {
+    env,
+    encoding: "utf8",
+  }).trim();
+  const updated = await api("push/web", {
+    headers: { authorization: "Bearer " + renewed },
+  });
+  assert.notEqual((await updated.json()).publicKey, publicKey);
   assert.equal(
     (await api("snapshot", { headers: { authorization: "Bearer " + key } }))
       .status,

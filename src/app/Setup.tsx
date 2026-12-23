@@ -1,3 +1,4 @@
+import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
 import { useState, useEffect, type FormEvent } from "react";
 import { icons, selectedSection } from "@/lib/services";
@@ -362,6 +363,7 @@ export function Setup() {
     setError("");
     try {
       await change(signOut ? "logout" : "ready");
+      if (signOut) await clearBrowserPush().catch(() => {});
       if (signOut)
         for (const k of Object.keys(localStorage))
           if (k.startsWith("hermes.")) localStorage.removeItem(k);
