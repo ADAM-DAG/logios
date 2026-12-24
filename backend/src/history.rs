@@ -18,8 +18,8 @@ pub fn rows(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Result
     let mut result = vec![];
     while let Some(row) = cursor.next()? {
         let mut obj = json!({});
-        for (i, key) in row.as_ref().column_names().iter().enumerate() {
-            obj[*key] = match row.get_ref(i)? {
+        for (i, key) in row.as_ref().column_names().enumerate() {
+            obj[key] = match row.get_ref(i)? {
                 ValueRef::Integer(n) => json!(n),
                 ValueRef::Text(s) => json!(std::str::from_utf8(s)?),
                 _ => V::Null,

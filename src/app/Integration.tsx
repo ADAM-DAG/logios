@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Copy } from "lucide-react";
+import { PluginTemplate } from "./PluginTemplate";
 import { Button } from "@/ui";
 import { icons, dashboardBeta, selectedSection } from "@/lib/services";
 
@@ -66,7 +67,7 @@ function Fields({
     ? " --preview" + (location.port ? " --port " + location.port : "")
     : "";
   const instructions = dashboardBeta
-    ? "Read AGENTS.md in my Logios dashboard beta folder. Walk me through connecting " +
+    ? "Walk me through connecting " +
       item.id +
       " in Settings. Let me enter credentials privately, then help me verify the connection."
     : "Configure " +
@@ -391,6 +392,7 @@ export function Integration({
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [template, setTemplate] = useState<{ values?: Record<string, string>; count: number }>({ count: 0 });
   const [shortcut, setShortcut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const Icon = icons[item.id] ?? icons.custom;
@@ -419,6 +421,7 @@ export function Integration({
           "PUT",
         );
       } else await save("services/" + item.id, {}, "DELETE");
+      setTemplate({ count: 0 });
       setOpen(false);
       setNext("");
 
@@ -509,10 +512,19 @@ export function Integration({
           {!replacing && (item.status === "down" || item.paused) && (
             <p className="text-sm text-warn">{item.detail}</p>
           )}
+          {!replacing && choice.form?.category === "Custom" && (
+            <PluginTemplate
+              saved={connected ? choice.target : undefined}
+              load={(values) => {
+                setError("");
+                setTemplate((previous) => ({ values, count: previous.count + 1 }));
+              }}
+            />
+          )}
           <Fields
-            key={choice.id}
+            key={choice.id + ":" + template.count}
             onShortcut={setShortcut}
-            item={choice}
+            item={template.values ? { ...choice, target: template.values } : choice}
             preview={preview}
             save={save}
             replace={replacing ? item.id : undefined}

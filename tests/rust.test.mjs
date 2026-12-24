@@ -160,3 +160,93 @@ native("Rust restricts connector output, follows no redirects and isolates profi
   assert.equal(result.status, 1);
   assert.match(result.stderr.toString(), /profile is already running/);
 });
+
+native("Mac companion binds a private local port and exits when its owner closes", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "logios-companion-"));
+  const child = spawn(binary, ["companion"], {
+    env: { LOGIOS_HOME: home, HOST: "0.0.0.0", LOGIOS_PORT: "1" },
+  });
+  t.after(() => { if (child.exitCode === null) child.kill(); });
+  const exited = once(child, "exit");
+  const [chunk] = await once(child.stdout, "data");
+  const url = new URL(chunk.toString().trim());
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.notEqual(url.port, "1");
+  assert.match(url.hash, /^#ticket=[a-f0-9]{64}$/);
+  const login = () => fetch(url.origin + "/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: url.origin },
+    body: JSON.stringify({ ticket: url.hash.slice(8) }),
+  });
+  assert.equal((await login()).status, 200);
+  assert.equal((await login()).ok, false);
+  child.stdin.end();
+  assert.equal((await exited)[0], 0);
+});
+
+native("Owner-selected proofreading, dictation and n8n use the configured provider", async (t) => {
+  const sent = [];
+  const server = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/api/tags") return res.end(JSON.stringify({models: [{name:"local-model"}]}));
+    if (req.url === "/v1/models") return res.end(JSON.stringify({data: [{id:"other-model"}]}));
+    if (req.url === "/healthz" || req.url === "/health") return res.end("{}");
+    if (req.url === "/api/v1/workflows?limit=100") {
+      assert.equal(req.headers["x-n8n-api-key"], "test-key");
+      return res.end(JSON.stringify({data: [{active:true}, {active:false}]}));
+    }
+    const parts = [];
+    for await (const chunk of req) parts.push(chunk);
+    const body = Buffer.concat(parts).toString();
+    if (req.url === "/v1/audio/transcriptions") {
+      assert.equal(req.headers.authorization, "Bearer speech-test");
+      assert.match(body, /placeholder/);
+      sent.push("dictation");
+      return res.end(JSON.stringify({text: "Hello."}));
+    }
+    assert.equal(req.url, "/v1/chat/completions");
+    const {model, messages, stream, tools} = JSON.parse(body);
+    if (model === "other-model") assert.equal(req.headers.authorization, "Bearer test-key");
+    assert.equal(stream, false);
+    assert.equal(tools, undefined);
+    assert.equal(messages[0].role, "system");
+    assert.deepEqual(messages[1], {role: "user", content:"hello."});
+    sent.push(model);
+    res.end(JSON.stringify({choices: [{message: {content:"Hello."}}]}));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const {env, api} = await board(t);
+  for (const [name, secret] of [
+    ["n8n", "test-key"], ["ollama", ""], ["compatible", "test-key"], ["speech", "speech-test"],
+  ]) {
+    const response = await api("services/" + name, {url, secret}, "PUT");
+    assert.equal(response.status, 200, name + " " + await response.text());
+  }
+  async function run(cmd, message = "", ok = true) {
+    const proc = spawn(binary, [cmd], {env});
+    const result = once(proc, "close");
+    proc.stdin.end(typeof message === "string" ? message : JSON.stringify(message));
+    let out = "";
+    for await (const chunk of proc.stdout) out += chunk;
+    assert.equal((await result)[0] === 0, ok, cmd);
+    assert(!out.includes("test-key") && !out.includes("speech-test"));
+    if (ok) return JSON.parse(out);
+    assert.equal(out, "");
+  }
+  const choices = await run("writing-models");
+  assert.deepEqual(choices.map(m => m.id), ["local:local-model", "compatible:other-model"]);
+  for (const choice of choices) {
+    const input = {...choice, command: "proofread", text: "hello."};
+    assert.deepEqual(await run("proofread", input), {text: "Hello."});
+    await run("proofread", {...input, url: url + "/changed"}, false);
+    await run("proofread", {...input, id:"hermes"}, false);
+    await run("proofread", {...input, command:"unknown"}, false);
+  }
+  assert.deepEqual(await run("speech-provider"), {url});
+  const payload = "\nmultipart/form-data; boundary=example\n--example\r\nplaceholder\r\n--example--";
+  await run("dictate", url + "/changed" + payload, false);
+  assert.deepEqual(await run("dictate", url + payload), {text:"Hello."});
+  assert.deepEqual(sent, ["local-model", "other-model", "dictation"]);
+});

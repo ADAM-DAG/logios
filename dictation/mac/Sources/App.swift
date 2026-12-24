@@ -7,6 +7,10 @@ import AppKit
 final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   static func main() {
     umask(0o077)
+    #if LOGIOS_UNIFIED
+    // A provider can be disconnected while the helper is reading an upload.
+    signal(SIGPIPE, SIG_IGN)
+    #endif
     let app = NSApplication.shared
     let controller = Dictation()
     app.setActivationPolicy(.accessory)
@@ -16,6 +20,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   private static let recordings = FileManager.default.temporaryDirectory.appendingPathComponent(
     "app.logios.dictation.mac", isDirectory: true)
+  #if LOGIOS_UNIFIED
+  private let hub = MacHub()
+  #endif
   private let prefs = UserDefaults.standard
   private let shortcut = Shortcut()
   private let hud = Indicator()
@@ -52,7 +59,15 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return WritingStyle(rawValue: prefs.string(forKey: "style." + id) ?? "")
   }
   private var route: Transcriber.Route {
-    Transcriber.Route(rawValue: prefs.string(forKey: "route") ?? "") ?? .auto
+    if let saved = Transcriber.Route(rawValue: prefs.string(forKey: "route") ?? "") { return saved }
+    #if LOGIOS_UNIFIED
+    return .mac
+    #else
+    return .auto
+    #endif
+  }
+  private var pairedEditor: ServerEditor? {
+    route.usesPair ? ServerEditor.load() : nil
   }
   private var language: String { prefs.string(forKey: "language") ?? "" }
   private var style: WritingStyle {
@@ -62,7 +77,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var contextual: Bool { !prefs.bool(forKey: "disableContext") }
   private var nearby: Bool { prefs.bool(forKey: "nearbyIdentifiers") }
   private var correctionKey: String {
-    ServerEditor.load() == nil ? "disableLocalModel" : "disableServerModel"
+    pairedEditor == nil ? "disableLocalModel" : "disableServerModel"
   }
   private var modelEnabled: Bool { !prefs.bool(forKey: correctionKey) }
   private var punctuate: Bool { !prefs.bool(forKey: "disablePunctuation") }
@@ -144,11 +159,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       functionMonitor.enable(AXIsProcessTrusted() || CGPreflightListenEventAccess())
       let mic = Microphone.selected(inputSelection, devices: inputs)?.name ?? "unavailable"
       let state =
-        "context=\(contextual) nearby=\(nearby) editor=\(EditingEngine.select(server: ServerEditor.load(), localTranscript: route == .mac).location ?? "rules") autoEdit=\(modelEnabled) punctuation=\(punctuate) rewrite=\(rewrite) samples=\(samples.enabled) live=\(liveEnabled) input=\(mic) model=\(accurate ? "2B":"Nano") language=\(language.isEmpty ? "auto":language) shortcut=\(shortcutOK) mic=\(AVCaptureDevice.authorizationStatus(for:.audio).rawValue) paste=\(canPaste) fn=\(functionMonitor.installed) flow=\(flowRunning) listen=\(CGPreflightListenEventAccess()) offline=\(Transcriber.offlineReady) paired=\((try? Connection.load()) != nil)"
+        "context=\(contextual) nearby=\(nearby) editor=\(EditingEngine.select(server: pairedEditor, localTranscript: route == .mac).location ?? "rules") autoEdit=\(modelEnabled) punctuation=\(punctuate) rewrite=\(rewrite) samples=\(samples.enabled) live=\(liveEnabled) input=\(mic) model=\(accurate ? "2B":"Nano") language=\(language.isEmpty ? "auto":language) shortcut=\(shortcutOK) mic=\(AVCaptureDevice.authorizationStatus(for:.audio).rawValue) paste=\(canPaste) fn=\(functionMonitor.installed) flow=\(flowRunning) listen=\(CGPreflightListenEventAccess()) offline=\(Transcriber.offlineReady) paired=\((try? Connection.load()) != nil)"
       Task {
         var reportState = state
-        if CommandLine.arguments.contains("--check-editor"), route != .mac,
-          let server = ServerEditor.load()
+        if CommandLine.arguments.contains("--check-editor"), route.usesPair,
+          let server = pairedEditor
         {
           let sample = "I want the smaller model, I mean the larger one for dictation."
           let context = EnglishContext(
@@ -170,12 +185,20 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
       return
     }
+    #if LOGIOS_UNIFIED
+    hub.start()
+    #else
     offerPasteAccess()
+    #endif
     if CommandLine.arguments.contains("--library") { library.show() }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
+    #if LOGIOS_UNIFIED
+    hub.show()
+    #else
     library.show()
+    #endif
     return true
   }
 
@@ -232,6 +255,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
+    #if LOGIOS_UNIFIED
+    hub.populate(menu)
+    #endif
     let busy = recorder != nil || task != nil
     @discardableResult
     func row(_ title: String, _ action: Selector? = nil, in parent: NSMenu? = nil) -> NSMenuItem {
@@ -293,11 +319,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     row("Contextual Editing", #selector(toggleContext), in: editing).state = contextual ? .on : .off
     if contextual {
       row("Use Nearby Code Names", #selector(toggleNearby), in: editing).state = nearby ? .on : .off
-      if ServerEditor.load() != nil {
+      if pairedEditor != nil {
         let choice = row("Server Corrections · Qwen 3.5 2B", #selector(toggleModel), in: editing)
-        choice.state = modelEnabled && route != .mac ? .on : .off
-        choice.isEnabled = route != .mac
-        if modelEnabled && route != .mac {
+        choice.state = modelEnabled && route.usesPair ? .on : .off
+        choice.isEnabled = route.usesPair
+        if modelEnabled && route.usesPair {
           row("Punctuate Every Dictation", #selector(togglePunctuation), in: editing).state =
             punctuate ? .on : .off
           if punctuate {
@@ -339,11 +365,17 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     row("Automatic prefers the built-in mic over Bluetooth", in: microphones)
     let engines = NSMenu()
     row(route.rawValue).submenu = engines
+    #if LOGIOS_UNIFIED
+    if route == .mac && !Transcriber.offlineReady {
+      row("Mac only requires whisper-cli and ggml-small.bin", in: engines)
+    }
+    if route == .dashboard { row(prefs.string(forKey: "speechProvider") ?? "", in: engines) }
+    #endif
     for option in Transcriber.Route.allCases {
       let choice = row(option.rawValue, #selector(changeRoute(_:)), in: engines)
       choice.state = route == option ? .on : .off
     }
-    if route != .mac {
+    if route.usesPair {
       let models = NSMenu()
       row("Cohere Transcribe 2 • " + (accurate ? "2B" : "Nano")).submenu = models
       for (large, title) in [(false, "Nano"), (true, "2B")] {
@@ -383,7 +415,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let exists = FileManager.default.fileExists(atPath: samples.directory.path)
     row("Show in Finder", #selector(showSamples), in: testing).isEnabled = exists
     row("Delete Saved Samples…", #selector(clearSamples), in: testing).isEnabled = exists
+    #if LOGIOS_UNIFIED
+    row("Quit Logios", #selector(quit))
+    #else
     row("Quit Logios Dictation", #selector(quit))
+    #endif
   }
   @objc nonisolated private func refreshInputs(_ notification: Notification) {
     Task { @MainActor in
@@ -420,7 +456,30 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func changeLanguage(_ item: NSMenuItem) {
     prefs.set(item.representedObject, forKey: "language")
   }
-  @objc private func changeRoute(_ item: NSMenuItem) { prefs.set(item.title, forKey: "route") }
+  @objc private func changeRoute(_ item: NSMenuItem) {
+    guard recorder == nil, task == nil else { return }
+    #if LOGIOS_UNIFIED
+    if item.title == Transcriber.Route.dashboard.rawValue {
+      Task {
+        guard let url = try? await Companion.bundled.speechProvider() else {
+          hud.show("Connect Dictation in dashboard settings first", "mic.slash", duration: 4)
+          return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Use this dictation service?"
+        alert.informativeText = "Each recording will be sent to \(url) for transcription until you switch modes."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Use Service")
+        if alert.runModal() == .alertSecondButtonReturn, recorder == nil, task == nil {
+          prefs.set(url, forKey: "speechProvider")
+          prefs.set(Transcriber.Route.dashboard.rawValue, forKey: "route")
+        }
+      }
+      return
+    }
+    #endif
+    prefs.set(item.title, forKey: "route")
+  }
   @objc private func changeStyle(_ item: NSMenuItem) {
     prefs.set(item.title, forKey: "writingStyle")
   }
@@ -541,9 +600,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       // Hide server model startup behind speech, without sending microphone data.
       let now = ProcessInfo.processInfo.systemUptime
       let writing = appStyle(original?.app?.bundleIdentifier) ?? style
-      if contextual, punctuate, modelEnabled, route != .mac,
+      if contextual, punctuate, modelEnabled, route.usesPair,
         EnglishContext.supported(style: writing, language: language),
-        let server = ServerEditor.load()
+        let server = pairedEditor
       {
         if liveEnabled { liveDraft = LiveDraft(server: server, accurate: accurate) }
         if now - lastWarmUp > 240 {
@@ -597,7 +656,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let liveDraft {
       let writing = appStyle(original?.app?.bundleIdentifier) ?? style
       if liveEnabled, contextual, punctuate, !prefs.bool(forKey: "disableServerModel"),
-        route != .mac, accurate == liveDraft.accurate,
+        route.usesPair, accurate == liveDraft.accurate,
         EnglishContext.supported(style: writing, language: language)
       {
         liveDraft.update(seconds: stats.seconds) { rec.snapshot() }
@@ -634,6 +693,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if silent { hud.hide() } else { hud.show("Cancelled", "xmark", duration: 0.85) }
   }
   func applicationWillTerminate(_ notification: Notification) {
+    #if LOGIOS_UNIFIED
+    hub.stop()
+    #endif
     functionMonitor.enable(false)
     Insertion.restorePending()
     task?.cancel()
@@ -664,22 +726,17 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
           ?? "dev")
       defer {
-        try? FileManager.default.removeItem(at: url)
         if session != nil, !partial, sample.status != nil {
           self.samples.save(sample, session: session)
         }
       }
       do {
-        try FileManager.default.createDirectory(
-          at: Self.recordings, withIntermediateDirectories: true,
-          attributes: [.posixPermissions: 0o700])
-        try wav.write(to: url, options: .atomic)
         let r = try await Transcriber.transcribe(
-          url, language: language, clean: style.serverCleanup(language: language), route: route,
+          url, recording: wav, language: language, clean: style.serverCleanup(language: language), route: route,
           accurate: accurate)
         guard !Task.isCancelled else { return }
         let recognized = ProcessInfo.processInfo.systemUptime
-        let engine = EditingEngine.select(server: ServerEditor.load(), localTranscript: r.local)
+        let engine = EditingEngine.select(server: pairedEditor, localTranscript: r.local)
         var context: EnglishContext?
         if self.contextual && !partial && EnglishContext.supported(style: style, language: language)
         {

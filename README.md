@@ -8,6 +8,10 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ## Start here
 
+### Logios.app for Apple silicon
+
+On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one menu bar app. Quit older copies before launching. Use **Settings → Dictation & Typo Bouncer** for shortcuts and provider connections. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. The beta is ad hoc signed and has no Apple notarization.
+
 ### Mac and Linux dashboard ZIPs
 
 Choose the **Rust preview ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. On Linux, `uname -m` reports `x86_64` or `aarch64`. Extract the entire folder in a private location. The frontend and fonts are built into the executable. It runs offline without Node.js, npm, Deno, Python, Docker or Rust installed. Use test accounts until you have checked your integrations.
@@ -256,6 +260,22 @@ Choose **+ Custom**, enter a name and a full address, then choose the connection
 - **Shortcut only** opens the site from Home. It makes no background requests and does not count towards service health.
 - **HTTP health check** expects a successful HTTP response to a GET. Use a dedicated health endpoint if available.
 - **JSON values** reads an endpoint on the same origin. Choose **Find fields**, pick up to six fields, then edit their labels. The picker returns paths without example values. You can also type a mapping such as `Running = stats.running` or `Queue = jobs.0.name`. Only choose values you want visible on Home. Logios supports strings, numbers and booleans. Use a read-only adapter for APIs that require custom code, different request methods or sign-in flows.
+
+To reuse a layout, choose **Share plugin template** on a saved custom service. Review its name and field paths before sharing the JSON. Choose **+ Custom → Import plugin template** and **Load template** to edit a copy. Enter the addresses and credentials yourself, then test and save. No request runs on import. The template format accepts data only.
+
+A JSON card template looks like this.
+
+~~~json
+{
+  "format": "logios-plugin-v1",
+  "name": "Media library",
+  "mode": "json",
+  "auth": "none",
+  "fields": "Running = stats.running\nQueue = stats.queue"
+}
+~~~
+
+For **link** mode, include only format, name and mode. For **health**, also include auth. Supported authentication methods are **none**, **bearer**, **api-key** and **token**.
 
 Check URLs can use a bearer token, `X-API-Key` or token authentication. Use a trusted HTTPS endpoint without redirects, query strings, embedded credentials or fragments. HTTP is allowed for loopback only. Inside Docker, loopback refers to the board container. The service and check URLs must have the same scheme, host and port.
 

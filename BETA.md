@@ -4,6 +4,10 @@
 
 ## Try it
 
+**Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Extract the combined ZIP, open **Logios.app** and use its menu bar icon. See the [Mac guide](dictation/mac/Unified/Guide.md) for recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
+
+This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
+
 **Rust dashboard preview** — Extract the ZIP for your processor into a private folder. The dashboard can start offline without a JavaScript runtime or package manager. The Apple silicon build has been run locally. Both Linux builds need runtime testing.
 
 - **Mac** — Double-click **Start Logios.command** to open Home.
@@ -21,6 +25,7 @@ Pin a note, stop with Control-C and reopen to check that the note is still there
 
 | Target | Checked | Still to check |
 | --- | --- | --- |
+| Combined Mac app | Ad hoc build, isolated WebKit sign-in, service settings, re-entry, Apple Intelligence sample, mock speech and editing providers | Finder launch, live microphone, shortcut conflicts, selection and paste in real apps, a real server |
 | Rust dashboard on Apple silicon | Chrome sign-in, offline restart, sign-out, rendering, saved notes, installer handoff, connector settings and phone-width layouts | Finder launch on a second Mac and real providers |
 | Rust dashboard on Linux | Cross-compiled standalone x86-64 and ARM64 executables | Native launch, terminal sign-in, memory and persistence on each architecture |
 | Rust Docker stack | Installer unit tests and transfer manifest | Image build, fresh installation, backup and recovery |

@@ -5,6 +5,7 @@ import { Models, describe, type AI } from "./Models";
 import {
   Activity,
   ArchiveRestore,
+  AudioLines,
   Bell,
   SlidersHorizontal,
   CalendarClock,
@@ -16,7 +17,7 @@ import {
   Smartphone,
   Terminal,
 } from "lucide-react";
-import { dashboardBeta, linuxBeta, selectedSection } from "@/lib/services";
+import { dashboardBeta, linuxBeta, macApp, selectedSection } from "@/lib/services";
 import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
@@ -35,6 +36,7 @@ export type Options = {
   n8nPort: number;
 };
 const sectionIcons = {
+  writing: AudioLines,
   models: SlidersHorizontal,
   migration: ArchiveRestore,
   schedule: CalendarClock,
@@ -131,6 +133,36 @@ export function Preferences({
             openService={openService}
           />
         </Section>
+        {macApp && (
+          <Section
+            id="writing"
+            title="Dictation & Typo Bouncer"
+            detail="Mac shortcuts and model connections"
+          >
+            <p>
+              Press <strong>⌃⇧Space</strong> to dictate. Mac only uses local
+              Whisper. To use a speech server, connect it here, then select
+              Dashboard dictation service in the Logios menu bar menu.
+            </p>
+            <div>
+              <Button onClick={() => openService("speech")}>Dictation settings</Button>
+            </div>
+            <p>
+              Select text and press <strong>⌃⌘G</strong> to proofread with Apple
+              Intelligence. Review the changes before applying them. To send
+              selections to another provider, connect it here and choose Writing
+              Model in the menu bar. Proofreading resets to this Mac when you quit.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => openService("ollama")}>Ollama</Button>
+              <Button onClick={() => openService("compatible")}>OpenAI-compatible</Button>
+            </div>
+            <p>
+              Dashboard settings and pinned notes stay on this Mac. The app
+              clears its local chat cache when you quit.
+            </p>
+          </Section>
+        )}
         <Section
           id="migration"
           title="Import from FreeScout"
@@ -404,7 +436,9 @@ export function Preferences({
               titles and usage, quit Logios and run{" "}
               <code>
                 LOGIOS_T3_DIR="$HOME/.t3"{" "}
-                {linuxBeta ? "sh start.sh" : 'bash "Start Logios.command"'}
+                {macApp
+                  ? "./Logios.app/Contents/MacOS/Logios"
+                  : linuxBeta ? "sh start.sh" : 'bash "Start Logios.command"'}
               </code>{" "}
               from the beta folder. Launch normally to turn them off.
             </p>
@@ -412,7 +446,7 @@ export function Preferences({
             <p>
               To share usage and limits with Docker, follow the host report
               instructions in the README. Run{" "}
-              <code>node server/report.mjs --watch</code> on your T3 machine.
+              <code>logios report --watch</code> on your T3 machine.
               Add <code>--tailscale</code> to include visible devices.
             </p>
           )}

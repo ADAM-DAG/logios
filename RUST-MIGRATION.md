@@ -11,7 +11,7 @@ The native server lives in `backend/`. It serves the existing React application 
 - `overview.rs`, `push.rs` and `telemetry.rs` handle snapshots, scheduled work, notification delivery and optional reports. `cli.rs` supplies installer commands.
 - The standalone ZIP starts on loopback port 8790 and uses `~/.local/share/logios-rust`. The source wizard uses its own preview profile. No automatic import from an older beta takes place. Keep credentials and saved messages in private folders. They are stored unencrypted on disk.
 
-The installer and Compose board use the Rust server. The old JavaScript implementation and previous packagers remain in the checkout for comparison and tests. The release dashboard and server transfer exclude that JavaScript backend. One existing frontend hint still shows the old reporter command. Use `logios report --watch` with the native binary on the reporting machine.
+The installer and Compose board use the Rust server. The old JavaScript implementation and previous packagers remain in the checkout for comparison and tests. The release dashboard and server transfer exclude that JavaScript backend. Use `logios report --watch` with the native binary on the reporting machine.
 
 ## Reproduce the checks
 
@@ -40,6 +40,14 @@ To test a desktop build, choose a new output name and run the commands below. Pa
 python3 scripts/rust_beta.py /tmp/Logios-preview.zip
 node tests/mac-beta.mjs /tmp/Logios-preview.zip
 ```
+
+On Apple silicon with the macOS 27 SDK, package the combined app from the Mac dashboard ZIP and its checksum. The native tests run the packaged Rust helper with an isolated profile, local fixtures and a WebKit window. The optional Apple Intelligence check uses a fixed sample. These checks do not capture the microphone or a selection from another app.
+
+~~~sh
+dictation/mac/Scripts/check
+dictation/mac/Scripts/build-unified /tmp/Logios-preview.zip /tmp/Logios-app.zip
+dictation/mac/Scripts/check-unified /tmp/Logios-app.zip
+~~~
 
 ## Verification still needed
 

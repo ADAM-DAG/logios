@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
+ditto -x -k "$archive" "$work"
+app="$work/Logios.app"
+codesign --verify --strict --deep "$app"
+v=Vendor/TypoBouncer
+opts=(-swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
+xcrun swiftc "${opts[@]}" -emit-module -module-name BouncerCore -emit-library -static \
+  -emit-module-path "$work/BouncerCore.swiftmodule" "$v"/Packages/BouncerCore/Sources/BouncerCore/*.swift \
+  -o "$work/libBouncerCore.a"
+xcrun swiftc "${opts[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D LOGIOS_TEST \
+  Sources/Transcription.swift Unified/*.swift "$v"/App/*.swift "$v"/App/*/*.swift \
+  Tests/UnifiedTest.swift -o "$work/unified-test"
+node Tests/unified.mjs "$work/unified-test" "$app/Contents/Helpers/logios" "$work/profile"

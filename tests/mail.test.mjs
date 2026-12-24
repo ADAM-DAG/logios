@@ -73,8 +73,12 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
               data = [];
               send("354 Start mail input");
             } else if (cmd === "NOOP") send("250 OK");
-            else if (cmd === "QUIT") socket.end("221 bye\r\n");
-            else send("500 Unsupported");
+            else if (cmd === "QUIT") {
+              // No more SMTP commands follow QUIT. Stop forwarding late TLS
+              // shutdown events to readline once the exchange is complete.
+              lines.close();
+              socket.end("221 bye\r\n");
+            } else send("500 Unsupported");
           });
           return;
         }

@@ -1,0 +1,54 @@
+#!/bin/bash
+# Build the one-app Mac beta from the same verified Rust dashboard ZIP.
+set -euo pipefail
+umask 077
+if [[ $# != 2 || ! -f $1 || -e $2 || -e $2.sha256 || $(uname -m) != arm64 ]]; then
+  echo "Usage: Scripts/build-unified dashboard.zip new-output.zip (Apple silicon)" >&2
+  exit 1
+fi
+input="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "$TMPDIR/logios-app.XXXXXXXX")
+app="$work/Logios.app"
+vendor=Vendor/TypoBouncer
+core="$vendor/Packages/BouncerCore/Sources/BouncerCore"
+contents="$app/Contents"
+mkdir -p "$contents"/{MacOS,Helpers,Resources} "$work/Logios.iconset"
+python3 - "$input" "$contents" <<'PY'
+import hashlib, plistlib, sys, zipfile
+from pathlib import Path
+src, dst = map(Path, sys.argv[1:])
+checksum = Path(str(src) + ".sha256").read_text().split()[0]
+if hashlib.sha256(src.read_bytes()).hexdigest() != checksum:
+    raise ValueError("Unexpected dashboard checksum")
+with zipfile.ZipFile(src) as z:
+    for name in ("logios", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md",
+                 "Font license.txt", "Frontend licenses.txt", "Rust licenses.txt"):
+        part = "Helpers" if name == "logios" else "Resources"
+        (dst / part / name).write_bytes(z.read("Logios/Logios Files/" + name))
+info = plistlib.loads(Path("Info.plist").read_bytes())
+info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
+            CFBundleIdentifier="app.logios.mac.beta", LSMinimumSystemVersion="27.0",
+            NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
+            NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
+(dst / "Info.plist").write_bytes(plistlib.dumps(info))
+PY
+chmod 755 "$contents/Helpers/logios"
+lipo -verify_arch arm64 "$contents/Helpers/logios"
+cp "$vendor/LICENSE" "$contents/Resources/Typo Bouncer license.txt"
+cp Unified/Guide.md "$contents/Resources/Logios guide.md"
+xcrun swift Scripts/icon.swift "$work/Logios.iconset"
+iconutil -c icns "$work/Logios.iconset" -o "$contents/Resources/Logios.icns"
+args=(-swift-version 6 -target arm64-apple-macosx27.0 -Osize -whole-module-optimization)
+xcrun swiftc "${args[@]}" -emit-module -module-name BouncerCore -emit-library -static \
+  -emit-module-path "$work/BouncerCore.swiftmodule" "$core"/*.swift -o "$work/libBouncerCore.a"
+xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED \
+  Sources/*.swift Unified/*.swift "$vendor"/App/*.swift "$vendor"/App/*/*.swift \
+  -o "$contents/MacOS/Logios"
+codesign --force --sign - --timestamp=none "$contents/Helpers/logios"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --deep --strict "$app"
+ditto -c -k --norsrc --keepParent "$app" "$output"
+(cd "$(dirname "$output")" && shasum -a 256 "$(basename "$output")" > "$output.sha256")
+echo "Built $output"

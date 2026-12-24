@@ -410,18 +410,22 @@ async fn execute(cmd: String) -> Result<()> {
     match cmd.as_str() {
         "provision" => return cli::provision(&disk),
         "import-mail" => return import::run(&disk),
-        "serve" | "start" | "health" | "check" | "backup" | "service-client" => {}
+        "dictate" | "speech-provider" | "companion" | "writing-models" | "proofread" | "serve"
+        | "start" | "health" | "check" | "backup" | "service-client" => {}
         _ => return disk.cli(&cmd),
     }
+    let companion = cmd == "companion";
     let desktop = cmd == "start";
-    let port: u16 = if desktop {
+    let port: u16 = if companion {
+        "0".into()
+    } else if desktop {
         env::var("LOGIOS_PORT").unwrap_or("8790".into())
     } else {
         env::var("PORT").unwrap_or("8787".into())
     }
     .parse()?;
-    ensure!(port > 0);
-    let host = if desktop {
+    ensure!(port > 0 || companion);
+    let host = if desktop || companion {
         "127.0.0.1".into()
     } else {
         env::var("HOST").unwrap_or("127.0.0.1".into())
@@ -439,7 +443,7 @@ async fn execute(cmd: String) -> Result<()> {
     if cmd == "service-client" {
         return cli::client(&disk, &http, port).await;
     }
-    let bound = if matches!(cmd.as_str(), "serve" | "start") {
+    let bound = if matches!(cmd.as_str(), "serve" | "start" | "companion") {
         let listener = match tokio::net::TcpListener::bind((host.as_str(), port)).await {
             Ok(l) => l,
             Err(e) if desktop && e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -495,6 +499,12 @@ async fn execute(cmd: String) -> Result<()> {
         pull: Default::default(),
         images: tokio::sync::Semaphore::new(2),
     });
+    if matches!(cmd.as_str(), "dictate" | "speech-provider") {
+        return services::dictation(&a, &cmd).await;
+    }
+    if matches!(cmd.as_str(), "writing-models" | "proofread") {
+        return chat::writing(&a, &cmd).await;
+    }
     if cmd == "check" {
         return cli::check(&a).await;
     }
@@ -502,6 +512,19 @@ async fn execute(cmd: String) -> Result<()> {
         return cli::backup(&a, port).await;
     }
     let (listener, _profile) = bound.context("missing listener")?;
+    if companion {
+        // Only the owning app receives this link. Its stdin pipe closes even
+        // after a crash, so the private dashboard cannot outlive the app.
+        use std::io::Write;
+        ensure!(!std::io::stdout().is_terminal() && !std::io::stdin().is_terminal());
+        let addr = listener.local_addr()?;
+        println!("http://{addr}/#ticket={}", a.disk.ticket()?);
+        std::io::stdout().flush()?;
+        std::thread::spawn(|| {
+            let _ = std::io::stdin().read_exact(&mut [0; 1]);
+            std::process::exit(0);
+        });
+    }
     if desktop {
         println!("Logios is running. Press Control-C to stop.");
         open_link(&a.disk, port)?;

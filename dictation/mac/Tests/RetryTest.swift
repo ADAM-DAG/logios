@@ -21,6 +21,18 @@ final class LocalStub: URLProtocol, @unchecked Sendable {
 }
 @main struct Check {
   static func main() async throws {
+    let pool = SpeechSessions()
+    let url = URL(string: "https://example.invalid/speech")!
+    let a = Connection(endpoint: url, token: "fixture", certificate: Data([1]))
+    let b = Connection(endpoint: url, token: "fixture", certificate: Data([2]))
+    let first = await pool.session(for: a, preview: false)
+    let reused = await pool.session(for: a, preview: false)
+    let draft = await pool.session(for: a, preview: true)
+    let rotated = await pool.session(for: b, preview: false)
+    precondition(first === reused && first !== draft && first !== rotated)
+    precondition(draft.configuration.timeoutIntervalForResource == 5)
+    precondition(first.configuration.timeoutIntervalForResource == 35)
+    precondition(rotated.configuration.urlCredentialStorage == nil)
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [LocalStub.self]
     let session = URLSession(configuration: config)

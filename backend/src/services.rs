@@ -364,6 +364,52 @@ fn validate(id: &str, v: &V) -> Result<V> {
     }
     Ok(json!({"url":url,"secret":secret}))
 }
+
+async fn transcribe(a: &App, s: &V, ct: &str, body: Bytes) -> Result<String> {
+    ensure!(ct.starts_with("multipart/form-data;"));
+    let res = request(a, "speech", s, "/v1/audio/transcriptions", true)?
+        .timeout(Duration::from_secs(240))
+        .header("Content-Type", ct)
+        .body(body)
+        .send()
+        .await?;
+    let data = read_json(res).await?;
+    let text = st(&data["text"]);
+    if !text.chars().any(char::is_alphanumeric) {
+        return fail(
+            422,
+            "No speech detected. Check your microphone and try again.",
+        );
+    }
+    Ok(text.to_owned())
+}
+
+// The native client sends provider and content type followed by raw multipart
+// bytes over stdin. Credentials stay in the dashboard profile.
+pub async fn dictation(a: &App, command: &str) -> Result<()> {
+    let settings = config(&a.data(), "speech");
+    let url = st(&settings["url"]);
+    ensure!(!url.is_empty());
+    if command == "speech-provider" {
+        println!("{}", json!({"url":url}));
+        return Ok(());
+    }
+    let mut raw = vec![];
+    std::io::stdin().take(10_000_001).read_to_end(&mut raw)?;
+    ensure!(raw.len() <= 10_000_000);
+    let mut fields = raw.splitn(3, |b| *b == b'\n');
+    ensure!(fields.next() == Some(url.as_bytes()));
+    let ct = std::str::from_utf8(fields.next().context("missing content type")?)?;
+    ensure!(matches_re(
+        r"^multipart/form-data; boundary=[A-Za-z0-9-]{1,70}$",
+        ct
+    ));
+    let payload = fields.next().context("missing audio")?;
+    let text = transcribe(a, &settings, ct, Bytes::copy_from_slice(payload)).await?;
+    println!("{}", json!({"text":text}));
+    Ok(())
+}
+
 async fn put(a: &App, i: &Input, name: &str) -> Result<Response> {
     let input = &i.data;
     let id = if name == "custom" {
@@ -550,21 +596,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 return fail(409, "Connect dictation first");
             }
             let ct = header(&i.h, "content-type");
-            ensure!(ct.starts_with("multipart/form-data;"));
-            let res = request(a, "speech", &s, "/v1/audio/transcriptions", true)?
-                .timeout(Duration::from_secs(240))
-                .header("Content-Type", ct)
-                .body(i.body.clone())
-                .send()
-                .await?;
-            let data = read_json(res).await?;
-            let text = st(&data["text"]);
-            if !text.chars().any(char::is_alphanumeric) {
-                return fail(
-                    422,
-                    "No speech detected. Check your microphone and try again.",
-                );
-            }
+            let text = transcribe(a, &s, ct, i.body.clone()).await?;
             reply(json!({"text":text}))
         }
         _ => missing(),

@@ -334,7 +334,27 @@ try {
   assert(!ids().includes("vikunja"));
   await page.getByText("+ Custom", { exact: true }).click();
   const custom = page.locator("#setting-custom");
-  await custom.getByLabel("Service name").fill("Media library");
+  await custom.getByText("Import plugin template").click();
+  const plugin = {
+    format: "logios-plugin-v1",
+    name: "Media library",
+    mode: "json",
+    auth: "none",
+    fields: "Running = stats.running",
+  };
+  for (const extra of [{url: "https://example.invalid"}, {secret: "fixture"}, {code: "unsupported"}]) {
+    await custom.getByLabel("Plugin JSON").fill(JSON.stringify({...plugin, ...extra}));
+    await custom.getByText("Load template", {exact: true}).click();
+    await custom.getByText(/Invalid template/).waitFor();
+  }
+  await custom.getByLabel("Plugin JSON").fill(JSON.stringify(plugin));
+  await custom.getByText("Load template", {exact: true}).click();
+  assert.equal(await custom.getByLabel("Service name").inputValue(), plugin.name);
+  assert.equal(await custom.getByLabel("Connection type").inputValue(), "json");
+  assert.equal(await custom.getByLabel("Service URL").inputValue(), "");
+  assert.equal(await custom.getByLabel("One value per line").inputValue(), plugin.fields);
+  await custom.getByLabel("One value per line").fill("");
+  await custom.getByText("Import plugin template").click();
   await custom.getByLabel("Service URL").fill("https://media.example.org");
   await custom.getByLabel("Connection type").selectOption("json");
   await custom.getByLabel("Check URL").fill("https://media.example.org/status");
@@ -352,7 +372,12 @@ try {
   );
   await screen("hub-custom");
   await submit(custom, "custom", 200);
-  await page.getByText("Media library", { exact: true }).first().waitFor();
+  await page.getByText("Media library", { exact: true }).first().click();
+  const savedCard = page.locator('[id^="setting-custom-"]').filter({hasText: "Media library"}).first();
+  await savedCard.getByText("Share plugin template").click();
+  assert.deepEqual(JSON.parse(await savedCard.getByLabel("Plugin JSON").inputValue()), {
+    ...plugin, fields: "Running = stats.running\nQueue = stats.queue",
+  });
   await page.getByText("Open dashboard").click();
   await page.getByText("2 of 3 steps").waitFor();
   await page.getByText("Add weekly backup checks").waitFor();

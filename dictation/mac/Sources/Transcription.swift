@@ -16,7 +16,7 @@ struct ResultText {
   let local: Bool
 }
 
-struct Connection {
+struct Connection: Equatable {
   let endpoint: URL
   let token: String
   let certificate: Data
@@ -39,6 +39,18 @@ struct Connection {
   }
 
   func request(_ audio: Data, language: String, clean: Bool, accurate: Bool = false) -> URLRequest {
+    let (type, body) = Self.multipart(audio, language: language, clean: clean, accurate: accurate)
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    request.setValue(type, forHTTPHeaderField: "Content-Type")
+    request.httpBody = body
+    return request
+  }
+
+  static func multipart(_ audio: Data, language: String, clean: Bool, accurate: Bool)
+    -> (String, Data)
+  {
     let boundary = UUID().uuidString
     var body = Data()
     let fields = [
@@ -57,13 +69,34 @@ struct Connection {
           .utf8))
     body.append(audio)
     body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-    var request = URLRequest(url: endpoint)
-    request.httpMethod = "POST"
-    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-    request.setValue(
-      "multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
-    request.httpBody = body
-    return request
+    return ("multipart/form-data; boundary=" + boundary, body)
+  }
+}
+
+// Keep at most one connection per timeout class. Re-pairing rotates both the
+// transport and its certificate pin before another request can use it.
+actor SpeechSessions {
+  static let shared = SpeechSessions()
+  private var paired: Connection?
+  private var sessions: [Bool: URLSession] = [:]
+
+  func session(for connection: Connection, preview: Bool) -> URLSession {
+    if paired != connection {
+      sessions.values.forEach { $0.finishTasksAndInvalidate() }
+      sessions.removeAll()
+      paired = connection
+    }
+    if let cached = sessions[preview] { return cached }
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 10
+    config.timeoutIntervalForResource = preview ? 5 : 35
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.httpCookieStorage = nil
+    let session = URLSession(
+      configuration: config, delegate: PinnedTLS(connection), delegateQueue: nil)
+    sessions[preview] = session
+    return session
   }
 }
 
@@ -105,6 +138,11 @@ enum Transcriber {
     case auto = "Server with Mac fallback"
     case server = "Server only"
     case mac = "Mac only"
+    #if LOGIOS_UNIFIED
+    case dashboard = "Dashboard dictation service"
+    #endif
+
+    var usesPair: Bool { self == .server || self == .auto }
   }
   static let whisper = ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
     .first(where: FileManager.default.isExecutableFile(atPath:))
@@ -132,14 +170,7 @@ enum Transcriber {
     _ audio: Data, language: String, clean: Bool, accurate: Bool, preview: Bool = false
   ) async throws -> ResultText {
     let connection = try Connection.load()
-    let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForRequest = 10
-    config.timeoutIntervalForResource = preview ? 5 : 35
-    config.urlCache = nil
-    config.httpCookieStorage = nil
-    let session = URLSession(
-      configuration: config, delegate: PinnedTLS(connection), delegateQueue: nil)
-    defer { session.invalidateAndCancel() }
+    let session = await SpeechSessions.shared.session(for: connection, preview: preview)
     let request = connection.request(
       audio, language: language, clean: clean, accurate: accurate)
     try Task.checkCancellation()
@@ -159,12 +190,22 @@ enum Transcriber {
   }
 
   static func transcribe(
-    _ file: URL, language: String, clean: Bool, route: Route, accurate: Bool = false
+    _ file: URL, recording: Data? = nil, language: String, clean: Bool, route: Route, accurate: Bool = false
   ) async throws -> ResultText {
-    if route != .mac {
+    #if LOGIOS_UNIFIED
+    if route == .dashboard {
+      guard let url = UserDefaults.standard.string(forKey: "speechProvider") else {
+        throw DictationError.setup
+      }
+      return try await Companion.bundled.transcribe(
+        recording ?? Data(contentsOf: file), provider: url,
+        language: language, clean: clean, accurate: accurate)
+    }
+    #endif
+    if route.usesPair {
       do {
         return try await remote(
-          Data(contentsOf: file), language: language, clean: clean, accurate: accurate)
+          recording ?? Data(contentsOf: file), language: language, clean: clean, accurate: accurate)
       } catch {
         try Task.checkCancellation()
         let problem = error as? DictationError ?? .unreachable
@@ -172,6 +213,14 @@ enum Transcriber {
       }
     }
     guard let whisper, offlineReady else { throw DictationError.local }
+    // whisper-cli requires a file. Remote requests can use the WAV in memory.
+    if let recording {
+      try FileManager.default.createDirectory(
+        at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+      try recording.write(to: file, options: .atomic)
+    }
+    defer { if recording != nil { try? FileManager.default.removeItem(at: file) } }
     let proc = Process()
     let pipe = Pipe()
     proc.executableURL = URL(fileURLWithPath: whisper)

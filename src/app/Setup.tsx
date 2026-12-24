@@ -6,6 +6,7 @@ import {
   icons,
   dashboardBeta,
   linuxBeta,
+  macApp,
   selectedSection,
 } from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
@@ -27,6 +28,7 @@ type Service = IntegrationItem & {
   needsKey?: boolean;
 };
 const keywords: Record<string, string> = {
+  custom: "plugin template integration link health json addon",
   enkrio: "tasks projects productivity mcp checklist",
   restic: "backup snapshots",
   kuma: "uptime monitors",
@@ -545,7 +547,9 @@ export function Setup() {
           <form onSubmit={login} className="grid gap-4">
             <h1 className="text-2xl font-medium">Connect to your server</h1>
             <p className="text-t2">
-              {linuxBeta ? (
+              {macApp ? (
+                <>Choose Sign In to Dashboard from the Logios menu bar icon.</>
+              ) : linuxBeta ? (
                 <>
                   Run <code>sh start.sh</code> again to get a private sign-in
                   link.
