@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const audio = process.env.LOGIOS_AUDIO_FIXTURE;
@@ -8,7 +9,9 @@ if (audio && !expected?.trim())
   throw Error("Supply LOGIOS_AUDIO_EXPECTED for this fixture");
 if (!process.env.LOGIOS_CONFIG || !process.env.LOGIOS_PROJECT)
   throw Error("Supply isolated project and config");
+mkdirSync("build", { recursive: true });
 const browser = await chromium.launch({
+  channel: process.platform === "darwin" ? "chrome" : undefined,
   args: audio
     ? [
         "--use-fake-device-for-media-stream",
@@ -111,7 +114,10 @@ try {
     );
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(550);
+  // Ask can still cover the whole phone after visiting AI defaults.
+  await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByLabel("Logios chat", { exact: true }).waitFor({ state: "hidden" });
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.screenshot({ path: "build/mobile-home.png" });
   await page.getByLabel("Services", { exact: true }).click();
   await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();

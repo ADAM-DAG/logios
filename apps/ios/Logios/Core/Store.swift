@@ -749,7 +749,7 @@ final class AppStore {
     private func follow(_ id: String, _ stream: AsyncThrowingStream<API.ChatEvent, Error>) {
         follows[id]?.task.cancel()
         let token = UUID()
-        let task = Task {
+        let task = Task { [self] in
             // A little longer on screen after he leaves; then the board moves the Live Activity.
             let background = BackgroundTask.begin { [weak self] in self?.unfollow(id, token) }
             defer { BackgroundTask.end(background) }

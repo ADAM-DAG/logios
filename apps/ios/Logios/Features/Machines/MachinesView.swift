@@ -236,8 +236,9 @@ struct Vitals: View {
                 Fact(label: "Uptime") { Text(Fmt.uptime(s.uptimeSec)) }
                 if let b = s.battery {
                     Fact(label: "Battery") {
-                        Text("\(Int(b.percent))%") + Text(" " + (b.charging ? (b.percent >= 100 ? "on power" : "charging") : "on battery"))
-                            .foregroundStyle(b.percent <= 20 && !b.charging ? Palette.warn : Palette.t3)
+                        let status = b.charging ? (b.percent >= 100 ? "on power" : "charging") : "on battery"
+                        let color = b.percent <= 20 && !b.charging ? Palette.warn : Palette.t3
+                        Text("\(Int(b.percent))% \(Text(status).foregroundStyle(color))")
                     }
                 } else {
                     Color.clear.frame(maxWidth: .infinity, maxHeight: 1)

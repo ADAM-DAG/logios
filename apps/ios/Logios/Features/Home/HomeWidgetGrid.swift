@@ -24,7 +24,7 @@ struct HomeWidgetGrid: View {
     @GestureState private var pressing: String?
 
     static let spacing: CGFloat = 12
-    private static let space = "widgetGrid"
+    nonisolated private static let space = "widgetGrid"
 
     var body: some View {
         let board = store.widgets
