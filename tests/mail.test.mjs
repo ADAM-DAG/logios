@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import tls from "node:tls";
-import { randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { Hono } from "hono";
+import { simpleParser } from "mailparser";
 
-test("two TLS inboxes stay separate, verify SMTP without sending and disconnect independently", async (t) => {
+test("two TLS inboxes verify SMTP on setup and disconnect independently", async (t) => {
   if (spawnSync("openssl", ["version"]).status !== 0)
     return t.skip("Needs OpenSSL");
   const dir = mkdtempSync(join(tmpdir(), "logios-mail-"));
@@ -33,6 +35,7 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
     { stdio: ["ignore", "pipe", "ignore"] },
   );
   const commands = [];
+  const deliveries = [];
   const ports = new Map();
   // The second inbox has no plain-text part, so it exercises HTML conversion.
   const messages = [
@@ -46,13 +49,26 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
         const lines = createInterface({ input: socket });
         socket.on("error", () => socket.destroy());
         if (port === 465) {
+          let data;
           send("220 localhost ESMTP");
           lines.on("line", (line) => {
+            if (data) {
+              if (line === ".") {
+                deliveries.push(data.join("\r\n"));
+                data = null;
+                send("250 queued");
+              } else data.push(line.replace(/^\.\./, "."));
+              return;
+            }
             const cmd = line.split(" ")[0];
             commands.push(cmd);
             if (cmd === "EHLO") send("250-localhost\r\n250 AUTH PLAIN");
             else if (cmd === "AUTH") send("235 authenticated");
-            else if (cmd === "QUIT") socket.end("221 bye\r\n");
+            else if (cmd === "MAIL" || cmd === "RCPT") send("250 OK");
+            else if (cmd === "DATA") {
+              data = [];
+              send("354 Start mail input");
+            } else if (cmd === "QUIT") socket.end("221 bye\r\n");
             else send("500 Unsupported");
           });
           return;
@@ -70,7 +86,8 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
           }
           if (cmd === "FETCH") {
             const mail =
-              "Subject: Test\r\nFrom: Alex <alex@example.org>\r\n" + messages.shift();
+              "Subject: Test\r\nFrom: Alex <alex@example.org>\r\nMessage-ID: <original@example.org>\r\n" +
+              messages.shift();
             send(
               '* 1 FETCH (UID 42 FLAGS () ENVELOPE ("Wed, 10 Jun 2026 10:00:00 +0000" "Test" (("Alex" NIL "alex" "example.org")) NIL NIL NIL NIL NIL NIL NIL) BODY[]<0> {' +
                 mail.length +
@@ -127,6 +144,70 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
   assert.equal(commands.filter((cmd) => cmd === "AUTH").length, 2);
   assert(!commands.includes("MAIL") && !commands.includes("STORE"));
   assert.equal(smtpFor(rows[0]).from, rows[0].mailbox);
+  await t.test(
+    "only a trusted signature sends one threaded reply over TLS",
+    async () => {
+      const { state, save } = await import("../server/state.mjs");
+      const { attachDrafts, replyDraft } = await import("../server/drafts.mjs");
+      const app = new Hono();
+      attachDrafts(app);
+      const post = (path, input) =>
+        app.request("/api/mail/" + path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input),
+        });
+      const { publicKey, privateKey } = generateKeyPairSync("ec", {
+        namedCurve: "prime256v1",
+      });
+      const key = publicKey
+        .export({ type: "spki", format: "der" })
+        .toString("base64");
+      const { id: device, trusted } = await (
+        await post("device", { key })
+      ).json();
+      assert.equal(trusted, false);
+      const invalid = { ...rows[0], messageId: "<a@b>\r\nOther: value" };
+      assert.equal(replyDraft(invalid, "draft").inReplyTo, undefined);
+      const draft = replyDraft({ ...rows[0], subject: "Re: Test" }, "draft");
+      state.drafts[draft.id] = draft;
+      const body = "Confirmed, thank you. Café at noon.";
+      const signedAt = Date.now();
+      const message = [
+        "logios-draft-v1",
+        "send",
+        draft.id,
+        draft.base,
+        createHash("sha256").update(body).digest("hex"),
+        signedAt,
+      ].join("\n");
+      const input = {
+        action: "send",
+        device,
+        body,
+        signedAt,
+        base: draft.base,
+        signature: sign("sha256", Buffer.from(message), privateKey).toString(
+          "base64",
+        ),
+      };
+      const path = "drafts/" + draft.id;
+      assert.equal((await post(path, input)).status, 403);
+      assert.equal(deliveries.length, 0);
+      save("trusted", device);
+      assert.equal((await post(path, input)).status, 200);
+      assert.equal(state.status[draft.id], "waiting");
+      assert.equal((await post(path, input)).status, 403);
+      assert.equal(deliveries.length, 1);
+      const mail = await simpleParser(deliveries[0]);
+      assert.equal(mail.from.value[0].address, "a@example.org");
+      assert.equal(mail.to.value[0].address, "alex@example.org");
+      assert.equal(mail.subject, "Re: Test");
+      assert.equal(mail.inReplyTo, "<original@example.org>");
+      assert.equal(mail.references, "<original@example.org>");
+      assert.equal(mail.text.trim(), body);
+    },
+  );
   assert(disconnectMail(mailboxes[0].id));
   assert.equal(smtpFor(rows[0]), null);
   assert.equal((await collect()).rows.length, 1);

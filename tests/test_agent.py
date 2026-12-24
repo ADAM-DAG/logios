@@ -57,6 +57,15 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.call("status")["state"], "absent")
         self.run_cli.assert_not_called()
 
+    def test_apply_identifies_exhausted_docker_networks_without_forwarding_logs(self):
+        self.run_cli.return_value = subprocess.CompletedProcess(
+            [], agent.NO_NETWORK_RANGE, "private-marker"
+        )
+        result = self.call("apply")
+        self.assertFalse(result["ok"])
+        self.assertIn("network address ranges", result["next"])
+        self.run_cli.assert_called_once()
+
     def test_installable_catalog_and_port_selection(self):
         catalog = self.call("catalog")
         self.assertEqual(set(catalog["apps"]), {"gitea", "kuma", "restic", "vikunja", "homeassistant"})

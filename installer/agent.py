@@ -10,8 +10,8 @@ import sys
 import time
 import urllib.request
 
+from . import NETWORK_HINT, NO_NETWORK_RANGE
 from . import ROOT, available, checks, health, probe, settings, setup_state
-
 from .apps import APPS, SERVICES, app_ports, port_issues
 
 LABELS = {"ai": ("Hermes", "Ollama"), "voice": ("Dictation",), "automation": ("n8n",)}
@@ -228,12 +228,17 @@ def execute(args):
     if plan["action"] == "install":
         # A dashboard on 5679 can move the default n8n port even when n8n is off.
         env = dict(os.environ, LOGIOS_N8N_PORT=str(plan["ports"]["automation"]))
-    if run_cli(*command, env=env).returncode:
+    code = run_cli(*command, env=env).returncode
+    if code:
         return dict(
             plan,
             ok=False,
             state="failed",
-            next="Check Docker, available disk and ports, then retry apply.",
+            next=(
+                NETWORK_HINT
+                if code == NO_NETWORK_RANGE
+                else "Check Docker, available disk and ports, then retry apply."
+            ),
         )
     if args.starter_models and run_cli("model", "--defer-model").returncode:
         return dict(

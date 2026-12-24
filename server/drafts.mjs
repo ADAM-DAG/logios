@@ -6,6 +6,31 @@ import { state, persist, read, randomKey } from "./state.mjs";
 import { complete } from "./chat.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+export function replyDraft(message, text) {
+  const { id, account, mailbox, project, address, from, subject, messageId } =
+    message;
+  return {
+    id,
+    conversation: id,
+    account,
+    mailbox,
+    project,
+    kind: "reply",
+    to: address,
+    toName: from,
+    subject,
+    // Only copy a single, well-formed identifier into the outgoing headers.
+    ...(/^<[^<>\s@]+@[^<>\s@]+>$/.test(messageId)
+      ? { inReplyTo: messageId }
+      : {}),
+    text,
+    base: randomKey(),
+    by: "app",
+    at: Date.now(),
+  };
+}
+
 export function authorize(draft, input, der) {
   const { action, body, device, signedAt, base, signature } = input;
   if (
@@ -100,7 +125,9 @@ export function attachDrafts(app) {
       await transport.sendMail({
         from: smtp.from,
         to: draft.to,
-        subject: "Re: " + draft.subject,
+        subject: /^re:/i.test(draft.subject)
+          ? draft.subject
+          : "Re: " + draft.subject,
         ...(draft.inReplyTo
           ? { inReplyTo: draft.inReplyTo, references: [draft.inReplyTo] }
           : {}),

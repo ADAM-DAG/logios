@@ -1,6 +1,9 @@
 """Exercise first-install choices without touching Docker or writing owner data."""
 
+import io
 import socket
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +11,23 @@ import installer
 
 
 class ListenerTests(unittest.TestCase):
+    def test_compose_failure_reports_only_specific_network_exhaustion(self):
+        for message, code in (
+            (
+                "Error: all predefined address pools have been fully subnetted",
+                installer.NO_NETWORK_RANGE,
+            ),
+            ("port is already allocated", 1),
+        ):
+            cmd = [sys.executable, "-c", "import sys; sys.exit(sys.argv[1])", message]
+            output = io.BytesIO()
+            with patch("sys.stderr", io.TextIOWrapper(output)) as terminal:
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    installer.compose_up(cmd, None)
+                self.assertEqual(error.exception.returncode, code)
+                terminal.flush()
+                self.assertIn(message.encode(), output.getvalue())
+
     def test_running_listener_is_not_reusable(self):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -88,6 +108,16 @@ class SetupTests(unittest.TestCase):
         self.checks.return_value.update(remote=True)
         installer.install("docker", [], False, [9001, 9002])
         self.assertEqual(installer.STATUS["board"], 8787)
+
+    def test_network_failure_guidance_is_safe_to_show_in_setup(self):
+        self.cli.side_effect = subprocess.CalledProcessError(
+            installer.NO_NETWORK_RANGE, ["private-marker"], stderr="private-marker"
+        )
+        installer.install("docker", [], False, None)
+        self.assertEqual(installer.STATUS["stage"], "failed")
+        self.assertIn("network address ranges", installer.STATUS["error"])
+        self.assertNotIn("private-marker", str(installer.STATUS))
+        self.cli.assert_called_once()
 
     def test_invalid_selection_never_starts_docker(self):
         installer.install("docker", ["automation"], False, [9050, 9050])

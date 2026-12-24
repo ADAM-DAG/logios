@@ -265,7 +265,9 @@ try:
     if args.command == "configure":
         configure(args.services)
     if args.command in ("install", "start", "configure", "update"):
-        compose("up", "-d", "--build")
+        from installer import compose_up
+
+        compose_up(base + ["up", "-d", "--build"], env)
         for _ in range(60):
             result = subprocess.run(
                 base + ["exec", "-T", "board", "node", "server/key.mjs", "check"],

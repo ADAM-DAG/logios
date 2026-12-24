@@ -139,6 +139,7 @@ async function load({ host, user, secret }) {
         id,
         from: sender?.name || sender?.address || "Unknown",
         address: sender?.address || "",
+        messageId: parsed.messageId,
         subject: item.envelope.subject || "(no subject)",
         receivedAt: item.envelope.date?.getTime() || 0,
         summary: body.slice(0, 180),

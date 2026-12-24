@@ -7,7 +7,7 @@ import {
 import { attachHistory, historySummary } from "./history.mjs";
 import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
-import { attachDrafts } from "./drafts.mjs";
+import { attachDrafts, replyDraft } from "./drafts.mjs";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -378,21 +378,7 @@ app.all("/api/mail/:id/:action?", async (c) => {
     const { body } = await c.req.json();
     if (typeof body !== "string" || !body.trim())
       return c.json({ error: "Empty draft" }, 400);
-    const draft = {
-      id,
-      conversation: id,
-      account: m.account,
-      mailbox: m.mailbox,
-      project: m.project,
-      kind: "reply",
-      to: m.address,
-      toName: m.from,
-      subject: m.subject,
-      text: body,
-      base: randomKey(),
-      by: "app",
-      at: Date.now(),
-    };
+    const draft = replyDraft(m, body);
     state.drafts[id] = draft;
     persist();
     return c.json({ ok: true, draft });

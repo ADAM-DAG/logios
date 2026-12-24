@@ -36,6 +36,30 @@ PREVIEW = dict(
     ),
 )
 
+# Keep raw Compose output in the terminal. Only the exit code crosses into setup.
+NO_NETWORK_RANGE = 75
+NETWORK_HINT = (
+    "Docker has no free network address ranges. Ask the Docker host owner to "
+    "review existing networks and address pools, then retry with the same project. "
+    "Changing dashboard ports will not help."
+)
+
+
+def compose_up(command, env):
+    exhausted = False
+    with subprocess.Popen(command, cwd=ROOT, env=env, stderr=subprocess.PIPE) as proc:
+        for line in proc.stderr:
+            sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+            if b"all predefined address pools have been fully subnetted" in line.lower():
+                exhausted = True
+        code = proc.wait()
+    if code and exhausted:
+        print(NETWORK_HINT, file=sys.stderr)
+        code = NO_NETWORK_RANGE
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+
 
 def probe(*cmd):
     try:
@@ -409,7 +433,14 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
         )
     except ValueError as exc:
         STATUS.update(stage="failed", error=str(exc))
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        if (
+            mode == "docker"
+            and isinstance(exc, subprocess.CalledProcessError)
+            and exc.returncode == NO_NETWORK_RANGE
+        ):
+            STATUS.update(stage="failed", error=NETWORK_HINT)
+            return
         phase = STATUS["steps"][-1]
         hint = (
             "Check the network and free space on the Docker host. Reopen setup and select Download starter models to retry."
