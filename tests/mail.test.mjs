@@ -34,6 +34,11 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
   );
   const commands = [];
   const ports = new Map();
+  // The second inbox has no plain-text part, so it exercises HTML conversion.
+  const messages = [
+    "Content-Type: text/plain\r\n\r\nHello inbox\r\n",
+    "Content-Type: text/html; charset=utf-8\r\n\r\n<p>Tea &amp; <strong>coffee</strong></p>\r\n",
+  ];
   for (const port of [993, 465]) {
     const server = tls
       .createServer({ key: readFileSync(keyfile), cert }, (socket) => {
@@ -65,7 +70,7 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
           }
           if (cmd === "FETCH") {
             const mail =
-              "Subject: Test\r\nFrom: Alex <alex@example.org>\r\n\r\nHello inbox\r\n";
+              "Subject: Test\r\nFrom: Alex <alex@example.org>\r\n" + messages.shift();
             send(
               '* 1 FETCH (UID 42 FLAGS () ENVELOPE ("Wed, 10 Jun 2026 10:00:00 +0000" "Test" (("Alex" NIL "alex" "example.org")) NIL NIL NIL NIL NIL NIL NIL) BODY[]<0> {' +
                 mail.length +
@@ -117,6 +122,7 @@ test("two TLS inboxes stay separate, verify SMTP without sending and disconnect 
   assert.equal(rows.length, 2);
   assert.notEqual(rows[0].id, rows[1].id);
   assert.match(rows[0].body, /Hello inbox/);
+  assert.equal(rows[1].body.trim(), "Tea & coffee");
   assert.equal(rows[0].address, "alex@example.org");
   assert.equal(commands.filter((cmd) => cmd === "AUTH").length, 2);
   assert(!commands.includes("MAIL") && !commands.includes("STORE"));
