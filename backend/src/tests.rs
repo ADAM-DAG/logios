@@ -1,0 +1,111 @@
+use super::*;
+
+pub(super) fn provider_url(url: &str) -> Result<String> {
+    let port = env::var("LOGIOS_TEST_FIXTURES")?.parse::<u16>()?;
+    ensure!(port > 0);
+    Ok(format!("http://127.0.0.1:{port}/{url}"))
+}
+
+// Only the test executable contains this entry point. The UI test launches
+// an isolated process and provides a loopback port for synthetic providers.
+#[test]
+#[ignore = "started by tests/connections-ui.mjs"]
+fn fixture_server() -> Result<()> {
+    provider_url("check")?;
+    ensure!(env::var("LOGIOS_HOME").is_ok());
+    execute("serve".into())
+}
+
+#[test]
+fn edit_forms_never_echo_credentials() {
+    for k in services::CATALOG.as_object().unwrap().keys() {
+        let v = cards::target(
+            k,
+            &json!({"secret":"fixture-only","url":"https://example.test"}),
+        );
+        assert!(!v.to_string().contains("fixture-only"));
+    }
+}
+#[test]
+fn url_and_token_boundaries() {
+    for url in [
+        "http://example.test",
+        "https://user:pass@example.test",
+        "https://example.test/#secret",
+        "file:///tmp",
+        "https://example.test/?token=123",
+    ] {
+        assert!(services::validate_url(url, "custom").is_err());
+    }
+    assert!(services::validate_url("http://127.0.0.1:8080", "custom").is_ok());
+    assert!(cards::validate("github", &json!({"repo":"owner/.."})).is_err());
+    assert!(
+        cards::validate(
+            "custom",
+            &json!({
+                "name": "A",
+                "url": "https://example.test",
+                "mode": "health",
+                "endpoint": "https://other.test/",
+            })
+        )
+        .is_err()
+    );
+}
+#[test]
+fn exact_mail_identity_and_single_recipient() {
+    assert!(mail::valid("hello@example.test"));
+    for addr in [
+        "a@example.test,b@example.test",
+        "user <a@example.test>",
+        "a@example.test\r\nBcc: other@example.test",
+    ] {
+        assert!(!mail::valid(addr));
+    }
+    let id = mail::account_id(&json!({"user":"someone","host":"inbox"}));
+    assert_eq!(id, hash(r#"["inbox","someone"]"#)[..20]);
+}
+#[test]
+fn model_defaults_do_not_route_mail_to_external_services() {
+    let d = json!({"plugins":{"compatible":{"url":"https://example.test"}}});
+    let o = chat::options(
+        &d,
+        &[json!({"id":"compatible","name":"API","models":["test"]})],
+    );
+    assert_eq!(o["routes"]["mail"], "off");
+    assert_eq!(o["routes"]["vision"], "off");
+}
+#[test]
+fn short_lived_credentials_reject_empty_inputs() {
+    assert!(!equals("", ""));
+    assert!(!equals("invalid", ""));
+    assert!(!hex_id("abcd", 64));
+    assert!(hex_id(&random(), 64));
+}
+
+use lettre::transport::smtp::{
+    AsyncSmtpTransportBuilder,
+    client::{Certificate, Tls, TlsParameters},
+};
+use tokio_rustls::rustls::RootCertStore;
+
+fn test_cert(host: &str) -> Result<Vec<u8>> {
+    ensure!(host == "127.0.0.1");
+    Ok(STANDARD.decode(env::var("LOGIOS_TEST_CERT")?)?)
+}
+pub(super) fn imap(host: &str) -> Result<(u16, RootCertStore)> {
+    let mut store = RootCertStore::empty();
+    store.add(test_cert(host)?.into())?;
+    Ok((env::var("LOGIOS_TEST_IMAP")?.parse()?, store))
+}
+pub(super) fn smtp(
+    transport: AsyncSmtpTransportBuilder,
+    host: &str,
+) -> Result<AsyncSmtpTransportBuilder> {
+    let tls = TlsParameters::builder(host.to_owned())
+        .add_root_certificate(Certificate::from_der(test_cert(host)?)?)
+        .build()?;
+    Ok(transport
+        .port(env::var("LOGIOS_TEST_SMTP")?.parse()?)
+        .tls(Tls::Wrapper(tls)))
+}

@@ -29,6 +29,10 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
       "1",
       "-subj",
       "/CN=localhost",
+      ...(process.env.LOGIOS_RUST_BINARY ? [
+        "-addext", "subjectAltName=IP:127.0.0.1",
+        "-addext", "basicConstraints=critical,CA:FALSE",
+      ] : []),
       "-keyout",
       keyfile,
     ],
@@ -68,7 +72,8 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
             else if (cmd === "DATA") {
               data = [];
               send("354 Start mail input");
-            } else if (cmd === "QUIT") socket.end("221 bye\r\n");
+            } else if (cmd === "NOOP") send("250 OK");
+            else if (cmd === "QUIT") socket.end("221 bye\r\n");
             else send("500 Unsupported");
           });
           return;
@@ -109,6 +114,10 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
     await once(server, "listening");
     ports.set(port, server.address().port);
     t.after(() => server.close());
+  }
+  if (process.env.LOGIOS_RUST_BINARY) {
+    const { nativeMail } = await import("./fixtures/rust-mail.mjs");
+    return nativeMail(t, { dir, cert, ports, commands, deliveries });
   }
   // Keep the production TLS verification and mail clients, redirect only their sockets.
   const connect = tls.connect;

@@ -98,6 +98,17 @@ def port(name, default):
     return int(settings().get(name, os.environ.get(name, default)))
 
 
+def native_binary():
+    configured = os.environ.get("LOGIOS_RUST_BINARY")
+    if configured:
+        path = Path(configured)
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError("Set LOGIOS_RUST_BINARY to the absolute path of the Logios executable.")
+        return str(path)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "backend/target"))
+    return str((ROOT / target / "release/logios").resolve())
+
+
 def checks():
     docker = probe("docker", "info", "--format", "{{.ServerVersion}}")
     compose = probe("docker", "compose", "version", "--short")
@@ -145,6 +156,8 @@ def checks():
             if node and int(node.split(".")[0]) >= 24 and shutil.which("npm")
             else ""
         ),
+        native=bool(os.environ.get("LOGIOS_RUST_BINARY")),
+        cargo=bool(shutil.which("cargo")),
         t3=(Path.home() / ".t3/userdata").is_dir(),
         disk=shutil.disk_usage(ROOT).free // 2**30,
         existing=SETTINGS.exists(),
@@ -314,7 +327,7 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
             if not host["existing"] and not host["remote"]:
                 host["automation"] = 5680 if board == 5679 else 5679
         if mode == "preview":
-            if not host["node"]:
+            if not host.get("native") and not host["node"]:
                 raise ValueError("Install Node.js 24+ and npm, then check again.")
             if not available(board):
                 if host["remote"]:
@@ -331,10 +344,15 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
             elif "LOGIOS_T3_DIR" not in os.environ:
                 PREVIEW.pop("LOGIOS_T3_DIR", None)
             PREVIEW["PORT"] = str(board)
-            build_preview(host["node"])
+            if not host.get("native"):
+                if not host.get("cargo"):
+                    raise ValueError("Use the standalone ZIP or install Rust and Cargo to build from source.")
+                build_preview(host["node"])
+                step("Building the Rust backend")
+                run("cargo", "build", "--release", "--locked", "--manifest-path", "backend/Cargo.toml")
             step("Starting the local server")
             CHILD = subprocess.Popen(
-                ["node", "server/index.mjs"], cwd=ROOT, env=PREVIEW
+                [native_binary(), "serve"], cwd=ROOT, env=PREVIEW
             )
             for _ in range(100):
                 if CHILD.poll() is not None:
@@ -576,8 +594,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     ticket = (
                         run(
-                            "node",
-                            "server/key.mjs",
+                            native_binary(),
                             "ticket",
                             env=PREVIEW,
                             capture=True,

@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const binary = process.env.LOGIOS_RUST_BINARY;
+const native = (name, fn) => test(name, { skip: !binary }, fn);
+const hash = (data) => createHash("sha256").update(data).digest("hex");
+
+async function board(t, settings = {}) {
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const PORT = String(socket.address().port);
+  const home = mkdtempSync(join(tmpdir(), "logios-rust-contract-"));
+  const env = { PORT, LOGIOS_HOME: home, PATH: process.env.PATH };
+  const save = (name, value) =>
+    writeFileSync(join(home, name), JSON.stringify(value), { mode: 0o600 });
+  save("settings.json", { plugins: {}, drafts: {}, status: {}, ...settings });
+  await new Promise((resolve) => socket.close(resolve));
+  const child = spawn(binary, ["serve"], { env, stdio: "inherit" });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill();
+      await exited;
+    }
+  });
+  const base = "http://127.0.0.1:" + PORT + "/api/";
+  for (let i = 0; i < 80; i++) {
+    if (await fetch(base + "health").catch(() => false)) break;
+    await delay(50);
+  }
+  const run = (...args) => execFileSync(binary, args, { env, encoding: "utf8" }).trim();
+  run("health");
+  const authorization = "Bearer " + run("key");
+  const api = (path, data, method, headers = {}) => fetch(base + path, {
+    method: method || (data ? "POST" : "GET"),
+    headers: { authorization, ...headers },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  return { home, env, run, api };
+}
+
+native("Rust rejects unsigned, modified, expired and replayed draft actions", async (t) => {
+  const id = "b".repeat(32);
+  const base = randomBytes(32).toString("hex");
+  const { api, run } = await board(t, {
+    drafts: { [id]: { id, base, text: "Old text", to: "sample@example.test" } },
+  });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const der = publicKey.export({ format: "der", type: "spki" });
+  const device = hash(der).slice(0, 16);
+  const registration = await api("mail/device", { key: der.toString("base64") });
+  assert.deepEqual(await registration.json(), { id: device, trusted: false });
+  const signed = (action, rev, signedAt = Date.now()) => {
+    const body = "Approved text";
+    const bytes = ["logios-draft-v1", action, id, rev, hash(body), signedAt].join("\n");
+    const signature = sign("sha256", Buffer.from(bytes), privateKey).toString("base64");
+    return { action, base: rev, device, body, signedAt, signature };
+  };
+  const submit = async (data) => (await api("mail/drafts/" + id, data)).status;
+  const input = signed("update", base);
+  assert.equal(await submit(input), 403);
+  run("trust", device);
+  assert.equal(await submit({ ...input, action: "delete" }), 403);
+  assert.equal(await submit({ ...input, body: "Edited" }), 403);
+  assert.equal(await submit(signed("update", base, Date.now() - 150000)), 403);
+  assert.deepEqual((await Promise.all([submit(input), submit(input)])).sort(), [200, 403]);
+  const { draft } = await (await api("drafts/" + id)).json();
+  assert.equal(draft.text, input.body);
+  assert.notEqual(draft.base, base);
+  assert.equal(await submit(signed("send", draft.base)), 409);
+  run("revoke");
+  assert.equal(await submit(signed("delete", draft.base)), 403);
+});
+
+native("Rust history import is repeatable and rolls back incomplete or conflicting data", async (t) => {
+  const { home, api, env } = await board(t);
+  const rows = [
+    { format: "logios-freescout-1", excluded: 1 },
+    { kind: "case", id: 2, number: 84, status: 2, state: 2, customer: "a@example.test",
+      subject: "Proof", mailbox: "b@example.test", stamp: 1000 },
+    { kind: "message", id: 4, parent: 2, type: 1, state: 2, stamp: 1000,
+      body: "<p>Ready &amp; <a href='https://example.org'>printed</a></p><script>hidden</script>" },
+    { kind: "file", id: 8, parent: 4, name: "../test\n.txt", size: 5, data: "UHJvb2Y=" },
+    { end: { case: 1, message: 1, file: 1 } }, { complete: true },
+  ];
+  const run = (mode = "apply", data = rows, policy = "strict") =>
+    spawnSync(binary, ["import-mail", "fixture", mode, policy], {
+      env, input: data.map((r) => JSON.stringify(r)).join("\n") + "\n",
+    }).status;
+  assert.equal(run("preview"), 0);
+  assert(!existsSync(join(home, "mail-history.sqlite")));
+  assert.equal(run(), 0);
+  const path = "history/fixture%3A2";
+  const get = async () => (await api(path)).json();
+  const thread = await get();
+  assert.equal(thread.messages[0].text, "Ready & printed (https://example.org)");
+  assert.equal(thread.status, "waiting");
+  assert.equal((await api(path + "/draft", { body: "test" })).status, 409);
+  assert.equal((await api(path + "/status", { status: "done" }, "PUT")).status, 200);
+  assert.equal(run(), 0);
+  assert.equal((await get()).status, "done");
+  const count = async (q) => (await (await api("history/search", { q })).json()).total;
+  assert.equal(await count("printed"), 1);
+  assert.equal(await count("%"), 0);
+  rows[1].subject = "Updated";
+  assert.notEqual(run("apply", rows.slice(0, -1)), 0);
+  rows[3].data = null;
+  assert.notEqual(run(), 0);
+  assert.equal((await get()).subject, "Proof");
+  assert.equal(run("apply", rows, "allow"), 0);
+  const file = await api("history/files/fixture%3A8");
+  assert.equal(await file.text(), "Proof");
+  assert(!file.headers.get("content-disposition").includes("/"));
+  assert.equal((await get()).subject, "Updated");
+  rows[1].customer = "other@example.test";
+  assert.notEqual(run("apply", rows, "allow"), 0);
+  const summary = (await (await api("snapshot")).json()).overview.history;
+  assert.equal(summary.files, 1);
+  assert.equal(summary.messages, 1);
+});
+
+native("Rust restricts connector output, follows no redirects and isolates profiles", async (t) => {
+  const { api, run, env } = await board(t);
+  const fixture = createServer((req, res) => {
+    if (req.url === "/redirect") {
+      res.writeHead(302, { location: "/" });
+      return res.end();
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ stats: { running: 12 }, ignored: "private-value" }));
+  }).listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  t.after(() => { if (fixture.listening) fixture.close(); });
+  const url = "http://127.0.0.1:" + fixture.address().port;
+  const data = { name: "Local service", url, mode: "json", fields: "Running = stats.running" };
+  const put = (changes) => api("services/custom-local", { ...data, ...changes }, "PUT");
+  assert.equal((await put({ endpoint: url + "/redirect" })).status, 422);
+  assert.equal((await put({ endpoint: "https://example.test" })).status, 400);
+  assert.equal((await put({})).status, 200);
+  const snapshot = await (await api("snapshot")).json();
+  assert.ok(snapshot.overview.panels["custom-local"]);
+  assert(!JSON.stringify(snapshot).includes("private-value"));
+  assert.equal(JSON.parse(run("service-client", "list")).services[0].id, "custom-local");
+  assert.equal((await api("snapshot", null, "GET", { origin: "null" })).status, 403);
+  assert.equal((await api("snapshot", null, "GET", { origin: "https://unrelated.test" })).status, 403);
+  assert.equal((await api("schedule", { times: ["10:00"], zone: "invalid" }, "PUT")).status, 400);
+  const secondPort = String(fixture.address().port);
+  await new Promise((resolve) => fixture.close(resolve));
+  const result = spawnSync(binary, ["serve"], {
+    env: { ...env, PORT: secondPort }, timeout: 1500,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr.toString(), /profile is already running/);
+});

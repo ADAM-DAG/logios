@@ -23,7 +23,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1))"]
+      test: ["CMD", "logios", "health"]
       interval: 10s
       timeout: 5s
       retries: 5

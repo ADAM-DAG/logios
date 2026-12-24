@@ -1,0 +1,20 @@
+Logios • Rust dashboard preview
+
+Extract the ZIP. On an Apple silicon Mac, double-click Start Logios.command.
+This local test build has no Apple notarization. You can also open Terminal
+in the extracted Logios folder and run bash "Start Logios.command".
+
+On x86-64 or ARM64 Linux, run sh start.sh in the extracted Logios folder and open
+the private link within one minute. This cross-built edition needs a Linux test.
+
+Leave the terminal open. Try pinning a note, then press Control-C to stop.
+Start Logios again and check that the note is still on Home. You can use
+the dashboard offline without installing Node.js, npm, Deno or Rust.
+
+The dashboard listens on 127.0.0.1 port 8790. Stop older betas first.
+This preview stores its data separately in ~/.local/share/logios-rust.
+Keep that directory private. It can contain keys, drafts and passwords.
+Use test accounts while evaluating this build. External integrations and
+notification delivery still need testing. Windows and WSL2 are untested.
+
+Created by ADAM DAG. See Logios Files for licenses and notices.

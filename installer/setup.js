@@ -253,10 +253,10 @@ function select() {
     preview.checked
       ? [
           [
-            "Node.js",
-            host.node ? "v" + host.node : "Unavailable",
+            "Dashboard",
+            host.native ? "Rust binary" : host.cargo && host.node ? "Build from source" : "Unavailable",
             "LayoutDashboard",
-            host.node ? "good" : "bad",
+            host.native || (host.cargo && host.node) ? "good" : "bad",
           ],
           ["Free on this drive", host.disk + " GB", "HardDrive"],
         ]
@@ -485,9 +485,12 @@ async function inspect() {
           ? "Use your existing Docker installation"
           : "Run the dashboard and services with Docker"
         : "Start Docker with Compose to use this option";
-    $("node").textContent = host.node
-      ? "Use Node.js to connect to existing services"
-      : "Requires Node.js 24+ and npm";
+    const canPreview = host.native || (host.cargo && host.node);
+    $("node").textContent = host.native
+      ? "Run your local Logios binary"
+      : canPreview
+        ? "Build the Rust dashboard from source"
+        : "Use the standalone ZIP or install Rust, Node.js 24+ and npm to build";
     rows($("specs"), [
       [
         "Docker",
@@ -508,7 +511,7 @@ async function inspect() {
       ["Compose", host.compose || "Unavailable"],
       ["Node.js", host.node || "Unavailable"],
     ]);
-    $("runtimeLinks").hidden = !!host.docker && !!host.node;
+    $("runtimeLinks").hidden = !!host.docker && !!canPreview;
     const preserve =
       previous &&
       previous.existing === host.existing &&
@@ -519,13 +522,13 @@ async function inspect() {
       $("appsPort").value = host.appPorts.gitea;
     }
     docker.disabled = !host.docker;
-    preview.disabled = !host.node;
+    preview.disabled = !canPreview;
     if (
       !preserve ||
-      !((docker.checked && host.docker) || (preview.checked && host.node))
+      !((docker.checked && host.docker) || (preview.checked && canPreview))
     ) {
       docker.checked = !!host.docker;
-      preview.checked = !host.docker && !!host.node;
+      preview.checked = !host.docker && !!canPreview;
     }
     if (!preserve) {
       $("starter").checked = !host.existing || !host.selected.includes("ai");
@@ -534,7 +537,7 @@ async function inspect() {
           ? host.selected.includes(x.value)
           : x.defaultChecked;
     }
-    if (!host.docker && !host.node) $("advanced").open = true;
+    if (!host.docker && !canPreview) $("advanced").open = true;
 
     $("check").hidden = $("progress").hidden = $("failure").hidden = true;
     $("stop").disabled = busy = false;

@@ -270,7 +270,7 @@ try:
         compose_up(base + ["up", "-d", "--build"], env)
         for _ in range(60):
             result = subprocess.run(
-                base + ["exec", "-T", "board", "node", "server/key.mjs", "check"],
+                base + ["exec", "-T", "board", "logios", "health"],
                 cwd=root,
                 env=env,
                 stderr=subprocess.DEVNULL,
@@ -294,7 +294,7 @@ try:
             pull_model()
     elif args.command in ("key", "rotate", "trust", "revoke", "ticket"):
         compose(
-            "exec", "-T", "board", "node", "server/key.mjs", args.command, args.phone
+            "exec", "-T", "board", "logios", args.command, args.phone
         )
     elif args.command == "provision":
         for name in ("apns.p8", "apns.json", "smtp.json"):
@@ -303,7 +303,7 @@ try:
                 with file.open("rb") as stream:
                     subprocess.run(
                         base
-                        + ["exec", "-T", "board", "node", "server/provision.mjs", name],
+                        + ["exec", "-T", "board", "logios", "provision", name],
                         cwd=root,
                         env=env,
                         stdin=stream,
@@ -336,7 +336,7 @@ try:
         for label, status in apps.items():
             print(label, status, flush=True)
         extra = ["--managed-only"] if args.managed_only else []
-        compose("exec", "-T", "board", "node", "server/check.mjs", *extra)
+        compose("exec", "-T", "board", "logios", "check", *extra)
         if "down" in apps.values():
             sys.exit(1)
     else:

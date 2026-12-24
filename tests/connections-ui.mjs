@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { fixtureBoard } from "./fixtures/rust-board.mjs";
+import { fork, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -15,6 +16,8 @@ const env = {
   PATH: process.env.PATH,
   PORT: String(port.address().port),
   LOGIOS_HOME: root,
+  LOGIOS_RUST_BINARY: process.env.LOGIOS_RUST_BINARY ||
+    join(process.cwd(), "backend/target/release/logios"),
 };
 const base = "http://127.0.0.1:" + env.PORT;
 port.close();
@@ -22,17 +25,15 @@ mkdirSync("build", { recursive: true });
 const browser = await chromium.launch(
   process.platform === "darwin" ? { channel: "chrome" } : {},
 );
-const child = spawn(
-  process.execPath,
-  ["--import", "./tests/fixtures/connection-providers.mjs", "server/index.mjs"],
-  { env, stdio: "inherit" },
-);
+const providers = fork("./tests/fixtures/provider-http.mjs");
+env.LOGIOS_TEST_FIXTURES = String((await once(providers, "message"))[0]);
+const child = fixtureBoard(env);
 try {
   for (let n = 0; n < 80; n++) {
     if (await fetch(base + "/api/health").catch(() => false)) break;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const key = execFileSync(process.execPath, ["server/key.mjs"], {
+  const key = execFileSync(env.LOGIOS_RUST_BINARY, ["key"], {
     env,
     encoding: "utf8",
   }).trim();
@@ -58,7 +59,7 @@ try {
         r.request().method() === "PUT",
     );
     await section.getByText("Test and save").click();
-    assert.equal((await reply).status(), status);
+    assert.equal((await reply).status(), status, id);
   };
   const screen = async (name) => {
     await page.screenshot({
@@ -453,5 +454,6 @@ try {
   );
 } finally {
   child.kill();
+  providers.kill();
   await browser.close();
 }

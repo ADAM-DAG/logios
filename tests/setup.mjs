@@ -221,6 +221,8 @@ try {
             ...data,
             docker: "",
             node: "",
+            native: false,
+            cargo: false,
             compose: "",
             cpus: null,
             memoryGiB: null,
