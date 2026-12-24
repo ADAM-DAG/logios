@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useMedia } from "@/lib/media";
 import { useStore } from "@/lib/store";
-import { icons, macBeta, settings } from "@/lib/services";
+import { icons, dashboardBeta, settings } from "@/lib/services";
 import { Card, CardHeader, Button, IconButton, Tip, AsciiMark } from "@/ui";
 import { useNow } from "./useNow";
 
@@ -134,7 +134,7 @@ export function Stack() {
                 Your dashboard is running
               </p>
               <p className="mt-1 mb-4 text-sm text-t2">
-                {macBeta
+                {dashboardBeta
                   ? "Pin a quick note below or connect a service you already use."
                   : "Connect an existing service or reopen setup to run one with Docker."}
               </p>

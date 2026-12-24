@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Copy } from "lucide-react";
 import { Button } from "@/ui";
-import { icons, macBeta, selectedSection } from "@/lib/services";
+import { icons, dashboardBeta, selectedSection } from "@/lib/services";
 
 type Field = {
   key: string;
@@ -65,8 +65,8 @@ function Fields({
   const options = preview
     ? " --preview" + (location.port ? " --port " + location.port : "")
     : "";
-  const instructions = macBeta
-    ? "Read AGENTS.md in my Logios Mac beta folder. Walk me through connecting " +
+  const instructions = dashboardBeta
+    ? "Read AGENTS.md in my Logios dashboard beta folder. Walk me through connecting " +
       item.id +
       " in Settings. Let me enter credentials privately, then help me verify the connection."
     : "Configure " +
@@ -278,11 +278,11 @@ function Fields({
         <>
           <code className="block rounded-md bg-bg p-3 break-words text-xs">
             restic snapshots --latest 1 --json
-            {!macBeta &&
+            {!dashboardBeta &&
               " | python3 logios.py agent services report restic" + options}
           </code>
           <label className="grid gap-1 text-sm text-t2">
-            {macBeta
+            {dashboardBeta
               ? "Import the saved JSON file"
               : "Or import a snapshot list now"}
             <input

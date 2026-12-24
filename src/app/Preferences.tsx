@@ -16,7 +16,7 @@ import {
   Smartphone,
   Terminal,
 } from "lucide-react";
-import { macBeta, selectedSection } from "@/lib/services";
+import { dashboardBeta, linuxBeta, selectedSection } from "@/lib/services";
 import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
@@ -140,10 +140,10 @@ export function Preferences({
               : "Bring over conversations, notes and files"
           }
         >
-          {macBeta ? (
+          {dashboardBeta ? (
             <p>
               FreeScout imports use the full Logios source ZIP on the Docker
-              host. This Mac dashboard keeps its own data separately.
+              host. This dashboard keeps its own data separately.
             </p>
           ) : (
             <FreeScout
@@ -336,18 +336,18 @@ export function Preferences({
           id="phone"
           title="iPhone app"
           detail={
-            macBeta
+            dashboardBeta
               ? "Requires a private server"
               : o.push
                 ? o.devices + " phones · " + o.widgets + " widget subscriptions"
                 : "Pair your phone · Apple push is off"
           }
         >
-          {macBeta ? (
+          {dashboardBeta ? (
             <p>
-              This dashboard runs only on your Mac. To pair an iPhone, use the
-              full source ZIP to set up a private HTTPS server and build the iOS
-              app.
+              This dashboard runs only on this computer. To pair an iPhone, use
+              the full source ZIP to set up a private HTTPS server and build the
+              iOS app.
             </p>
           ) : (
             <>
@@ -398,11 +398,14 @@ export function Preferences({
           title="Usage & machines"
           detail={o.reports ? "Local reports enabled" : "Connect a T3 host"}
         >
-          {macBeta ? (
+          {dashboardBeta ? (
             <p>
               Local T3 reports are optional. To include project names, thread
               titles and usage, quit Logios and run{" "}
-              <code>LOGIOS_T3_DIR="$HOME/.t3" bash "Start Logios.command"</code>{" "}
+              <code>
+                LOGIOS_T3_DIR="$HOME/.t3"{" "}
+                {linuxBeta ? "sh start.sh" : 'bash "Start Logios.command"'}
+              </code>{" "}
               from the beta folder. Launch normally to turn them off.
             </p>
           ) : (

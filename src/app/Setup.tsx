@@ -2,7 +2,12 @@ import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { icons, macBeta, selectedSection } from "@/lib/services";
+import {
+  icons,
+  dashboardBeta,
+  linuxBeta,
+  selectedSection,
+} from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
@@ -402,7 +407,7 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (!settings && (macBeta || data.ready)) {
+      if (!settings && (dashboardBeta || data.ready)) {
         setScreen("app");
         startLiveSync();
         return;
@@ -540,7 +545,12 @@ export function Setup() {
           <form onSubmit={login} className="grid gap-4">
             <h1 className="text-2xl font-medium">Connect to your server</h1>
             <p className="text-t2">
-              {macBeta ? (
+              {linuxBeta ? (
+                <>
+                  Run <code>sh start.sh</code> again to get a private sign-in
+                  link.
+                </>
+              ) : dashboardBeta ? (
                 <>Double-click Start Logios.command to sign in again.</>
               ) : (
                 <>

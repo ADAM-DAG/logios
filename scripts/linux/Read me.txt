@@ -1,0 +1,24 @@
+Logios for Linux • Dashboard beta
+
+Extract the entire ZIP into a writable folder. Open a terminal in the
+Logios folder and run
+
+    sh start.sh
+
+Open the private link in your browser on this machine within one minute.
+Leave the terminal open. Run sh start.sh again for a new sign-in link.
+Keep the link private. Logios listens only on 127.0.0.1, port 8790.
+To choose another port, use LOGIOS_PORT=8791 sh start.sh.
+
+You need Node.js 24 or newer with npm and internet for the first run.
+No Docker, Python or build step is needed. Try pinning a quick note on
+Home. Open Settings with the gear to connect services you already have.
+
+Press Control-C in the original terminal to stop. Your settings and keys
+stay in ~/.local/share/logios-beta, separate from the full installer and
+Docker. Keep that folder and your browser profile private.
+
+For a remote host, Docker, SSH setup or native clients, use the full
+Logios source ZIP. Windows and WSL2 are untested in this beta.
+
+Original code by ADAM DAG. See Logios Files for the license and notices.

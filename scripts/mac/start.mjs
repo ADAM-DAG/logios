@@ -1,4 +1,4 @@
-// Runs next to the prebuilt dashboard in the Mac ZIP.
+// Runs next to the prebuilt dashboard in the Mac and Linux ZIPs.
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { once } from "node:events";
@@ -19,7 +19,9 @@ process.env.LOGIOS_HOME ||= join(homedir(), ".local/share/logios-beta");
 function install() {
   const stamp = "node_modules/.logios-runtime";
   const digest = createHash("sha256")
-    .update(process.versions.modules + process.arch)
+    .update(
+      [process.platform, process.arch, process.versions.modules].join(":"),
+    )
     .update(readFileSync("package.json"))
     .update(readFileSync("package-lock.json"))
     .digest("hex");
@@ -40,7 +42,7 @@ function install() {
   );
   if (result.status !== 0) {
     console.error(
-      "Check your connection and free space, then reopen Start Logios.command.",
+      "Check your connection and free space, then run the launcher again.",
     );
     process.exit(1);
   }
@@ -86,10 +88,18 @@ async function start() {
     }
     console.log("Reopening your running Logios dashboard.");
   }
+  // Keep the sign-in link out of process arguments and redirected logs on Linux.
+  const terminal = process.platform === "linux";
+  if (terminal && !process.stdout.isTTY && !process.env.LOGIOS_NO_BROWSER) {
+    console.log("Run sh start.sh in a private terminal to get a sign-in link.");
+    return;
+  }
   const link = base + "/#ticket=" + issueTicket();
   if (process.env.LOGIOS_NO_BROWSER) return;
-  const result = spawnSync("/usr/bin/open", [link], { stdio: "ignore" });
-  if (result.status !== 0)
+  if (
+    terminal ||
+    spawnSync("/usr/bin/open", [link], { stdio: "ignore" }).status !== 0
+  )
     console.log(
       "Open this private link within one minute. Do not share it.\n" + link,
     );

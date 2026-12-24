@@ -1,10 +1,15 @@
 # Logios beta
 
-**Windows and WSL2 have not been tested in this beta.** Start on a Mac or an x86-64 Linux machine you control. Keep Logios private and use test data first.
+**Windows and WSL2 have not been tested in this beta.** Start on a Mac or Linux machine you control. Keep Logios private and use test data first.
 
 ## Try it
 
-**Mac dashboard ZIP** — Extract the folder and double-click **Start Logios.command**. With Node.js 24+ and npm installed, the launcher fetches the runtime packages once and opens Home. Pin a note, stop with Control-C and reopen to check that the note is still there. Use the gear to connect existing services. The default local port is 8790. This beta uses its own profile in `~/.local/share/logios-beta`.
+**Dashboard ZIPs** — Extract the folder for your platform. You need Node.js 24+ with npm and internet on the first run.
+
+- **Mac** — Double-click **Start Logios.command** to open Home.
+- **Linux** — Run `sh start.sh` in the extracted Logios folder. Open the private terminal link on the same computer within one minute. Run the command again for a fresh link.
+
+Pin a note, stop with Control-C and reopen to check that the note is still there. Use the gear to connect existing services. The default local port is 8790. This beta uses its own profile in `~/.local/share/logios-beta`.
 
 **Full source ZIP** — Use this for Docker, SSH, native clients or development. Neither package includes signed apps, Docker images or model weights.
 
@@ -17,8 +22,9 @@
 | Target | Checked | Still to check |
 | --- | --- | --- |
 | Mac with Apple silicon | Native dashboard, Chrome setup and sign-out, Docker Desktop startup, all ten service checks and Restic recovery | Real accounts, workloads and model downloads on your host |
-| Linux x86-64 | Earlier Docker dashboard install, sign-in, navigation and stop | Repeat a fresh full install with this ZIP |
-| Windows, WSL2 and native ARM Linux | Untested | Installation and day-to-day use |
+| Linux dashboard ZIP | Debian 12 containers on Mac with Node 24, ARM64 and emulated x86-64. Fresh install, terminal sign-in, widget rendering and offline restart. Browser checks in Chrome on Mac. | Native Linux desktop and other distributions |
+| Linux server | Earlier x86-64 Docker dashboard install, sign-in, navigation and stop | Fresh full stack installation and native ARM server coverage |
+| Windows and WSL2 | Untested | Installation and day-to-day use |
 | iPhone dashboard and widget | Simulator builds and the app’s first connection screen | Pairing, alerts and widget updates on a signed physical device |
 | Dictation clients | Mac build and local checks, Flutter tests, Android debug build and iOS simulator build | Recording and transcription with your microphone and paired service |
 

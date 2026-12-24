@@ -1,4 +1,4 @@
-"""Build the small Mac dashboard ZIP without bundling credentials or node_modules."""
+"""Build the small Mac or Linux dashboard ZIP without bundling credentials or node_modules."""
 
 import argparse
 import json
@@ -8,14 +8,15 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MAC = ROOT / "scripts/mac"
+SCRIPTS = ROOT / "scripts"
 APP = "Logios/Logios Files/"
 
 
-def build(output):
+def build(output, platform="mac"):
+    launcher = {"mac": "Start Logios.command", "linux": "start.sh"}[platform]
     with tempfile.TemporaryDirectory(prefix="logios-web-") as web:
         subprocess.run(
-            ["npm", "run", "build", "--", "--mode", "mac-beta", "--outDir", web],
+            ["npm", "run", "build", "--", "--mode", platform + "-beta", "--outDir", web],
             cwd=ROOT,
             check=True,
         )
@@ -33,11 +34,12 @@ def build(output):
             k: v for k, v in lock["packages"].items() if not v.get("dev")
         }
         with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            for name in ("Start Logios.command", "Read me.txt", "AGENTS.md"):
-                z.write(MAC / name, "Logios/" + name)
+            for name in (launcher, "Read me.txt"):
+                z.write(SCRIPTS / platform / name, "Logios/" + name)
+            z.write(SCRIPTS / "mac/AGENTS.md", "Logios/AGENTS.md")
             for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
                 z.write(ROOT / name, APP + name)
-            z.write(MAC / "start.mjs", APP + "start.mjs")
+            z.write(SCRIPTS / "mac/start.mjs", APP + "start.mjs")
             for name, data in (("package.json", package), ("package-lock.json", lock)):
                 z.writestr(APP + name, json.dumps(data, separators=(",", ":")) + "\n")
             for name in files:
@@ -59,4 +61,6 @@ def build(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    build(parser.parse_args().output)
+    parser.add_argument("--platform", choices=("mac", "linux"), default="mac")
+    args = parser.parse_args()
+    build(args.output, args.platform)

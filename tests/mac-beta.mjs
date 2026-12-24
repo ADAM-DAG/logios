@@ -19,7 +19,9 @@ const root = mkdtempSync(join(tmpdir(), "Logios beta test "));
 mkdirSync("build", { recursive: true });
 execFileSync("unzip", ["-q", process.argv[2], "-d", root]);
 const cwd = join(root, "Logios");
-const launcher = join(cwd, "Start Logios.command");
+const linux = existsSync(join(cwd, "start.sh"));
+const launcher = join(cwd, linux ? "start.sh" : "Start Logios.command");
+const label = linux ? "Linux beta" : "Mac beta";
 const modules = join(cwd, "Logios Files/node_modules");
 assert(!existsSync(modules));
 const occupied = createServer((_, res) => res.end('{"ok":true}'));
@@ -43,7 +45,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 let child;
 let output = "";
 const launch = () => {
-  const proc = spawn(launcher, [], {
+  const proc = spawn(linux ? "sh" : launcher, linux ? [launcher] : [], {
     cwd,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -115,7 +117,7 @@ try {
   await note.waitFor();
   await page.locator("[data-splash]").waitFor({ state: "detached" });
   await page.screenshot({
-    path: "build/beta-home.png",
+    path: linux ? "build/linux-home.png" : "build/beta-home.png",
     animations: "disabled",
   });
   const asset = await page.locator('script[type="module"]').getAttribute("src");
@@ -143,16 +145,20 @@ try {
   await page.getByRole("tab", { name: /^Mail/ }).click();
   await page.getByText("Connect your inbox", { exact: true }).waitFor();
   await page.getByRole("tab", { name: "Home" }).click();
-  await note.fill("Mac beta");
+  await note.fill(label);
   await page.getByText("Pin", { exact: true }).click();
-  const widget = page.locator('img[alt="Mac beta"]');
+  const widget = page.getByAltText(label, { exact: true });
   await widget.waitFor();
   await page.waitForFunction(
-    () => document.querySelector('img[alt="Mac beta"]')?.naturalWidth > 0,
+    (label) =>
+      Array.from(document.images).some(
+        (img) => img.alt === label && img.naturalWidth > 0,
+      ),
+    label,
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
-    path: "build/beta-phone.png",
+    path: linux ? "build/linux-phone.png" : "build/beta-phone.png",
     animations: "disabled",
   });
   await page.getByLabel("Services", { exact: true }).click();
@@ -162,6 +168,30 @@ try {
   );
   await page.getByText("Sign out", { exact: true }).click();
   await page.getByLabel("Access key").waitFor();
+  await page
+    .getByText(linux ? "sh start.sh" : "Double-click Start Logios.command")
+    .waitFor();
+  if (linux) {
+    assert(
+      !(await page.locator("body").textContent()).includes(
+        "Start Logios.command",
+      ),
+    );
+    await page.screenshot({
+      path: "build/linux-sign-in.png",
+      animations: "disabled",
+    });
+  }
+  if (linux && process.platform === "linux") {
+    // A second launch under a log collector must not issue or print a ticket.
+    delete env.LOGIOS_NO_BROWSER;
+    output = "";
+    assert.equal((await once(launch(), "close"))[0], 0);
+    assert(output.includes("private terminal"));
+    assert(!output.includes("#ticket="));
+    assert.equal(JSON.parse(readFileSync(ticket)), null);
+    env.LOGIOS_NO_BROWSER = "1";
+  }
   assert.equal((await once(launch(), "exit"))[0], 0);
   await signIn();
   await widget.waitFor();
@@ -173,7 +203,8 @@ try {
   await widget.waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Mac beta passed first use, duplicate launch, offline relaunch, widget persistence and navigation",
+    label +
+      " passed first use, duplicate launch, offline relaunch, widget persistence and navigation",
   );
 } finally {
   if (occupied.listening) occupied.close();
