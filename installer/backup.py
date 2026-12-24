@@ -137,7 +137,13 @@ def describe(raw):
             "No complete stack snapshot. Older dashboard snapshots remain available separately."
         )
     (group,) = records
-    (item,) = group.get("snapshots", ())
+    # Restic can return the latest snapshot for each distinct path set in
+    # one host group. Adding an app changes that set. Compare timestamps
+    # before checking the inventory so we never fall back to an older copy.
+    snapshots = group.get("snapshots", [])
+    if not snapshots:
+        raise RuntimeError("No complete stack snapshot.")
+    item = max(snapshots, key=lambda entry: snapshot_time([entry])["latest"])
     paths = set(item["paths"])
     names = sorted(k for k in VOLUMES if PREFIX + k in paths)
     if (
