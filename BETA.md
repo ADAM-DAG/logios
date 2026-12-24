@@ -1,0 +1,27 @@
+# Logios source beta
+
+**Windows and WSL2 have not been tested in this beta.** Start on a Mac or an x86-64 Linux machine you control. Keep Logios private and use test data first. The ZIP contains source and launchers. It includes no signed apps, Docker images or model weights.
+
+## Try it
+
+1. Extract the entire ZIP and follow [Start here](README.md#start-here). For a quick first look, choose **Dashboard only** with Node.js 24+ and Python 3.9+. You can skip all accounts and model downloads.
+2. Open the dashboard, enter a quick note and visit **Settings**. Use browser Back to return to the note. On a phone, tap **Home** to leave full-screen chat.
+3. For Docker, pick the services you want and check their status. Claim new app accounts privately. A reachable service still needs its own setup. Test chat with a selected model and try a short recording before relying on dictation.
+
+## Platform coverage
+
+| Target | Checked | Still to check |
+| --- | --- | --- |
+| Mac with Apple silicon | Native dashboard, Chrome setup and sign-out, Docker Desktop startup, all ten service checks and Restic recovery | Real accounts, workloads and model downloads on your host |
+| Linux x86-64 | Earlier Docker dashboard install, sign-in, navigation and stop | Repeat a fresh full install with this ZIP |
+| Windows, WSL2 and native ARM Linux | Untested | Installation and day-to-day use |
+| iPhone dashboard and widget | Simulator builds and the app’s first connection screen | Pairing, alerts and widget updates on a signed physical device |
+| Dictation clients | Mac build and local checks, Flutter tests, Android debug build and iOS simulator build | Recording and transcription with your microphone and paired service |
+
+The mail tests use two local TLS inboxes and a local outgoing mail service. They check signed replies, threading and rejection of repeat sends. Chat, photo and push tests use simulated providers. Verify delivery to an inbox and device you control before depending on alerts or replies.
+
+## Upgrades and feedback
+
+Keep the previous source folder and [back up the stack](README.md#stack-backups-and-restore) before changing an existing installation. Store the recovery key separately. If Docker runs out of network ranges, review its networks and address pools with the host owner. Retry the same project after capacity is available. Logios does not prune networks.
+
+For feedback, include the ZIP filename or commit, operating system, installation mode, selected services and steps to reproduce. Describe what you expected and what happened. Leave out personal messages, addresses, screenshots with private data, keys, configuration files and raw logs.
