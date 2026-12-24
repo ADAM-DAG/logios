@@ -127,6 +127,16 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(self.call("apply")["ok"])
         self.run_cli.assert_not_called()
 
+    @patch("installer.agent.inspect_stack", side_effect=lambda plan: plan)
+    def test_apply_passes_planned_automation_port_to_install(self, _inspect_stack):
+        self.checks.return_value.update(port=5679, automation=5679)
+        result = self.call("apply", "--port", "5679", "--services", "core")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["ports"]["automation"], 5680)
+        self.assertEqual(self.run_cli.call_args.args[0], "install")
+        env = self.run_cli.call_args.kwargs.get("env") or {}
+        self.assertEqual(env.get("LOGIOS_N8N_PORT"), "5680")
+
     def test_no_silent_reconfiguration(self):
         self.checks.return_value.update(existing=True, selected=["ai"])
         self.assertEqual(self.call("plan")["services"], ["ai"])

@@ -422,13 +422,10 @@ export function Setup() {
           .catch(() => setScreen("login"));
         return;
       }
-      if (location.hash === "#services" || selectedSection()) {
-        void load(true);
-      }
+      // Re-evaluate the current route on Back and Forward, including a hashless Home.
+      void load();
     }
-    const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
-    if (ticket) handleHash();
-    else void load();
+    handleHash();
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {

@@ -20,10 +20,11 @@ LABELS = {"ai": ("Hermes", "Ollama"), "voice": ("Dictation",), "automation": ("n
 LABELS.update({k: ("Installed " + app["name"],) for k, app in APPS.items()})
 
 
-def run_cli(*args, timeout=3600):
+def run_cli(*args, timeout=3600, env=None):
     return subprocess.run(
         [sys.executable, "logios.py", *args],
         cwd=ROOT,
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -223,7 +224,11 @@ def execute(args):
     command = [plan["action"]]
     if plan["action"] != "start":
         command += ["--services", ",".join(plan["services"]) or "core", "--defer-model"]
-    if run_cli(*command).returncode:
+    env = None
+    if plan["action"] == "install":
+        # A dashboard on 5679 can move the default n8n port even when n8n is off.
+        env = dict(os.environ, LOGIOS_N8N_PORT=str(plan["ports"]["automation"]))
+    if run_cli(*command, env=env).returncode:
         return dict(
             plan,
             ok=False,
