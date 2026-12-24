@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -22,6 +23,8 @@ const cwd = join(root, "Logios");
 const linux = existsSync(join(cwd, "start.sh"));
 const launcher = join(cwd, linux ? "start.sh" : "Start Logios.command");
 const label = linux ? "Linux beta" : "Mac beta";
+const binary = join(cwd, "Logios Files/logios");
+const standalone = existsSync(binary);
 const modules = join(cwd, "Logios Files/node_modules");
 assert(!existsSync(modules));
 const occupied = createServer((_, res) => res.end('{"ok":true}'));
@@ -41,6 +44,20 @@ const env = {
     ? { npm_config_cache: process.env.npm_config_cache }
     : {}),
 };
+if (standalone) {
+  // Ensure the launcher cannot fall back to a globally installed JS runtime.
+  const path = join(root, "bin");
+  mkdirSync(path);
+  for (const program of ["sh", "dirname", "chmod", "vm_stat"]) {
+    const source =
+      program === "sh" || program === "chmod" ? "/bin/" : "/usr/bin/";
+    if (existsSync(source + program))
+      symlinkSync(source + program, join(path, program));
+  }
+  env.PATH = path;
+  env.HOME = root;
+  env.npm_config_offline = "true";
+}
 const browser = await chromium.launch({ channel: "chrome" });
 let child;
 let output = "";
@@ -85,8 +102,9 @@ try {
   await start();
   assert(!existsSync(join(modules, "vite")));
   assert(!existsSync(join(modules, "lucide-react")));
-  assert(existsSync(join(modules, "hono")));
-  const stamp = join(modules, ".logios-runtime");
+  if (standalone) assert(!existsSync(modules));
+  else assert(existsSync(join(modules, "hono")));
+  const stamp = standalone ? binary : join(modules, ".logios-runtime");
   const installed = statSync(stamp).mtimeMs;
   const page = await browser.newPage({
     viewport: { width: 1280, height: 840 },
@@ -204,6 +222,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     label +
+      (standalone ? " standalone" : "") +
       " passed first use, duplicate launch, offline relaunch, widget persistence and navigation",
   );
 } finally {

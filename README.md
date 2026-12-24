@@ -10,12 +10,14 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ### Mac and Linux dashboard ZIPs
 
-Extract the ZIP for your computer. You need Node.js 24+ with npm and internet for the first launch. The dashboard connects to services you already have. For Docker, SSH setup and native clients, use the full source ZIP below.
+For the easiest start, choose the **standalone ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. Linux builds use glibc. On Linux, `uname -m` reports `x86_64` for the x64 download and `aarch64` for ARM64. Extract the entire folder in a private, writable location. The first launch unpacks the runtime files locally and works offline. You do not need to install Node.js, npm, Deno, Python, Docker or Rust.
+
+The **small ZIP** uses Node.js 24+ with npm and needs internet for its first launch. Both editions connect to services you already have. For Docker, SSH setup and native clients, use the full source ZIP below.
 
 - **Mac** — Double-click **Start Logios.command** to sign in and open Home. If Finder blocks the unsigned script, open Terminal in the extracted folder and run `bash "Start Logios.command"`.
 - **Linux** — Open a terminal in the extracted Logios folder and run `sh start.sh`. Open the private link in a browser on the same computer within one minute. Run the command again for a new link. The launcher shows links only in an interactive terminal.
 
-Keep the terminal open and press Control-C to stop. The dashboard listens on `127.0.0.1:8790` and keeps its own data in `~/.local/share/logios-beta`.
+Keep the terminal open and press Control-C to stop. Both dashboard ZIPs listen on `127.0.0.1:8790` and share the profile in `~/.local/share/logios-beta`. Stop the current dashboard before switching editions.
 
 ### Full source ZIP
 
@@ -307,14 +309,28 @@ The board does not mount Docker's socket. Configured services receive the data s
 
 ## Development
 
-To package a dashboard, run `npm ci` in a clean Git checkout. Choose a new output filename for each build. Both ZIPs include the prebuilt web app, the server, a runtime-only lockfile and license notices.
+### Build a dashboard ZIP
+
+Run `npm ci` in a clean Git checkout with Node 24+ and npm. Choose a new output filename for each build. These tools run on the build machine.
+
+The standalone builds also use [Deno](https://deno.com/) (tested with 2.9.8). The packager selects the target architecture's renderer and compiles the JavaScript backend, web assets and runtime dependencies into a self-extracting executable. The dashboard runs locally without a package manager. Rebuild the ZIP to update the bundled runtime.
+
+```sh
+python3 scripts/standalone.py mac-arm64 /tmp/Logios-Mac-arm64.zip
+python3 scripts/standalone.py linux-x64 /tmp/Logios-Linux-x64.zip
+python3 scripts/standalone.py linux-arm64 /tmp/Logios-Linux-arm64.zip
+```
+
+For the smaller download that uses an existing Node installation, use one of these commands.
 
 ```sh
 python3 scripts/mac_beta.py /tmp/Logios-Mac.zip
 python3 scripts/mac_beta.py --platform linux /tmp/Logios-Linux.zip
 ```
 
-With Chrome installed, test either ZIP with `node tests/mac-beta.mjs /tmp/Logios-Linux.zip` or substitute the Mac path. This uses a fresh profile and a temporary loopback port. To check Linux terminal sign-in, extract the Linux ZIP on Linux and run `sh start.sh` in a private terminal. Open the link once, pin a note and restart offline. Confirm that the note remains and that a second launch provides a fresh link.
+On a matching computer with Chrome, test an archive with `node tests/mac-beta.mjs /tmp/Logios-Mac-arm64.zip`, substituting the ZIP path. The test uses a fresh profile and a temporary loopback port. For standalone launches it restricts the child process's PATH to shell utilities. To check Linux terminal sign-in, run `sh start.sh` in a private terminal, open the link, pin a note and restart offline. Confirm that the note remains and that a second launch provides a fresh link.
+
+### Source checks
 
 Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 
