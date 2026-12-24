@@ -231,7 +231,9 @@ export default function CommandPalette() {
   }, [ids, value]);
 
   // Remember what had focus at the moment the palette was asked to open, before cmdk's input steals it.
-  const returnTo = useRef<HTMLElement | null>(null);
+  const returnTo = useRef<HTMLElement | null>(
+    open && document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
   useEffect(
     () =>
       useStore.subscribe((state, prev) => {

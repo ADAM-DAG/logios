@@ -1,5 +1,6 @@
 """A short-lived, loopback-only installer. Docker access stays on the host."""
 
+import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -163,6 +164,49 @@ def step(title):
     STATUS["steps"] = [*STATUS["steps"], title]
 
 
+def build_preview(node):
+    """Reuse the local dashboard only when both inputs and built files match."""
+    modules = ROOT / "node_modules"
+    stamp = modules / ".logios-preview"
+
+    def digest(paths):
+        result = hashlib.sha256()
+        for path in sorted(paths):
+            if path.is_file() and not path.is_symlink():
+                result.update(str(path.relative_to(ROOT)).encode())
+                result.update(hashlib.sha256(path.read_bytes()).digest())
+        return result.hexdigest()
+
+    def signature():
+        inputs = (
+            "package.json", "package-lock.json", "node_modules/.package-lock.json",
+            "vite.config.ts", "tsconfig.json", "index.html", "NOTICE", "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+        )
+        parts = [node, platform.system(), platform.machine()]
+        parts.append(digest(ROOT / name for name in inputs))
+        for folder in ("src", "public", "dist"):
+            parts.append(digest((ROOT / folder).rglob("*")))
+        return "\n".join(parts).encode()
+
+    if (
+        stamp.is_file()
+        and (ROOT / "dist/index.html").is_file()
+        and (modules / "hono/package.json").is_file()
+        and not any(ROOT.glob(".env*"))
+        and stamp.read_bytes() == signature()
+    ):
+        step("Using the existing dashboard build")
+        return
+    step("Installing dashboard dependencies")
+    npm = shutil.which("npm")
+    command = ["install", "--no-save"] if modules.exists() else ["ci"]
+    run(npm, *command, "--prefer-offline", "--no-fund", "--no-audit", "--ignore-scripts")
+    step("Building the dashboard")
+    run(npm, "run", "build")
+    stamp.write_bytes(signature())
+
+
 def run(*cmd, env=None, capture=False, timeout=3600):
     result = subprocess.run(
         cmd,
@@ -287,14 +331,7 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
             elif "LOGIOS_T3_DIR" not in os.environ:
                 PREVIEW.pop("LOGIOS_T3_DIR", None)
             PREVIEW["PORT"] = str(board)
-            step("Installing dashboard dependencies")
-            npm = shutil.which("npm")
-            command = (
-                ["install", "--no-save"] if (ROOT / "node_modules").exists() else ["ci"]
-            )
-            run(npm, *command, "--no-fund", "--no-audit", "--ignore-scripts")
-            step("Building the dashboard")
-            run(npm, "run", "build")
+            build_preview(host["node"])
             step("Starting the local server")
             CHILD = subprocess.Popen(
                 ["node", "server/index.mjs"], cwd=ROOT, env=PREVIEW

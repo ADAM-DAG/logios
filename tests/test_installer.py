@@ -4,7 +4,9 @@ import io
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import installer
@@ -64,6 +66,28 @@ class SetupTests(unittest.TestCase):
         settings = patch.object(installer, "settings", return_value={})
         settings.start()
         self.addCleanup(settings.stop)
+
+    def test_preview_reuses_only_an_unchanged_build(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(installer, "run") as run:
+            root = Path(tmp)
+            for name in ("node_modules/hono/package.json", "src/main.tsx", "dist/index.html",
+                         "dist/assets/app.js", "package-lock.json"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("before")
+            with patch.object(installer, "ROOT", root):
+                installer.build_preview("24")
+                self.assertEqual(run.call_count, 2)
+                run.reset_mock()
+                installer.build_preview("24")
+                run.assert_not_called()
+                for name in ("src/main.tsx", "dist/assets/app.js", "package-lock.json"):
+                    (root / name).write_text("after")
+                    installer.build_preview("24")
+                    self.assertEqual(run.call_count, 2)
+                    run.reset_mock()
+                installer.build_preview("26")
+                self.assertEqual(run.call_count, 2)
 
     def test_installer_handoff_uses_only_selected_and_healthy_apps(self):
         self.cli.return_value = "Installed Gitea up\nInstalled Restic up\nInstalled Vikunja up\nInstalled Uptime Kuma down\n"

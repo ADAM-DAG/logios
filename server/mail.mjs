@@ -1,9 +1,6 @@
-import { ImapFlow } from "imapflow";
-import { simpleParser } from "mailparser";
 import { createHash } from "node:crypto";
 
 import { state, persist, read } from "./state.mjs";
-import { createTransport } from "nodemailer";
 
 const cache = new WeakMap();
 export function inbox(settings) {
@@ -70,6 +67,7 @@ export async function connectMail(input, settings) {
       password: input.smtpSecret || settings.secret,
       from: settings.user,
     };
+    const { createTransport } = await import("nodemailer");
     const transport = createTransport({
       host: smtp.host,
       port: 465,
@@ -100,6 +98,10 @@ export function disconnectMail(id) {
   return true;
 }
 async function load({ host, user, secret }) {
+  const [{ ImapFlow }, { simpleParser }] = await Promise.all([
+    import("imapflow"),
+    import("mailparser"),
+  ]);
   const client = new ImapFlow({
     host,
     port: 993,

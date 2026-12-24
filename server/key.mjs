@@ -1,4 +1,4 @@
-import { key, randomKey, save, state } from "./state.mjs";
+import { issueTicket, key, randomKey, save, state } from "./state.mjs";
 if (process.argv[2] === "rotate") {
   save("setup-ticket", null);
   save("web-push.json", null);
@@ -14,8 +14,4 @@ if (process.argv[2] === "trust") {
 }
 if (process.argv[2] === "revoke") save("trusted", null);
 
-if (process.argv[2] === "ticket") {
-  const token = randomKey();
-  save("setup-ticket", { token, until: Date.now() + 60000 });
-  console.log(token);
-}
+if (process.argv[2] === "ticket") console.log(issueTicket());

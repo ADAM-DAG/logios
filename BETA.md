@@ -1,8 +1,12 @@
-# Logios source beta
+# Logios beta
 
-**Windows and WSL2 have not been tested in this beta.** Start on a Mac or an x86-64 Linux machine you control. Keep Logios private and use test data first. The ZIP contains source and launchers. It includes no signed apps, Docker images or model weights.
+**Windows and WSL2 have not been tested in this beta.** Start on a Mac or an x86-64 Linux machine you control. Keep Logios private and use test data first.
 
 ## Try it
+
+**Mac dashboard ZIP** — Extract the folder and double-click **Start Logios.command**. With Node.js 24+ and npm installed, the launcher fetches the runtime packages once and opens Home. Pin a note, stop with Control-C and reopen to check that the note is still there. Use the gear to connect existing services. The default local port is 8790. This beta uses its own profile in `~/.local/share/logios-beta`.
+
+**Full source ZIP** — Use this for Docker, SSH, native clients or development. Neither package includes signed apps, Docker images or model weights.
 
 1. Extract the entire ZIP and follow [Start here](README.md#start-here). For a quick first look, choose **Dashboard only** with Node.js 24+ and Python 3.9+. You can skip all accounts and model downloads.
 2. Open the dashboard, enter a quick note and visit **Settings**. Use browser Back to return to the note. On a phone, tap **Home** to leave full-screen chat.

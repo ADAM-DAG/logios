@@ -12,6 +12,7 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cardId, customId, editTarget, provider } from "./providers.mjs";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
@@ -115,6 +116,10 @@ app.post("/api/logout", (c) => {
   return c.json({ ok: true });
 });
 app.get("/api/services", async (c) => {
+  // The dashboard will probe the providers for its snapshot. Avoid probing
+  // twice in series on every visit when setup is already complete.
+  if (state.ready && c.req.query("startup") === "1")
+    return c.json({ ready: true });
   const all = await services(c.req.query("fresh") === "1");
   return c.json({
     ready: !!state.ready,
@@ -437,8 +442,19 @@ app.post("/v1/audio/transcriptions", (c) => {
   return transcribe(c);
 });
 attach(app);
-app.use("*", serveStatic({ root: "./dist" }));
-serve({
+app.use("/assets/*", compress());
+app.use(
+  "*",
+  serveStatic({
+    root: "./dist",
+    onFound(_path, c) {
+      // Only the content-hashed Vite bundles can outlive a deployment.
+      if (/^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(c.req.path))
+        c.header("Cache-Control", "private, max-age=31536000, immutable");
+    },
+  }),
+);
+export const server = serve({
   fetch: app.fetch,
   hostname: process.env.HOST || "127.0.0.1",
   port: Number(process.env.PORT || 8787),

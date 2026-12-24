@@ -4,9 +4,13 @@ Created by ADAM DAG
 
 A single-owner dashboard for a private server. Run a local AI assistant, read mail, dictate a message and see which services are reachable. The web app, SwiftUI dashboard, Mac push-to-talk app, Flutter recorder and speech servers live here together.
 
-**Source beta. Windows and WSL2 are untested.** Run Logios on localhost or behind private HTTPS for one owner. Read the [beta notes](BETA.md) for what has been tested and what still needs a real device or account.
+**Beta. Windows and WSL2 are untested.** Run Logios on localhost or behind private HTTPS for one owner. Read the [beta notes](BETA.md) for what has been tested and what still needs a real device or account.
 
 ## Start here
+
+**Trying the Mac dashboard ZIP?** Extract it and double-click **Start Logios.command**. It needs Node.js 24+ with npm. The first launch installs runtime packages, signs you in and opens Home. Keep Terminal open and press Control-C to stop. If Finder blocks the unsigned script, open Terminal in the extracted folder and run `bash "Start Logios.command"`. The Mac beta keeps its own data in `~/.local/share/logios-beta`. You can connect services you already have. For Docker, SSH setup and native clients, use the full source ZIP below.
+
+### Full source ZIP
 
 Start by choosing who guides you.
 
@@ -295,6 +299,8 @@ The owner key grants full access. Service credentials, push tokens and drafts ar
 The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Use [stack backups](#stack-backups-and-restore) to save the private configuration and managed volumes together. Keep your backups encrypted. No installer step removes a volume.
 
 ## Development
+
+To package the Mac dashboard, run `npm ci`, then `python3 scripts/mac_beta.py /tmp/Logios-Mac.zip` from a clean Git checkout. Choose a new output filename. The script builds the web app, packages the server with a runtime-only lockfile and includes the notices. On a Mac with Chrome, test the ZIP with `node tests/mac-beta.mjs /tmp/Logios-Mac.zip`. This uses a fresh profile and a temporary loopback port.
 
 Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 

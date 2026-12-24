@@ -1,7 +1,6 @@
 import { queueHistoryCopy } from "./history.mjs";
 import { smtpFor } from "./mail.mjs";
 import { createPublicKey, verify, createHash } from "node:crypto";
-import { createTransport } from "nodemailer";
 import { state, persist, read, randomKey } from "./state.mjs";
 import { complete } from "./chat.mjs";
 
@@ -112,6 +111,7 @@ export function attachDrafts(app) {
       // Consume the signed revision before any network I/O. Never automatically retry a send.
       draft.base = randomKey();
       persist();
+      const { createTransport } = await import("nodemailer");
       const transport = createTransport({
         host: smtp.host,
         port: 465,

@@ -1,8 +1,8 @@
 import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
-import { useState, useEffect, type FormEvent } from "react";
-import { icons, selectedSection } from "@/lib/services";
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import { icons, macBeta, selectedSection } from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
@@ -379,11 +379,22 @@ export function Setup() {
     );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
   async function load(force = false, fresh = false) {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    const settings =
+      force || location.hash === "#services" || selectedSection();
     setBusy(true);
     try {
       const res = await fetch(
-        fresh ? "/api/services?fresh=1" : "/api/services",
+        fresh
+          ? "/api/services?fresh=1"
+          : settings
+            ? "/api/services"
+            : "/api/services?startup=1",
+        { signal: request.signal },
       );
       if (res.status === 401) {
         setScreen("login");
@@ -391,25 +402,20 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
+      if (!settings && (macBeta || data.ready)) {
+        setScreen("app");
+        startLiveSync();
+        return;
+      }
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
       setPrefs(data.preferences);
-      if (
-        force ||
-        !data.ready ||
-        location.hash === "#services" ||
-        selectedSection()
-      )
-        setScreen("services");
-      else {
-        setScreen("app");
-        startLiveSync();
-      }
+      setScreen("services");
     } catch {
-      setScreen("retry");
+      if (!request.signal.aborted) setScreen("retry");
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) setBusy(false);
     }
   }
   useEffect(() => {
@@ -429,6 +435,7 @@ export function Setup() {
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {
+      pending.current?.abort();
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("logios:settings", handleHash);
     };
@@ -533,9 +540,15 @@ export function Setup() {
           <form onSubmit={login} className="grid gap-4">
             <h1 className="text-2xl font-medium">Connect to your server</h1>
             <p className="text-t2">
-              Reopen the installer for automatic sign-in or run{" "}
-              <code className="text-t1">python3 logios.py key</code> on your
-              server.
+              {macBeta ? (
+                <>Double-click Start Logios.command to sign in again.</>
+              ) : (
+                <>
+                  Reopen the installer for automatic sign-in or run{" "}
+                  <code className="text-t1">python3 logios.py key</code> on your
+                  server.
+                </>
+              )}
             </p>
             <input
               required

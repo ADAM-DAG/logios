@@ -16,7 +16,7 @@ import {
   Smartphone,
   Terminal,
 } from "lucide-react";
-import { selectedSection } from "@/lib/services";
+import { macBeta, selectedSection } from "@/lib/services";
 import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
@@ -140,11 +140,18 @@ export function Preferences({
               : "Bring over conversations, notes and files"
           }
         >
-          <FreeScout
-            history={o.history}
-            dashboard={o.dashboardOnly}
-            refresh={refresh}
-          />
+          {macBeta ? (
+            <p>
+              FreeScout imports use the full Logios source ZIP on the Docker
+              host. This Mac dashboard keeps its own data separately.
+            </p>
+          ) : (
+            <FreeScout
+              history={o.history}
+              dashboard={o.dashboardOnly}
+              refresh={refresh}
+            />
+          )}
         </Section>
         <Section
           id="schedule"
@@ -329,62 +336,83 @@ export function Preferences({
           id="phone"
           title="iPhone app"
           detail={
-            o.push
-              ? o.devices + " phones · " + o.widgets + " widget subscriptions"
-              : "Pair your phone · Apple push is off"
+            macBeta
+              ? "Requires a private server"
+              : o.push
+                ? o.devices + " phones · " + o.widgets + " widget subscriptions"
+                : "Pair your phone · Apple push is off"
           }
         >
-          <p>
-            Build the app in apps/ios with your signing team. In the app, enter
-            your private HTTPS address and the access key from{" "}
-            <code>python3 logios.py key</code>.
-          </p>
-          <p>
-            {o.trusted
-              ? "A phone is trusted for sending mail."
-              : "To enable sending, compare the ID on your phone before running python3 logios.py trust --phone PHONE_ID."}
-          </p>
-          {!o.push && (
+          {macBeta ? (
             <p>
-              For native alerts, widgets and Live Activities, use your own Apple
-              signing team and APNs key. Follow apps/ios/README.md. Web
-              notifications work without these credentials.
+              This dashboard runs only on your Mac. To pair an iPhone, use the
+              full source ZIP to set up a private HTTPS server and build the iOS
+              app.
             </p>
+          ) : (
+            <>
+              <p>
+                Build the app in apps/ios with your signing team. In the app,
+                enter your private HTTPS address and the access key from{" "}
+                <code>python3 logios.py key</code>.
+              </p>
+              <p>
+                {o.trusted
+                  ? "A phone is trusted for sending mail."
+                  : "To enable sending, compare the ID on your phone before running python3 logios.py trust --phone PHONE_ID."}
+              </p>
+              {!o.push && (
+                <p>
+                  For native alerts, widgets and Live Activities, use your own
+                  Apple signing team and APNs key. Follow apps/ios/README.md.
+                  Web notifications work without these credentials.
+                </p>
+              )}
+              <div>
+                <Button
+                  disabled={!o.push || !o.devices}
+                  onClick={async () => {
+                    try {
+                      const result = await change("push/test");
+                      status(
+                        "Apple accepted " +
+                          result.sent +
+                          " of " +
+                          o.devices +
+                          " alerts.",
+                      );
+                    } catch {
+                      status("Could not send test.");
+                    }
+                  }}
+                >
+                  Send iPhone test
+                </Button>
+              </div>
+              <p role="status">{push}</p>
+            </>
           )}
-          <div>
-            <Button
-              disabled={!o.push || !o.devices}
-              onClick={async () => {
-                try {
-                  const result = await change("push/test");
-                  status(
-                    "Apple accepted " +
-                      result.sent +
-                      " of " +
-                      o.devices +
-                      " alerts.",
-                  );
-                } catch {
-                  status("Could not send test.");
-                }
-              }}
-            >
-              Send iPhone test
-            </Button>
-          </div>
-          <p role="status">{push}</p>
         </Section>
         <Section
           id="reports"
           title="Usage & machines"
           detail={o.reports ? "Local reports enabled" : "Connect a T3 host"}
         >
-          <p>
-            To share usage and limits with Docker, follow the host report
-            instructions in the README. Run{" "}
-            <code>node server/report.mjs --watch</code> on your T3 machine. Add{" "}
-            <code>--tailscale</code> to include visible devices.
-          </p>
+          {macBeta ? (
+            <p>
+              Local T3 reports are optional. To include project names, thread
+              titles and usage, quit Logios and run{" "}
+              <code>LOGIOS_T3_DIR="$HOME/.t3" bash "Start Logios.command"</code>{" "}
+              from the beta folder. Launch normally to turn them off.
+            </p>
+          ) : (
+            <p>
+              To share usage and limits with Docker, follow the host report
+              instructions in the README. Run{" "}
+              <code>node server/report.mjs --watch</code> on your T3 machine.
+              Add <code>--tailscale</code> to include visible devices.
+            </p>
+          )}
         </Section>
         <Section id="about" title="About Logios" detail="Created by ADAM DAG">
           <p>

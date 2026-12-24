@@ -4,7 +4,7 @@ import { useStore, mailCount, threadsBy } from "@/lib/store";
 import type { Route } from "@/lib/types";
 import { Button, IconButton, Kbd, Mark, Segmented, Wordmark, type SegmentedItem } from "@/ui";
 
-export function TopBar() {
+export function TopBar({ preload }: { preload: (route: Route) => void }) {
   const route = useStore((s) => s.route);
   const go = useStore((s) => s.go);
   const chatOpen = useStore((s) => s.chatOpen);
@@ -28,7 +28,7 @@ export function TopBar() {
       </button>
 
       <nav className="absolute left-1/2 -translate-x-1/2 max-sm:hidden">
-        <Segmented items={tabs} value={route} onChange={go} />
+          <Segmented items={tabs} value={route} onChange={go} onIntent={preload} />
       </nav>
 
       <div className="ml-auto flex items-center gap-1.5">

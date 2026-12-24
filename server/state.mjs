@@ -13,6 +13,11 @@ if (
 }
 mkdirSync(home, { recursive: true, mode: 0o700 });
 export const randomKey = () => randomBytes(32).toString("hex");
+export function issueTicket() {
+  const token = randomKey();
+  save("setup-ticket", { token, until: Date.now() + 60000 });
+  return token;
+}
 export function save(name, value) {
   const file = join(home, name);
   const tmp = file + "." + randomKey();

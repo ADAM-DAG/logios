@@ -1,9 +1,10 @@
 import { ECDH, randomUUID } from "node:crypto";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import { generateVAPIDKeys, sendNotification } from "web-push";
+import { createRequire } from "node:module";
 import { read, save } from "./state.mjs";
 
 const file = "web-push.json";
+const require = createRequire(import.meta.url);
 const cookie = "logios_browser";
 const contact =
   process.env.LOGIOS_PUSH_CONTACT || "https://github.com/ADAM-DAG/logios";
@@ -12,6 +13,7 @@ const contact =
 function store() {
   const saved = read(file, null);
   if (saved) return saved;
+  const { generateVAPIDKeys } = require("web-push");
   const data = { keys: generateVAPIDKeys(), browsers: [] };
   save(file, data);
   return data;
@@ -76,6 +78,7 @@ export function forgetBrowser(c) {
 
 async function deliver(browser, keys, body, route) {
   try {
+    const { sendNotification } = require("web-push");
     await sendNotification(
       browser.subscription,
       JSON.stringify({ body, route }),
