@@ -2,7 +2,15 @@ import { MailboxSettings, type Mailbox } from "./MailboxSettings";
 import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
-import { Fragment, useState, useEffect, useRef, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  Fragment,
+  useState,
+  useEffect,
+  useRef,
+  type FormEvent,
+} from "react";
 import {
   dashboardBeta,
   linuxBeta,
@@ -16,11 +24,23 @@ import { Preferences, type Options } from "./Preferences";
 import { SetupTour, type TourStart } from "./SetupTour";
 import { ProviderForm } from "./ProviderForm";
 import { ServiceButton, configured } from "./ServiceButton";
-import { AgentSetup } from "./AgentSetup";
+
+import { SetupStart } from "./SetupStart";
+import { machineBridge } from "./Machines";
 import { SetupAssistant } from "./SetupAssistant";
-import { currentPlan, tools, canInstall, type Plan } from "./agentPlan";
+import {
+  currentPlan,
+  tools,
+  canInstall,
+  validHost,
+  type Plan,
+} from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
+
+const AgentSetup = lazy(async () => ({
+  default: (await import("./AgentSetup")).AgentSetup,
+}));
 
 type Service = IntegrationItem & {
   mailboxes?: Mailbox[];
@@ -140,9 +160,43 @@ function Connection({
 export function Setup() {
   const [screen, setScreen] = useState("loading");
   const [agentPlan, setAgentPlan] = useState<Plan>();
-  const [tour, setTour] = useState<
-    TourStart | "suggest" | "suggestFromSettings" | null
-  >(null);
+  const [tour, setTour] = useState<TourStart | "suggest" | null>(null);
+  const [previous, setPrevious] = useState<TourStart | null>(null);
+  const [assistant, setAssistant] = useState("");
+  const [provider, setProvider] = useState("");
+  const [preferred, setPreferred] = useState("");
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => {
+    if (!macApp || screen !== "services" || (tour && tour !== "start")) return;
+    let active = true;
+    function refresh() {
+      machineBridge()
+        ?.postMessage({ action: "listStacks", value: "" })
+        .then((reply) => {
+          if (!active) return;
+          setPreferred(
+            reply.startup && validHost(reply.startup) ? reply.startup : "",
+          );
+          setHosts(reply.hosts?.filter(validHost) ?? []);
+        })
+        .catch(() => {});
+    }
+    refresh();
+    window.addEventListener("logios:machines", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("logios:machines", refresh);
+    };
+  }, [screen, tour]);
+  function suggest(id = "") {
+    setPrevious(tour === "suggest" ? null : tour);
+    setProvider(id);
+    setTour("suggest");
+  }
+  async function saveDefaults(id: string, chat: boolean, mail: boolean) {
+    await change("models/setup", { id, chat, mail }, "PUT");
+    await load(true);
+  }
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
@@ -209,7 +263,9 @@ export function Setup() {
         startLiveSync();
         return;
       }
-      if (!force) setTour(macApp && !settings && !data.ready ? "tools" : null);
+      if (!force) {
+        setTour(macApp && !settings && !data.ready ? "start" : null);
+      }
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
@@ -234,11 +290,19 @@ export function Setup() {
       // Re-evaluate the current route on Back and Forward, including a hashless Home.
       void load();
     }
+    function openSetup() {
+      if (!macApp || document.querySelector('[role="dialog"]')) return;
+      setTour("start");
+      setError("");
+      void load(true);
+    }
     handleHash();
+    window.addEventListener("logios:setup", openSetup);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {
       pending.current?.abort();
+      window.removeEventListener("logios:setup", openSetup);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("logios:settings", handleHash);
     };
@@ -306,9 +370,17 @@ export function Setup() {
   }
   if (screen === "app") return <App />;
   const setup = screen === "services" && macApp ? tour : null;
-  const suggesting = setup === "suggest" || setup === "suggestFromSettings";
-  const touring = !suggesting && setup;
-  const plan = agentPlan ?? currentPlan(ai);
+  const suggesting = setup === "suggest";
+  const touring = !suggesting && setup !== "start" && setup;
+  const plan = agentPlan ?? {
+    ...currentPlan(ai),
+    ...(preferred
+      ? { host: preferred, server: true, defaultServer: true }
+      : {}),
+  };
+  const model = ai?.models.find(
+    (m) => m.id === assistant && !(m.id === "hermes" && ai.needsStarter),
+  );
   function installer(item: Service) {
     if (!macApp || configured(item) || !canInstall(item.id)) return;
     return () => {
@@ -316,7 +388,11 @@ export function Setup() {
         ...plan,
         choices: {
           ...plan.choices,
-          [item.id]: plan.choices[item.id] === "ssh" ? "ssh" : "mac",
+          [item.id]:
+            plan.choices[item.id] === "ssh" ||
+            (!plan.choices[item.id] && plan.defaultServer)
+              ? "ssh"
+              : "mac",
         },
       });
       setTour("configure");
@@ -489,7 +565,7 @@ export function Setup() {
             {ai && (
               <SetupGuide
                 items={items}
-                assist={() => setTour("suggestFromSettings")}
+                assist={() => suggest()}
                 ai={ai}
                 first={first}
                 resume={
@@ -694,13 +770,41 @@ export function Setup() {
   );
   return (
     <>
+      {setup === "start" && ai && (
+        <SetupStart
+          plan={plan}
+          hosts={hosts}
+          change={setAgentPlan}
+          ai={ai}
+          assist={suggest}
+          manual={() => {
+            setAssistant("");
+            setTour("tools");
+          }}
+          settings={() => showSettings()}
+          tutorial={() => {
+            setPrevious("start");
+            setTour("note");
+          }}
+          busy={busy}
+          error={error}
+          finish={() => void leave()}
+        />
+      )}
       {suggesting && ai && (
         <SetupAssistant
           ai={ai}
           catalog={tools(items)}
           plan={plan}
-          back={() => setTour(setup === "suggest" ? "tools" : null)}
+          initialProvider={provider}
+          reviewing={previous === "configure"}
+          useModel={(id) => {
+            setAssistant(id);
+            setTour(previous === "configure" ? "configure" : "tools");
+          }}
+          back={() => setTour(previous)}
           manual={() => {
+            setAssistant("");
             setTour("tools");
           }}
           connect={(provider) => {
@@ -730,11 +834,9 @@ export function Setup() {
               throw Error(data.error || "Could not suggest tools. Try again.");
             return data.features;
           }}
-          apply={async (id, chat, mail) => {
-            await change("models/setup", { id, chat, mail }, "PUT");
-            await load(true);
-          }}
-          accept={(draft) => {
+          apply={saveDefaults}
+          accept={(draft, id) => {
+            setAssistant(id);
             setAgentPlan(draft);
             setTour("configure");
           }}
@@ -743,27 +845,43 @@ export function Setup() {
       {touring &&
         (touring === "note" ? (
           <SetupTour
-            back={() => setTour("tools")}
+            back={() => setTour(previous === "start" ? "start" : "tools")}
             open={showSettings}
             finish={() => void leave()}
             busy={busy}
             error={error}
           />
         ) : (
-          <AgentSetup
-            step={touring}
-            go={setTour}
-            items={items}
-            plan={plan}
-            assist={() => setTour("suggest")}
-            tutorial={() => setTour("note")}
-            change={setAgentPlan}
-            settings={() => showSettings()}
-            editor={editor}
-            finish={() => void leave()}
-            busy={busy}
-            error={error}
-          />
+          <Suspense
+            fallback={
+              <p role="status" className="p-6 text-t2">
+                Loading tools…
+              </p>
+            }
+          >
+            <AgentSetup
+              step={touring}
+              go={setTour}
+              items={items}
+              plan={plan}
+              assist={() =>
+                suggest(model?.id.split(":")[0].replace(/^local$/, "ollama"))
+              }
+              model={model}
+              routes={ai?.routes}
+              saveDefaults={saveDefaults}
+              tutorial={() => {
+                setPrevious("tools");
+                setTour("note");
+              }}
+              change={setAgentPlan}
+              settings={() => showSettings()}
+              editor={editor}
+              finish={() => void leave()}
+              busy={busy}
+              error={error}
+            />
+          </Suspense>
         ))}
       {settingsPage}
     </>

@@ -578,6 +578,70 @@ pub(super) fn suggestions(answer: &str) -> Option<Vec<&str>> {
     .then_some(list)
 }
 
+// The model can resolve undecided connections. Targets, commands, downloads,
+// credentials and existing preferences never come from the model.
+fn setup_tasks(tasks: &V) -> bool {
+    tasks.as_object().is_some_and(|map| {
+        !map.is_empty()
+            && map.iter().all(|(tool, mode)| {
+                let docker = matches!(
+                    tool.as_str(),
+                    "gitea"
+                        | "kuma"
+                        | "vikunja"
+                        | "homeassistant"
+                        | "restic"
+                        | "n8n"
+                        | "ollama"
+                        | "hermes"
+                        | "speech"
+                );
+                let known = docker
+                    || matches!(
+                        tool.as_str(),
+                        "models"
+                            | "email"
+                            | "mail"
+                            | "writing"
+                            | "notifications"
+                            | "github"
+                            | "enkrio"
+                            | "proxmox"
+                            | "custom"
+                            | "compatible"
+                    );
+                known
+                    && match st(mode) {
+                        "choose" | "install" => docker,
+                        "model" => matches!(tool.as_str(), "models" | "email"),
+                        "keep" | "connect" | "manual" => true,
+                        _ => false,
+                    }
+            })
+    })
+}
+
+fn setup_actions(tasks: &V, text: &str) -> Option<V> {
+    let raw = text.trim();
+    let raw = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(raw);
+    let response: V = serde_json::from_str(raw.trim()).ok()?;
+    let choices = response.as_object()?;
+    let input = tasks.as_object()?;
+    (choices.len() == input.len()
+        && input.iter().all(|(tool, mode)| {
+            if mode == "choose" {
+                matches!(st(&response[tool]), "install" | "connect")
+            } else {
+                &response[tool] == mode
+            }
+        }))
+    .then_some(response)
+}
+
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     let d = a.data();
@@ -642,6 +706,30 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 Ok(())
             })?;
             ok()
+        }
+        ("POST", ["models", "setup-plan"]) if a.local_plan => {
+            let note = st(&v["note"]).trim();
+            let tasks = &v["tasks"];
+            let id = st(&v["id"]);
+            if id.is_empty() || note.chars().count() > 600 || !setup_tasks(tasks) {
+                return fail(422, "Review your tools and model before continuing.");
+            }
+            let Ok(model) = select(a, &d, "setup", Some(id)).await else {
+                return fail(422, "Reconnect the setup model or choose another.");
+            };
+            let prompt = format!(
+                "Plan a Logios installation. Do not call tools. Return only the same JSON object with every 'choose' value replaced by 'install' for a new Docker service or 'connect' when the user has that service already. Default to install. Preserve all other values and keys exactly. No commands or explanations. Tasks: {tasks}\nUser preferences: {note}"
+            );
+            let Ok(answer) = generate(a, &model, &prompt, Some(&uid()), &[], None).await else {
+                return fail(422, "No reply. Check the provider or continue manually.");
+            };
+            let Some(actions) = setup_actions(tasks, &answer) else {
+                return fail(
+                    422,
+                    "The reply didn’t match your selection. Retry or continue manually.",
+                );
+            };
+            reply(json!({"actions":actions}))
         }
         ("POST", ["models", "setup"]) if a.local_plan => {
             let goal = st(&v["goal"]).trim();

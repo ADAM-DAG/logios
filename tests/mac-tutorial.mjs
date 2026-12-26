@@ -99,15 +99,25 @@ try {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
   };
-  await heading("Choose your tools");
-  assert.equal(await picker.count(), 19);
-  assert(await button("Set up tools").isDisabled());
+  await heading("Welcome to Logios");
+  assert.equal(await picker.count(), 2);
   assert.equal(
     await page.getByText("Your services", { exact: true }).isVisible(),
     false,
   );
   await shot("welcome");
-  await click("Set up with AI");
+  for (const width of [320, 390, 820]) {
+    await page.setViewportSize({ width, height: 760 });
+    await fits();
+    await shot("start-" + width);
+  }
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await click("ChatGPT");
+  await page.getByRole("link", { name: "Continue with ChatGPT" }).waitFor();
+  await shot("first-chatgpt");
+  await click("Cancel");
+  await click("Back");
+  await click("Hermes");
   await heading("Set up with AI");
   await shot("assistant");
   await page.getByText("Ask my own AI agent").click();
@@ -274,11 +284,13 @@ try {
     .getByRole("textbox", { name: /^Server address/ })
     .fill("ssh sam@workshop");
   await page.getByLabel(/Remember this address/).check();
+  await page.getByLabel(/Open this dashboard on launch/).check();
   await shot("connect-machine");
   await click("Open in Logios");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.opened.remember), "yes");
   assert.equal(await page.evaluate(() => window.opened.value), "sam@workshop");
+  assert.equal(await page.evaluate(() => window.opened.startup), "yes");
   await click("Machines");
   await click("Docker on this Mac");
   await click("Open in Logios");
@@ -303,6 +315,10 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.locator("#setting-hermes > button").click();
   await click("Setup planner");
+  await heading("Welcome to Logios");
+  await click("Set up manually");
+  assert.equal(await picker.count(), 19);
+  assert(await button("Set up tools").isDisabled());
   // Choose only what is needed and configure it without leaving setup.
   const search = page.getByLabel("Search tools");
   await search.fill("nosuchtool");
@@ -593,7 +609,6 @@ try {
     await click(name);
   await shot("plugins");
   await click("Set up tools");
-  await pick("Dictation", "ssh");
   const dictation = page.getByRole("combobox", {
     name: "Dictation",
     exact: true,
@@ -829,6 +844,8 @@ try {
   await page.getByLabel("Quick note text").waitFor();
   await page.getByLabel("Services", { exact: true }).click();
   await click("Setup planner");
+  await heading("Welcome to Logios");
+  await click("Set up manually");
   await heading("Choose your tools");
   await click("Settings");
   await page.getByText("Your services", { exact: true }).waitFor();
@@ -845,9 +862,13 @@ try {
     for await (const part of req) body += part;
     calls.push(JSON.parse(body));
     const content =
-      calls.length === 1
-        ? '["inbox","install-command"]'
-        : '["inbox","email-summaries-and-drafts","notifications"]';
+      calls.length === 3
+        ? '{"gitea":"install","github":"connect","models":"model","extra":"install"}'
+        : calls.length === 4
+          ? '{"gitea":"install","github":"connect","models":"model"}'
+          : calls.length === 1
+            ? '["inbox","install-command"]'
+            : '["inbox","email-summaries-and-drafts","notifications"]';
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
   }).listen(0, "127.0.0.1");
   await once(provider, "listening");
@@ -905,6 +926,76 @@ try {
     await click("Set up Mail");
     await dialog.getByLabel("Mail provider").waitFor();
     await shot("mail-step");
+    await click("Back to setup");
+    await click("Remove Mail");
+    await heading("Choose your tools");
+    await click("Back");
+    await page.evaluate(() => {
+      window.runs = [];
+      window.webkit = {
+        messageHandlers: {
+          linuxSetup: {
+            postMessage: async (req) => {
+              if (req.action === "listStacks") return { hosts: ["lab"] };
+              window.runs.push(req);
+              if (req.action === "aiPlan") return { state: "ready" };
+              if (req.action === "aiInstall") return { state: "running" };
+              throw Error("Unexpected bridge call");
+            },
+          },
+        },
+      };
+    });
+    await click("Set up manually");
+    await click("Back");
+    await click("lab");
+    await click("Ollama");
+    await click("Choose tools");
+    await click("AI chat");
+    await click("Gitea");
+    await click("GitHub");
+    await click("Review setup");
+    assert.equal(
+      await page.getByRole("combobox", { name: "Gitea" }).inputValue(),
+      "ssh",
+    );
+    await shot("assisted");
+    await click("Ask Ollama to set up");
+    await dialog.getByText(/didn’t match/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.runs), []);
+    await click("Try again");
+    await button("Approve and set up").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.runs), []);
+    assert.doesNotMatch(
+      JSON.stringify(calls.at(-1)),
+      /lab|server-name|My first|127.0.0.1/,
+    );
+    await shot("approval");
+    await click("Approve and set up");
+    await dialog.getByText(/Approved changes applied/).waitFor();
+    const runs = await page.evaluate(() => window.runs);
+    assert.deepEqual(
+      runs.map((r) => r.action),
+      ["aiPlan", "aiInstall"],
+    );
+    assert.ok(
+      runs.every(
+        (r) =>
+          r.value === "lab" &&
+          r.target === "ssh" &&
+          r.profiles === "gitea" &&
+          r.starter === "no",
+      ),
+    );
+    const after = (
+      await (await page.request.get(link.origin + "/api/chat/models")).json()
+    ).routes;
+    assert.equal(after.chat, "local:sample");
+    assert.equal(after.mail, "local:sample");
+    await shot("results");
+    await dialog.getByRole("button", { name: "GitHub" }).click();
+    await dialog.getByRole("button", { name: "Back to setup" }).waitFor();
+    await dismiss();
   } finally {
     provider.close();
   }

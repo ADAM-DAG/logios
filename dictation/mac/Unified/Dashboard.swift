@@ -88,6 +88,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       window = panel
       view.load(URLRequest(url: link))
       show()
+      await openPreferredDashboard()
     }
   }
 
@@ -118,6 +119,13 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
         "Close any other Logios dashboard using this profile. Choose Open Dashboard in the menu bar to try again."
       alert.runModal()
     #endif
+  }
+
+  func showSetup() {
+    show()
+    selectStack(false)
+    guard let web, let url = web.url, Self.isDashboard(url, port: port) else { return }
+    web.evaluateJavaScript("window.dispatchEvent(new Event('logios:setup'))")
   }
 
   func signIn() {
@@ -202,11 +210,32 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
 }
 
 extension Dashboard {
+  func openPreferredDashboard() async {
+    let host = ServerSetup.startupHost(companion.home)
+    guard !host.isEmpty, connection == nil, !stopping else { return }
+    let archive = companion.executable.deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
+    window?.title = "Logios · Connecting to \(host)…"
+    do {
+      let stack = try StackInstall(request: ["target": "ssh", "starter": "no"], value: host)
+      try await openStack(stack, archive: archive)
+    } catch {
+      guard !stopping, connection == nil, let window else { return }
+      window.title = "Logios"
+      #if !LOGIOS_TEST
+      let alert = NSAlert()
+      alert.messageText = "Couldn’t open \(host)"
+      alert.informativeText = "You’re on this Mac. Check SSH and reconnect or change your startup dashboard in Settings → Machines."
+      _ = await alert.beginSheetModal(for: window)
+      #endif
+    }
+  }
+
   func openStack(_ stack: StackInstall, archive: URL) async throws {
     guard !stopping, let container = window?.contentView, let web else {
       throw AppFailure.generationFailed
     }
-    disconnectStack()
+    if connection != nil { disconnectStack() }
     let process = try stack.process(action: "openStack", archive: archive, home: companion.home)
     let input = Pipe()
     let output = Pipe()

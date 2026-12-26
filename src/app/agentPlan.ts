@@ -1,10 +1,11 @@
 import type { AI } from "./Models";
 import type { IntegrationItem } from "./Integration";
 
-export type AgentStep = "tools" | "configure";
+export type AgentStep = "start" | "tools" | "configure";
 export type Plan = {
   choices: Record<string, string>;
   server: boolean;
+  defaultServer?: boolean;
   host: string;
   starter: boolean;
 };
@@ -147,13 +148,30 @@ export function tools(items: IntegrationItem[]) {
     },
     ...items
       .filter((item) => !item.id.startsWith("custom-"))
-      .map(({ id, name, form, detail, status, partial, paused, needsKey }) => ({
-        ready: status === "up" && !partial && !paused && !needsKey,
-        id,
-        name: id === "custom" ? "Custom plugin" : name,
-        detail: shortDescriptions[id] ?? form?.detail ?? detail,
-        card: !!form,
-      })),
+      .map(
+        ({
+          id,
+          name,
+          form,
+          detail,
+          status,
+          partial,
+          paused,
+          needsKey,
+          installed,
+        }) => ({
+          configured:
+            !!installed ||
+            !!paused ||
+            !!needsKey ||
+            (!!status && status !== "unknown"),
+          ready: status === "up" && !partial && !paused && !needsKey,
+          id,
+          name: id === "custom" ? "Custom plugin" : name,
+          detail: shortDescriptions[id] ?? form?.detail ?? detail,
+          card: !!form,
+        }),
+      ),
   ]
     .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
     .map((tool) => {
@@ -165,6 +183,7 @@ export function tools(items: IntegrationItem[]) {
       return {
         ...tool,
         ready,
+        configured: "configured" in tool && tool.configured,
         methods: methods.map((value) => ({
           value,
           label:
@@ -181,9 +200,15 @@ export type Tool = ReturnType<typeof tools>[number];
 export function withoutServer(plan: Plan, catalog: Tool[]): Plan {
   const choices = { ...plan.choices };
   for (const tool of catalog) {
-    if (choices[tool.id] === "ssh") choices[tool.id] = "setup";
+    if (["ssh", "auto"].includes(choices[tool.id])) choices[tool.id] = "setup";
   }
-  const next = { ...plan, choices, host: "", server: false };
+  const next = {
+    ...plan,
+    choices,
+    host: "",
+    server: false,
+    defaultServer: false,
+  };
   return { ...next, starter: plan.starter && prepare(next, catalog).ai };
 }
 
@@ -210,9 +235,29 @@ export function effectiveChoices(plan: Plan) {
     if (providers.includes(id)) choices[id] ??= "setup";
   }
   if (choices.email) choices.mail ??= "read";
+  for (const id of Object.keys(choices)) {
+    if (choices[id] === "auto")
+      choices[id] =
+        plan.server && plan.defaultServer
+          ? "ssh"
+          : id === "speech"
+            ? "local"
+            : "setup";
+  }
   return choices;
 }
 
+// Only unconfigured, installable tools follow the machine preference.
+// Keep deliberate per-tool overrides when returning to the picker.
+export function initialMethod(plan: Plan, tool: Tool) {
+  return plan.defaultServer &&
+    plan.server &&
+    !tool.ready &&
+    !tool.configured &&
+    canInstall(tool.id)
+    ? "auto"
+    : tool.methods[0].value;
+}
 export function chooseTool(
   plan: Plan,
   catalog: Tool[],
@@ -382,8 +427,68 @@ export function suggestedPlan(
         ? route
         : "chat";
     } else {
-      choices[id] = tool.methods[0].value;
+      choices[id] = initialMethod(plan, tool);
     }
+  }
+  return { ...plan, choices };
+}
+
+// Setup sends just these public tool IDs and modes. The model never chooses
+// a host, a URL, a credential, a download or a replacement for a saved route.
+export function setupTasks(
+  plan: Plan,
+  catalog: Tool[],
+  model: string,
+  routes: AI["routes"],
+) {
+  const provider = model.split(":")[0].replace(/^local$/, "ollama");
+  return Object.fromEntries(
+    prepare(plan, catalog).selected.map(({ id, method, ready, configured }) => {
+      const value = method.value;
+      if (id === "models" || id === "email") {
+        const route = routes[id === "models" ? "chat" : "mail"];
+        if (value !== "chat" && value !== provider) return [id, "manual"];
+        return [id, route === "off" ? "model" : "keep"];
+      }
+      if (value === "ssh" && plan.choices[id] === "auto" && !configured)
+        return [id, "choose"];
+      if (value === "mac" || value === "ssh") return [id, "install"];
+      if (ready) return [id, "keep"];
+      if (value === "setup" && canInstall(id) && !configured)
+        return [id, "choose"];
+      return [
+        id,
+        ["setup", "existing", "read", "send"].includes(value)
+          ? "connect"
+          : "manual",
+      ];
+    }),
+  ) as Record<string, string>;
+}
+
+export function resolveSetup(
+  plan: Plan,
+  tasks: Record<string, string>,
+  actions: Record<string, string>,
+): Plan {
+  const choices = { ...plan.choices };
+  if (!actions || Object.keys(actions).length !== Object.keys(tasks).length)
+    throw Error("Incomplete setup plan.");
+  for (const [id, task] of Object.entries(tasks)) {
+    const action = actions[id];
+    if (
+      task === "choose" &&
+      canInstall(id) &&
+      (action === "install" || action === "connect")
+    ) {
+      choices[id] =
+        action === "install"
+          ? plan.defaultServer
+            ? "ssh"
+            : "mac"
+          : "existing";
+    } else if (action !== task || task === "choose")
+      throw Error("The plan changed a selection. Please try again.");
   }
   return { ...plan, choices };
 }

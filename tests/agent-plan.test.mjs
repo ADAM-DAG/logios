@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   tools,
+  setupTasks,
+  resolveSetup,
+  initialMethod,
   currentPlan,
   suggestedPlan,
   loginAddress,
@@ -274,4 +277,68 @@ test("Guided providers and AI suggestions schedule no installs or sending", () =
   assert.deepEqual(prepare(proposed, catalog).targets, []);
   assert.deepEqual(original.choices, { models: "ollama" });
   assert.doesNotMatch(prompt(proposed), /account:model|agent apply/);
+});
+
+test("A Linux default follows new services while saved connections and overrides stay put", () => {
+  const plan = { ...emptyPlan, host: "lab", server: true, defaultServer: true };
+  const get = (id) => catalog.find((tool) => tool.id === id);
+  assert.equal(initialMethod(plan, get("github")), "setup");
+  const connected = tools([
+    { id: "gitea", name: "Gitea", status: "down" },
+  ]).find((t) => t.id === "gitea");
+  assert.equal(initialMethod(plan, connected), "setup");
+  const proposed = suggestedPlan(
+    plan,
+    catalog,
+    ["gitea", "dictation", "inbox", "chat"],
+    "chatgpt:sample",
+  );
+  assert.deepEqual(prepare(proposed, catalog).targets, [
+    { target: "ssh", services: ["voice", "gitea"] },
+  ]);
+  const split = chooseTool(proposed, catalog, "speech", "mac");
+  const tasks = setupTasks(split, catalog, "chatgpt:sample", {
+    chat: "off",
+    mail: "off",
+  });
+  assert.deepEqual(tasks, {
+    speech: "install",
+    gitea: "choose",
+    mail: "connect",
+    models: "model",
+  });
+  const resolved = resolveSetup(split, tasks, { ...tasks, gitea: "connect" });
+  assert.equal(resolved.choices.gitea, "existing");
+  assert.equal(resolved.choices.speech, "mac");
+  assert.equal(resolved.host, "lab");
+  const install = resolveSetup(split, tasks, { ...tasks, gitea: "install" });
+  assert.equal(install.choices.gitea, "ssh");
+  assert.deepEqual(
+    prepare(withoutServer(proposed, catalog), catalog).targets,
+    [],
+  );
+  for (const reply of [
+    { ...tasks, mail: "install" },
+    { ...tasks, extra: "connect" },
+    { ...tasks, speech: "connect" },
+    { gitea: "install" },
+    { ...tasks, gitea: "run-command" },
+  ])
+    assert.throws(() => resolveSetup(split, tasks, reply));
+});
+test("The assistant respects separate providers, saved routes and draft-only mail consent", () => {
+  const plan = {
+    ...emptyPlan,
+    choices: { models: "chat", email: "chatgpt", mail: "read" },
+  };
+  const tasks = setupTasks(plan, catalog, "hermes", {
+    chat: "local:saved",
+    mail: "off",
+  });
+  assert.deepEqual(tasks, { models: "keep", email: "manual", mail: "connect" });
+  assert.equal(
+    setupTasks(plan, catalog, "chatgpt:sample", { chat: "off", mail: "off" })
+      .email,
+    "model",
+  );
 });

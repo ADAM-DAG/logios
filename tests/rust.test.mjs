@@ -320,7 +320,14 @@ native("setup suggestions stay private, require a model and cannot change existi
     for await(const part of req) raw+=part;
     calls.push(JSON.parse(raw));
     assert.ok(req.headers["x-hermes-session-id"]);
-    const content = calls.length===1 ? '["chat","inbox"]' : '["chat","run-command"]';
+    const content = [
+      '["chat","inbox"]', '["chat","run-command"]',
+      '{"gitea":"install","mail":"connect"}',
+      '{"gitea":"install","mail":"install"}',
+      '{"gitea":"install","mail":"connect","kuma":"install"}',
+      '{"gitea":"run-command","mail":"connect"}',
+      '{"mail":"connect"}',
+    ][calls.length - 1];
     res.end(JSON.stringify({choices:[{message:{content}}]}));
   }).listen(0,"127.0.0.1");
   t.after(()=>provider.close());
@@ -352,5 +359,15 @@ native("setup suggestions stay private, require a model and cannot change existi
   assert.equal((await (await api("chat/models")).json()).routes.mail,"off");
   assert.equal((await api("models/setup",{id,mail:true},"PUT")).status,200);
   assert.deepEqual((await (await api("chat/models")).json()).routes,{chat:"hermes",mail:"hermes",vision:"off"});
+  const tasks={gitea:"choose",mail:"connect"};
+  const request = body => api("models/setup-plan",{id,...body});
+  for(const body of [{tasks:{}},{tasks:{mail:"choose"}},{tasks:{secret:"manual"}},{tasks,note:"x".repeat(601)}]){
+    assert.equal((await request(body)).status,422);
+  }
   assert.equal(calls.length,2);
+  assert.deepEqual(await (await request({tasks})).json(),{actions:{gitea:"install",mail:"connect"}});
+  assert.equal(calls[2].messages.length,1);
+  assert.doesNotMatch(JSON.stringify(calls[2]),/fixture-secret|127.0.0.1|confidential mail/);
+  for(let n=0;n<4;n++) assert.equal((await request({tasks})).status,422);
+  assert.equal(calls.length,7);
 });

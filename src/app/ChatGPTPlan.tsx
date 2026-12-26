@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { ProviderIcon } from "@/ui/ProviderIcon";
 import { Button } from "@/ui";
 
@@ -27,7 +27,9 @@ export function PlanUsage() {
 export function ChatGPTPlan({
   account,
   refresh,
+  prepareSignIn = false,
 }: {
+  prepareSignIn?: boolean;
   account: PlanAccount;
   refresh: () => void;
 }) {
@@ -35,6 +37,15 @@ export function ChatGPTPlan({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [welcome, setWelcome] = useState(false);
+  const started = useRef(false);
+  // An explicit choice on the welcome screen can prepare the local sign-in
+  // link immediately. Opening the browser still requires a user gesture.
+  useEffect(() => {
+    if (prepareSignIn && !account.connected && !started.current) {
+      started.current = true;
+      void act("start");
+    }
+  }, [prepareSignIn, account.connected]);
   useEffect(() => {
     if (!link) return;
     const controller = new AbortController();

@@ -6,34 +6,34 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 
 ## Start here
 
-1. Pick what you want to use. Search by name or purpose. Selecting **Email AI** includes **Mail**. For a plugins-only setup, just pick the plugins.
-2. Choose **Set up tools**. Each row shows how that tool will work. Choose **Use existing service** if you already have one, or choose Docker on the Mac or a Linux server where available.
-3. Choose **Set up** or **Connect** on a row. Save your changes and choose **Back to setup**. For Docker, **Review** opens the plan for the whole machine. Each machine needs your approval before installation.
-4. Choose **Edit tools** to change your selection or **Open dashboard** to finish. Only saved changes take effect.
+1. Choose **This Mac** or **Linux server** for new services. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
+2. Choose [ChatGPT, Hermes, Ollama or another provider](#set-up-with-ai), or **Set up manually**. All tools are available without an AI account.
+3. Pick your tools. **Email AI** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
+4. For manual setup, choose **Set up tools**, then **Set up** or **Connect** on a row. **Review** opens the Docker plan for a machine. You approve each installation separately.
 
-**Skip setup** opens Home immediately. No AI account, coding agent, Node.js or npm is required. Choose **Settings → Setup planner** to start again or **Resume setup** to continue a draft. Restarting clears the draft and keeps saved connections.
+**Skip setup** opens Home immediately. Reopen the welcome screen from the Logios menu bar icon → **Set Up Logios…**. In Settings use **Setup planner** or **Resume setup**. Restarting clears the draft and keeps saved connections.
 
 **Setup tour** covers notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
 
 ### Set up with AI
 
-1. Choose **Set up with AI** on the first Mac screen or after choosing a Linux target. In Settings, this is **Continue with AI** if a model is available.
-2. Choose ChatGPT, Ollama, Hermes or another compatible provider. Choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing** where available. Sign in privately. For Hermes, use a trusted profile with tools disabled.
-3. Pick a model. Try “Two inboxes with AI summaries”. **Suggest setup** sends the goal and a fixed feature list to that model. Keep personal details and credentials out of the goal. The provider may retain the request or charge for it.
-4. Review the draft. Check only the tasks you want this model to handle. Saving fills those empty defaults. **Review and edit** continues without saving defaults. To replace a saved model, use **Settings → AI defaults**.
-5. On **Set up your tools**, change where tools run or choose **Edit tools** to adjust the selection. You handle sign-ins, downloads, commands and permissions. You can switch to manual setup at any time.
+1. Choose **ChatGPT → Continue with ChatGPT** and approve in your browser. For **Hermes** or **Ollama**, choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing**. Use only a trusted Hermes profile with tools disabled.
+2. Pick a setup model and choose **Choose tools**. You can also describe a goal and choose **Suggest setup**. Review the draft, then continue. No goal is required.
+3. Pick your services, choose **Review setup**, and check the machine for each install. Use **Add instructions** for preferences such as “I already run Gitea”. Choose **Ask ChatGPT to set up** or the corresponding button for your provider.
+4. Review the plan. Logios can fill empty chat and mail defaults on this Mac. Mail is opt-in. Choose **Approve and set up** and confirm the checks and installation on each machine. Existing installations are left alone. If a check fails, review the machine and retry.
+5. Under **Needs your input**, enter private sign-ins or complete device permissions. **Open in Logios** opens a running Docker dashboard so you can claim accounts there. The Mac and Docker dashboards keep separate settings.
 
-Logios accepts feature names only. It never runs commands returned by a model. External gateways may have their own tools. If a reply fails, try a short goal or choose tools yourself.
+Suggestions send your goal and a feature list. Planning sends tool IDs, setup choices and any instructions you type. Keep addresses, passwords, keys and personal information out of those fields. Provider fees or plan limits may apply. The model can recommend installing a service or connecting an existing one. Logios rejects unexpected actions and never runs model-generated commands. The installer uses your chosen machine. To replace a saved model, use **Settings → AI defaults**.
 
 ## Add a Linux computer
 
-Choose **Add Linux server**. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
+Choose **Linux server** at startup or **Add Linux server** from your tools. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
 
 ### Over Tailscale
 
 1. Choose **Use Tailscale**. [Connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Leave public access off.
 2. Paste the login you already use in Mac Terminal, such as `ssh workshop`. Logios keeps the saved name so your SSH settings supply the right username, key and port. You can also enter `sam@workshop` or `sam@100.101.102.103` with your own details. Choose **Find my Tailscale address** for help.
-3. Choose **Check connection and hardware**. Approve the correct target on your Mac. Choose **Use this server**. In the setup list, choose Docker on that server for each tool you want to install there.
+3. Choose **Check connection and hardware**. Approve the correct target on your Mac. Choose **Use this server**. New Docker services will use that machine. Review each destination on the setup list.
 
 Already have private service URLs? **Use existing services** skips the Linux check. Choose **Use existing service** on each relevant row, then **Connect** to enter its address. No SSH login is required for those connections.
 
@@ -59,7 +59,7 @@ To reconnect after quitting, choose **I already have SSH access**, enter the exa
 
 ## Switch dashboards
 
-Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
+Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. To make the server your default, select **Open this dashboard on launch** before opening it. For a saved host, choose **Startup options** first. After a successful connection, Logios remembers the SSH address and reconnects on launch. If the server is offline, you can still use this Mac. Choose **Settings → Machines → Start on this Mac** to stop reconnecting. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
 
 - Switch between **This Mac** and the connected dashboard at the top of the window. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. The Mac menu still uses Mac settings.
 - **Remember this address** saves the SSH name on your Mac after a successful connection. Use **×** in Machines to forget it. No SSH keys, passwords or dashboard tickets are saved in that list.

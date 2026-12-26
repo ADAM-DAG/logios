@@ -19,13 +19,15 @@ import {
   SpellCheck,
   X,
 } from "lucide-react";
-import { Button, Card, Mark, Sheet, Wordmark } from "@/ui";
+import { Button, Card, Sheet } from "@/ui";
 import { icons } from "@/lib/services";
 import { usePhone } from "@/lib/media";
 import { page } from "@/lib/motion";
 import type { IntegrationItem } from "./Integration";
 import { PlanTarget } from "./StackPanel";
 import { Machines } from "./Machines";
+import { SetupRun, assistantName, type SetupModel } from "./SetupRun";
+import type { AI } from "./Models";
 import { SetupBrief } from "./SetupBrief";
 import { SetupServer } from "./SetupServer";
 import { Example } from "./SetupExamples";
@@ -33,6 +35,7 @@ import {
   aiTools,
   chooseTool,
   effectiveChoices,
+  initialMethod,
   prepare,
   groups,
   setupCommands,
@@ -55,7 +58,9 @@ function Catalog({
   chosen,
   choose,
   assist,
+  model,
 }: {
+  model?: SetupModel;
   catalog: Tool[];
   chosen: Plan["choices"];
   choose: (id: string, value?: string) => void;
@@ -150,7 +155,7 @@ function Catalog({
         </div>
         <Button size="md" className="h-9" onClick={assist}>
           <Bot size={17} />
-          Set up with AI
+          {model ? assistantName(model.id) : "Set up with AI"}
         </Button>
       </div>
       {!matches.length ? (
@@ -313,6 +318,9 @@ function Installs({
 
 export function AgentSetup({
   step,
+  model,
+  routes,
+  saveDefaults,
   go,
   items,
   plan,
@@ -325,7 +333,10 @@ export function AgentSetup({
   error,
   finish,
 }: {
-  step: AgentStep;
+  step: Exclude<AgentStep, "start">;
+  model?: SetupModel;
+  routes?: AI["routes"];
+  saveDefaults: (id: string, chat: boolean, mail: boolean) => Promise<void>;
   go: (step: AgentStep) => void;
   items: IntegrationItem[];
   plan: Plan;
@@ -360,7 +371,7 @@ export function AgentSetup({
   }, [step]);
   const movable = selected.filter(
     (t) =>
-      !t.ready &&
+      !t.configured &&
       t.methods.some((m) => m.value === "mac") &&
       ["setup", "mac", "ssh"].includes(t.method.value),
   );
@@ -374,7 +385,16 @@ export function AgentSetup({
     if (target === "ssh" && !host) return setServerTools(ids);
     const choices = { ...plan.choices };
     for (const id of ids) choices[id] = target;
-    change({ ...plan, choices, host, server: !!host });
+    change({
+      ...plan,
+      choices,
+      host,
+      server: !!host,
+      defaultServer:
+        ids.length === 0 || ids.length > 1
+          ? target === "ssh"
+          : plan.defaultServer,
+    });
     setServerTools(undefined);
   }
   function edit(id: string) {
@@ -418,14 +438,21 @@ export function AgentSetup({
           >
             <header className="flex flex-wrap items-center gap-2 py-4">
               {selecting ? (
-                <div className="flex items-center gap-2 font-semibold text-lg">
-                  <Mark size={22} />
-                  <Wordmark />
-                </div>
+                <Button size="md" variant="ghost" onClick={() => go("start")}>
+                  <ArrowLeft size={16} />
+                  Back
+                </Button>
               ) : (
                 <Button size="md" variant="ghost" onClick={() => go("tools")}>
                   <ArrowLeft size={16} /> Edit tools
                 </Button>
+              )}
+              {selecting && (
+                <span className="text-sm text-t2 truncate max-w-[40%] max-sm:hidden">
+                  {plan.defaultServer
+                    ? "New services on " + plan.host
+                    : "New services on this Mac"}
+                </span>
               )}
               {selecting && (
                 <div className="ml-auto flex items-center gap-1">
@@ -461,8 +488,15 @@ export function AgentSetup({
                 <Catalog
                   catalog={catalog}
                   chosen={chosen}
-                  choose={choose}
+                  choose={(id, value) => {
+                    const tool = catalog.find((t) => t.id === id);
+                    choose(
+                      id,
+                      value && tool ? initialMethod(plan, tool) : undefined,
+                    );
+                  }}
                   assist={assist}
+                  model={model}
                 />
               ) : (
                 <div className="grid grid-cols-1 gap-5">
@@ -484,6 +518,30 @@ export function AgentSetup({
                       </Button>
                     )}
                   </div>
+                  {model && routes ? (
+                    <SetupRun
+                      key={JSON.stringify([plan, model.id])}
+                      model={model}
+                      routes={routes}
+                      plan={plan}
+                      catalog={catalog}
+                      change={change}
+                      assist={assist}
+                      edit={edit}
+                      saveDefaults={saveDefaults}
+                    />
+                  ) : (
+                    <button
+                      className="flex w-full p-3 items-center gap-3 text-left rounded-lg bg-card border border-line hover:bg-card-hover"
+                      onClick={assist}
+                    >
+                      <Bot className="shrink-0" size={18} />
+                      <span className="flex-1">
+                        Set up with ChatGPT, Hermes or another model
+                      </span>
+                      <ChevronRight size={16} />
+                    </button>
+                  )}
                   {movable.length > 1 && (
                     <div className="flex flex-wrap gap-2 items-center">
                       <span className="text-sm text-t2 mr-auto">
@@ -608,7 +666,8 @@ export function AgentSetup({
                       disabled={!count || busy}
                       onClick={() => go("configure")}
                     >
-                      Set up tools <ArrowRight size={15} />
+                      {model ? "Review setup" : "Set up tools"}{" "}
+                      <ArrowRight size={15} />
                     </Button>
                   </div>
                 </>

@@ -16,6 +16,7 @@ type Response = {
   error?: string;
   state?: "ready" | "running" | "existing" | "opened";
   hosts?: string[];
+  startup?: string;
 };
 type Bridge = {
   postMessage: (body: Record<string, string>) => Promise<Response>;
@@ -42,6 +43,7 @@ export function OpenStack({
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [remember, save] = useState(false);
+  const [startup, setStartup] = useState(false);
   async function connect() {
     setBusy(true);
     fail("");
@@ -51,10 +53,13 @@ export function OpenStack({
         target: local ? "mac" : "ssh",
         value: local ? "" : host,
         starter: "no",
-        remember: remember ? "yes" : "no",
+        remember: remember || startup ? "yes" : "no",
+        startup: startup ? "yes" : "no",
       });
-      if (data?.state === "opened") close();
-      else fail(data?.error ?? "Open this dashboard in the Logios Mac app.");
+      if (data?.state === "opened") {
+        window.dispatchEvent(new Event("logios:machines"));
+        close();
+      } else fail(data?.error ?? "Open this dashboard in the Logios Mac app.");
     } catch {
       fail("Couldn’t open the dashboard. Check the connection and try again.");
     } finally {
@@ -86,11 +91,28 @@ export function OpenStack({
           <input
             type="checkbox"
             className="accent-white"
-            disabled={busy}
-            checked={remember}
+            disabled={busy || startup}
+            checked={remember || startup}
             onChange={(e) => save(e.target.checked)}
           />
           Remember this address on my Mac
+        </label>
+      )}
+      {!local && (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            className="mt-1 accent-white"
+            type="checkbox"
+            disabled={busy}
+            checked={startup}
+            onChange={(e) => setStartup(e.target.checked)}
+          />
+          <span>
+            Open this dashboard on launch
+            <span className="block text-t2">
+              Reconnect over SSH when Logios starts.
+            </span>
+          </span>
         </label>
       )}
       <Button
@@ -117,13 +139,16 @@ export function Machines({ welcome = false }: { welcome?: boolean }) {
   const [target, select] = useState<"mac" | "ssh">();
   const [host, setHost] = useState("");
   const [error, fail] = useState("");
-  async function refresh(forget?: string) {
+  const [startup, setStartup] = useState("");
+  async function refresh(forget?: string, local = false) {
     try {
       const result = await machineBridge()?.postMessage({
-        action: forget ? "forgetStack" : "listStacks",
+        action: local ? "startOnMac" : forget ? "forgetStack" : "listStacks",
         value: forget ?? "",
       });
       setHosts(result?.hosts?.filter(validHost) ?? []);
+      setStartup(result?.startup ?? "");
+      if (local || forget) window.dispatchEvent(new Event("logios:machines"));
     } catch {
       fail("Couldn’t update saved addresses.");
     }
@@ -157,10 +182,25 @@ export function Machines({ welcome = false }: { welcome?: boolean }) {
             {!target ? (
               <>
                 <h3 className="text-xl font-medium">Open another dashboard</h3>
+                {startup && (
+                  <div className="flex gap-2 items-center text-sm flex-wrap">
+                    <span className="mr-auto break-all">
+                      Opens on launch · {startup}
+                    </span>
+                    <Button onClick={() => void refresh(undefined, true)}>
+                      Start on this Mac
+                    </Button>
+                  </div>
+                )}
                 <Card flush className="divide-y divide-line overflow-hidden">
                   {hosts.map((h) => (
                     <div key={h} className="flex items-center pr-2">
                       <OpenStack host={h} saved close={() => show(false)} />
+                      {startup !== h && (
+                        <Button variant="ghost" onClick={() => choose(h)}>
+                          Startup options
+                        </Button>
+                      )}
                       <Button
                         aria-label={"Forget " + h}
                         variant="ghost"

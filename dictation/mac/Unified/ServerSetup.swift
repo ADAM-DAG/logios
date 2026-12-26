@@ -10,6 +10,14 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
 
   init(dashboard: Dashboard) { self.dashboard = dashboard }
 
+  // Store only an explicitly approved SSH alias. No sign-in link survives a launch.
+  static func startupHost(_ home: URL) -> String {
+    guard let data = try? Data(contentsOf: home.appendingPathComponent("startup-host.json")),
+      data.count < 1024, let host = try? JSONDecoder().decode(String.self, from: data),
+      StackInstall.validHost(host) else { return "" }
+    return host
+  }
+
   private static func addresses() -> [String] {
     var head: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&head) == 0, let head else { return [] }
@@ -61,15 +69,25 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     func saveHosts(_ values: [String]) throws {
       try JSONEncoder().encode(Array(values.prefix(8))).write(to: saved, options: .atomic)
     }
+    let startup = dashboard.companion.home.appendingPathComponent("startup-host.json")
+    let preferred = Self.startupHost(dashboard.companion.home)
+    func setStartup(_ host: String) throws {
+      try JSONEncoder().encode(host).write(to: startup, options: .atomic)
+    }
     switch action {
     case "listStacks":
-      return ["hosts": hosts()]
+      return ["hosts": hosts(), "startup": preferred]
+    case "startOnMac":
+      try setStartup("")
+      return ["hosts": hosts(), "startup": ""]
     case "forgetStack":
       guard StackInstall.validHost(value) else { throw AppFailure.generationFailed }
+      if preferred == value { try setStartup("") }
       try saveHosts(hosts().filter { $0 != value })
-      return ["hosts": hosts()]
+      return ["hosts": hosts(), "startup": preferred == value ? "" : preferred]
     case "aiPlan", "aiInstall", "aiStatus", "openStack":
       let install = try StackInstall(request: request, value: value)
+      let onLaunch = !install.local && request["startup"] == "yes"
       let previous = approvedPlan
       approvedPlan = nil
       guard action != "aiInstall" || previous == install else {
@@ -87,6 +105,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
         alert.informativeText = (install.local ? "Sign in to your local Docker dashboard." :
           "Send the bundled installer over SSH and sign in through a private tunnel.")
           + (dashboard.stackView == nil ? "" : " This disconnects the other dashboard.")
+          + (onLaunch ? " Save this SSH address and reconnect automatically each time Logios starts." : "")
       } else {
         alert.messageText = action == "aiPlan" ? "Check installation on \(install.label)?" : "Check services on \(install.label)?"
         alert.informativeText = install.local ? "Check Docker on this Mac without starting services." :
@@ -103,8 +122,11 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
           return ["error": install.local ? "Start Docker and check that Logios is running on this Mac." :
             "Check SSH access, free tunnel ports and the running dashboard. For private HTTPS, use its configured address."]
         }
-        if !install.local && request["remember"] == "yes" {
-          do { try saveHosts([value] + hosts().filter { $0 != value }) }
+        if !install.local && (request["remember"] == "yes" || onLaunch) {
+          do {
+            try saveHosts([value] + hosts().filter { $0 != value })
+            if onLaunch { try setStartup(value) }
+          }
           catch { return ["error": "Connected, but couldn’t save this address."] }
         }
         return ["state": "opened"]

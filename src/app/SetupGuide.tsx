@@ -132,7 +132,7 @@ export function SetupGuide({
               size="md"
               className="h-9"
               variant={resume ? "solid" : "soft"}
-              onClick={() => startTour(resume ? "configure" : "tools")}
+              onClick={() => startTour(resume ? "configure" : "start")}
             >
               <SlidersHorizontal size={16} />
               {resume ? "Resume setup" : "Setup planner"}

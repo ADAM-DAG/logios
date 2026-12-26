@@ -18,10 +18,10 @@ import { prepare, suggestedPlan, type Plan, type Tool } from "./agentPlan";
 import { AgentAdvice } from "./SetupBrief";
 import { SetupArt } from "./SetupArt";
 
-const providers = [
-  ["chatgpt", "ChatGPT", "Sign in with your plan"],
-  ["ollama", "Ollama", "Run a local model"],
-  ["hermes", "Hermes", "Set up or connect a gateway"],
+export const setupProviders = [
+  ["chatgpt", "ChatGPT", "Sign in with your ChatGPT plan"],
+  ["hermes", "Hermes", "Connect or install your agent"],
+  ["ollama", "Ollama", "Use a local model"],
   ["compatible", "Other provider", "LM Studio or a compatible API"],
 ];
 const samples = [
@@ -32,6 +32,9 @@ const samples = [
 
 export function SetupAssistant({
   ai,
+  initialProvider,
+  reviewing,
+  useModel,
   catalog,
   plan,
   back,
@@ -43,6 +46,9 @@ export function SetupAssistant({
   apply,
 }: {
   ai: AI;
+  initialProvider: string;
+  reviewing: boolean;
+  useModel: (id: string) => void;
   catalog: Tool[];
   plan: Plan;
   back: () => void;
@@ -50,10 +56,10 @@ export function SetupAssistant({
   connect: (provider: string) => ReactNode;
   refresh: () => void;
   request: (goal: string, id: string, signal: AbortSignal) => Promise<string[]>;
-  accept: (draft: Plan) => void;
+  accept: (draft: Plan, model: string) => void;
   apply: (id: string, chat: boolean, mail: boolean) => Promise<void>;
 }) {
-  const [provider, pick] = useState("");
+  const [provider, pick] = useState(initialProvider);
   const [model, select] = useState("");
   const [goal, edit] = useState("");
   const [confirmed, confirm] = useState(false);
@@ -95,7 +101,7 @@ export function SetupAssistant({
         return;
       }
     }
-    accept(draft);
+    accept(draft, selected.id);
   }
   async function ask() {
     if (!selected || !ready || busy) return;
@@ -156,9 +162,14 @@ export function SetupAssistant({
             >
               Set up with AI
             </h1>
+            {plan.defaultServer && plan.host && (
+              <p className="mb-5 text-t2 break-all">
+                New services on {plan.host} · Assistant on this Mac
+              </p>
+            )}
             <div className="grid gap-5 md:gap-8 md:grid-cols-[minmax(0,0.84fr)_minmax(0,1.16fr)] items-start">
               <div className="grid gap-2">
-                {providers
+                {setupProviders
                   .filter(([id]) => id !== "chatgpt" || ai.plan)
                   .map(([id, name, detail]) => {
                     const Icon = icons[id];
@@ -322,11 +333,11 @@ export function SetupAssistant({
                     {provider === "chatgpt" && ai.plan ? (
                       <Card className="grid gap-4">
                         <h2 className="text-lg font-medium">Connect ChatGPT</h2>
-                        <p className="text-sm text-t2">
-                          Approve in your browser, then come back to choose a
-                          model. Requests use your plan allowance.
-                        </p>
-                        <ChatGPTPlan account={ai.plan} refresh={refresh} />
+                        <ChatGPTPlan
+                          prepareSignIn={initialProvider === "chatgpt"}
+                          account={ai.plan}
+                          refresh={refresh}
+                        />
                       </Card>
                     ) : (
                       connect(provider)
@@ -364,8 +375,39 @@ export function SetupAssistant({
                         ))}
                       </select>
                     </label>
-                    <label className="grid gap-2 text-lg font-medium">
-                      What do you want to do?
+                    {provider === "hermes" && (
+                      <label className="flex gap-2 items-start text-sm text-warn">
+                        <input
+                          type="checkbox"
+                          className="mt-1 accent-white"
+                          checked={confirmed}
+                          disabled={busy}
+                          onChange={(e) => confirm(e.target.checked)}
+                        />
+                        I’ve disabled tools on this Hermes profile. A gateway
+                        with tools can take actions.
+                      </label>
+                    )}
+                    <Button
+                      size="md"
+                      className="h-11"
+                      variant="solid"
+                      disabled={
+                        !selected ||
+                        busy ||
+                        (provider === "hermes" && !confirmed)
+                      }
+                      onClick={() => selected && useModel(selected.id)}
+                    >
+                      {reviewing ? "Continue to setup" : "Choose tools"}{" "}
+                      <ArrowRight size={16} />
+                    </Button>
+                    <p className="text-sm text-t2">
+                      Pick the services you want. Your assistant can plan the
+                      installation and Logios will run the steps you approve.
+                    </p>
+                    <label className="grid gap-2 text-base font-medium mt-2 border-t border-line pt-4">
+                      Or describe what you need
                       <textarea
                         rows={3}
                         maxLength={600}
@@ -388,19 +430,6 @@ export function SetupAssistant({
                         </Button>
                       ))}
                     </div>
-                    {provider === "hermes" && (
-                      <label className="flex gap-2 items-start text-sm text-warn">
-                        <input
-                          type="checkbox"
-                          className="mt-1 accent-white"
-                          checked={confirmed}
-                          disabled={busy}
-                          onChange={(e) => confirm(e.target.checked)}
-                        />
-                        I’ve disabled tools on this Hermes profile. A gateway
-                        with tools can take actions.
-                      </label>
-                    )}
                     <p className="text-sm text-t2">
                       Sends your goal and a list of Logios features to this
                       model. Provider fees or plan limits may apply.
@@ -411,7 +440,6 @@ export function SetupAssistant({
                       </p>
                     )}
                     <Button
-                      variant="solid"
                       size="md"
                       className="h-11"
                       disabled={!ready || busy}
