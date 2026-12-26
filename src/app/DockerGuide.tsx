@@ -18,7 +18,7 @@ import type { setupCommands } from "./agentPlan";
 
 type Stack = ReturnType<typeof setupCommands>[number];
 
-export function Installer({ remote }: { remote: boolean }) {
+function Installer({ remote }: { remote: boolean }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const bridge = (
@@ -97,10 +97,12 @@ export function DockerGuide({
   stack,
   tools,
   remote,
+  manual,
 }: {
   stack: Stack;
   tools: string[];
   remote: boolean;
+  manual?: boolean;
 }) {
   const [open, show] = useState(false);
   const [index, go] = useState(0);
@@ -149,18 +151,25 @@ export function DockerGuide({
   const Icon = remote ? Server : Laptop;
   return (
     <>
-      <button
-        aria-label={"Docker setup · " + stack.host}
-        onClick={() => show(true)}
-        className="flex gap-3 items-center py-4 px-4 text-left w-full hover:bg-card-hover"
-      >
-        <Icon size={20} className="text-t2 shrink-0" />
-        <span className="flex-1 min-w-0 [overflow-wrap:anywhere]">
-          <span className="block font-medium">{stack.host}</span>
-          <span className="block text-sm text-t2">{tools.join(" · ")}</span>
-        </span>
-        <ChevronRight className="text-t2 shrink-0" size={16} />
-      </button>
+      {manual ? (
+        <Button variant="ghost" size="md" onClick={() => show(true)}>
+          <Terminal size={15} />
+          Use Terminal instead
+        </Button>
+      ) : (
+        <button
+          aria-label={"Docker setup · " + stack.host}
+          onClick={() => show(true)}
+          className="flex gap-3 items-center py-4 px-4 text-left w-full hover:bg-card-hover"
+        >
+          <Icon size={20} className="text-t2 shrink-0" />
+          <span className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+            <span className="block font-medium">{stack.host}</span>
+            <span className="block text-sm text-t2">{tools.join(" · ")}</span>
+          </span>
+          <ChevronRight className="text-t2 shrink-0" size={16} />
+        </button>
+      )}
       <Tooltip.Provider>
         <Sheet
           title="Docker setup"

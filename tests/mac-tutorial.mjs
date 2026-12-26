@@ -112,6 +112,9 @@ try {
   await click("Check install plan");
   assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1)), {
     action: "aiPlan",
+    profiles: "ai",
+    target: "ssh",
+    split: "no",
     value: "sam@workshop",
     starter: "no",
   });
@@ -165,7 +168,7 @@ try {
   await click("I already have SSH access");
   await page.getByLabel("SSH host").fill("lab");
   await click("Plan without checking");
-  await click("Docker setup · lab");
+  await click("Use Terminal instead");
   await click("Folder ready");
   await page
     .getByText(
@@ -198,6 +201,47 @@ try {
     .click();
   await click("Settings");
   await shot("settings");
+  await page.evaluate(() => {
+    window.webkit = {
+      messageHandlers: {
+        linuxSetup: {
+          postMessage: async (req) => {
+            if (req.action === "listStacks") return { hosts: ["lab"] };
+            if (req.action === "openStack") {
+              window.opened = req;
+              return { state: "opened" };
+            }
+            throw Error("Unexpected machine action");
+          },
+        },
+      },
+    };
+  });
+  await click("Machines");
+  await click("lab");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.opened.target), "ssh");
+  assert.equal(await page.evaluate(() => window.opened.value), "lab");
+  await click("Machines");
+  await click("Connect a server");
+  await page
+    .getByRole("textbox", { name: /^Server address/ })
+    .fill("ssh sam@workshop");
+  await page.getByLabel(/Remember this address/).check();
+  await shot("connect-machine");
+  await click("Open in Logios");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.opened.remember), "yes");
+  assert.equal(await page.evaluate(() => window.opened.value), "sam@workshop");
+  await click("Machines");
+  await click("Docker on this Mac");
+  await click("Open in Logios");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => window.opened.target), "mac");
+  assert.equal(await page.evaluate(() => window.opened.value), "");
+  await page.evaluate(() => {
+    delete window.webkit;
+  });
   await page.locator("#setting-hermes > button").click();
   await page
     .locator("#setting-hermes")
@@ -496,6 +540,17 @@ try {
     "ssh",
   );
   await pick("AI chat", "ollama");
+  await click("Linux server");
+  assert.equal(
+    await page.getByLabel("Uptime Kuma", { exact: true }).inputValue(),
+    "ssh",
+  );
+  await click("This Mac");
+  assert.equal(
+    await page.getByLabel("Ollama", { exact: true }).inputValue(),
+    "mac",
+  );
+  await pick("Dictation", "ssh");
   await pick("Ollama", "ssh");
   await pick("Uptime Kuma", "mac");
   await pick("Custom plugin", "json");
@@ -508,6 +563,8 @@ try {
   await heading("Review your setup");
   await shot("review");
   await click("Docker setup · dev@home-server");
+  await shot("server-tools");
+  await click("Use Terminal instead");
   await click("Extract by hand");
   await heading("Open the app folder");
   await click("Next");
@@ -534,6 +591,9 @@ try {
     .waitFor();
   await shot("commands");
   await click("Back to review");
+  await page.getByRole("button", { name: "Use Terminal instead" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();

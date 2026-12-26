@@ -1,3 +1,4 @@
+import { Machines } from "./Machines";
 import { useState } from "react";
 import {
   BookOpen,
@@ -140,6 +141,7 @@ export function SetupGuide({
               <Bot size={17} />
               {ai.models.length ? "Continue with AI" : "Set up with AI"}
             </Button>
+            <Machines />
             <Button
               size="md"
               className="h-9 sm:ml-auto"

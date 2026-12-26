@@ -40,7 +40,7 @@ test("Plan only installable profiles and deduplicate the AI stack per machine", 
   assert.equal(commands.length, 1);
   assert.match(
     commands[0],
-    /--ssh home-server --services .* --starter-models$/,
+    /--ssh home-server --services .* --starter-models --new-only$/,
   );
   assert.deepEqual(
     commands[0].split("--services ")[1].split(" ")[0].split(",").sort(),
@@ -187,11 +187,11 @@ test("Manual steps keep stack ports separate and target each command explicitly"
   const [mac, linux] = commands(plan);
   assert.equal(
     mac.check,
-    "python3 logios.py agent plan --services ai --starter-models",
+    "python3 logios.py agent plan --services ai --starter-models --new-only",
   );
   assert.equal(
     linux.check,
-    "python3 logios.py agent plan --ssh sam@laptop --port 19887 --n8n-port 19679 --services voice",
+    "python3 logios.py agent plan --ssh sam@laptop --port 19887 --n8n-port 19679 --services voice --new-only",
   );
   for (const step of [mac, linux]) {
     assert.equal(step.install, step.check.replace("agent plan", "agent apply"));

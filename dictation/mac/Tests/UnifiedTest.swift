@@ -51,6 +51,14 @@ struct UnifiedTest {
       try await wait(dashboard, for: "!!" + selector)
       _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
     }
+    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai")] {
+      let invalid = try? StackInstall(request: ["target":target,"profiles":profiles,"starter":"no"], value:host)
+      precondition(invalid == nil)
+    }
+    let split = try StackInstall(request:["target":"ssh","split":"yes","profiles":"ai,voice","starter":"yes"],value:"lab")
+    precondition(split.port == 19887 && !split.local && split.starter)
+    let mac = try StackInstall(request:["target":"mac","profiles":"kuma","starter":"no"],value:"")
+    precondition(mac.port == 8787 && mac.local && mac.tools == "Uptime Kuma")
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
     func snapshot(_ name: String) async throws {
@@ -90,7 +98,7 @@ struct UnifiedTest {
       _ = try await dashboard.web?.evaluateJavaScript("""
         window.blockedInstall = false;
         window.webkit.messageHandlers.linuxSetup.postMessage({
-          action: "aiInstall", value: "lab", starter: "no"
+          action: "aiInstall", target:"ssh", value: "lab", starter: "no"
         }).then(reply => window.blockedInstall = !!reply.error);
         void 0
         """)
@@ -103,16 +111,41 @@ struct UnifiedTest {
     try await panelButton("Install Hermes and Ollama")
     try await wait(dashboard, for: "document.body.innerText.includes('Hermes and Ollama are running')")
     try await verifyPlanRequired()
-    try await panelButton("Save dashboard shortcut")
-    try await wait(dashboard, for: "document.body.innerText.includes('Shortcut saved')")
-    let shortcut = helper.home.appendingPathComponent("Logios Server/Open Logios.command")
-    let shortcutText = try String(contentsOf: shortcut, encoding: .utf8)
-    precondition(shortcutText.contains("logios.py connect --ssh 'lab'"))
-    precondition(FileManager.default.isExecutableFile(atPath: shortcut.path))
     try await snapshot("server-connected")
-    try await panelButton("Done")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] input[type=checkbox]').click()")
+    try await panelButton("Open in Logios")
+    for _ in 0..<120 {
+      if let other = dashboard.stackView,
+        (try? await other.evaluateJavaScript("document.body.innerText.length > 100 && !location.hash.includes('ticket=')")) as? Bool == true { break }
+      try await Task.sleep(for: .milliseconds(125))
+    }
+    guard let other = dashboard.stackView, let web = dashboard.web,
+      web.isHidden, !other.isHidden,
+      other.configuration.websiteDataStore !== web.configuration.websiteDataStore,
+      try await other.evaluateJavaScript("document.body.innerText.length > 100 && !window.webkit?.messageHandlers?.linuxSetup && !location.hash.includes('ticket=')") as? Bool == true
+    else { throw AppFailure.generationFailed }
+    if let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
+      let container = other.superview, let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) {
+      try await Task.sleep(for: .milliseconds(500))
+      let content = try await other.takeSnapshot(configuration: nil)
+      container.cacheDisplay(in: container.bounds, to: rep)
+      let image = NSImage(size: container.bounds.size)
+      image.lockFocus()
+      rep.draw(in: container.bounds)
+      content.draw(in: other.frame)
+      image.unlockFocus()
+      if let data = image.tiffRepresentation, let png = NSBitmapImageRep(data:data)?.representation(using:.png,properties:[:]){
+        try png.write(to: URL(fileURLWithPath:path).appendingPathComponent("webkit-switcher.png"))
+      }
+    }
+    dashboard.selectStack(false)
+    precondition(!web.isHidden && other.isHidden)
+    dashboard.selectStack(true)
+    precondition(web.isHidden && !other.isHidden)
+    dashboard.disconnectStack()
+    precondition(!web.isHidden && dashboard.stackView == nil)
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
-    print("WebKit server install through the packaged installer and fixture SSH passed.")
+    print("Private server dashboard, isolated WebKit, machine switching and disconnect passed.")
     try await click("Other provider")
     try await click("Chat and dictation")
     try await snapshot("goal")
@@ -122,6 +155,13 @@ struct UnifiedTest {
     try await click("Back")
     try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
     print("WebKit connected-model suggestions and return to manual setup passed.")
+    try await click("Open existing dashboard")
+    try await wait(dashboard, for: "document.querySelector('[role=dialog]')?.innerText.includes('lab')")
+    try await snapshot("machines")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[aria-label=\"Forget lab\"]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[aria-label=\"Forget lab\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("Mac + Linux server")
     try await click("Use Tailscale")
     try await wait(dashboard, for: "document.body.innerText.includes('Connect over Tailscale')")
@@ -174,6 +214,8 @@ struct UnifiedTest {
     try await click("Review plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Docker setup')")
     try await click("This Mac")
+    try await snapshot("tools")
+    try await panelButton("Use Terminal instead")
     try await panelButton("Save installer folder")
     try await wait(dashboard, for: "document.body.innerText.includes('Installer saved')")
     let folder = helper.home.appendingPathComponent("Logios Setup")
@@ -187,6 +229,8 @@ struct UnifiedTest {
     try await panelButton("Folder ready")
     try await wait(dashboard, for: "document.body.innerText.includes('agent plan --services gitea')")
     try await snapshot("docker")
+    _ = try await dashboard.web?.evaluateJavaScript("Array.from(document.querySelectorAll('[role=dialog] [aria-label=Close]')).at(-1).click()")
+    try await wait(dashboard, for: "document.querySelectorAll('[role=dialog]').length === 1")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("Back")

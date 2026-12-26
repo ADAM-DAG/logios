@@ -37,6 +37,10 @@ const server = createServer(async (req, res) => {
   }
 }).listen(0, "127.0.0.1");
 await once(server, "listening");
+const board = spawn(helper, ["companion"], {env:{PATH:process.env.PATH,LOGIOS_HOME:home+"-board"}});
+const [line] = await once(board.stdout,"data");
+const link = new URL(line.toString().trim());
+assert.match(link.hash,/^#ticket=[a-f0-9]{64}$/);
 try {
   const url = "http://127.0.0.1:" + server.address().port;
   mkdirSync(home, {mode:0o700});
@@ -48,8 +52,15 @@ try {
 set -eu
 while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
+case "$2" in
+  *"logios.py ticket && cat >/dev/null")
+    echo '${link.hash.slice(8)}'
+    exec /bin/cat ;;
+esac
 /bin/cat >/dev/null
 case "$2" in
+  *"save plan")
+    echo '{"ok":true,"installed":true,"private_https":false,"services":["ai"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
   *"preview plan --port 8787 --services ai --new-only")
     echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["ai"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
   *"save apply --port 8787 --services ai --new-only")
@@ -61,5 +72,6 @@ esac
   const [code] = await once(proc, "exit");
   assert.equal(code, 0);
 } finally {
+  board.stdin.end();
   server.close();
 }

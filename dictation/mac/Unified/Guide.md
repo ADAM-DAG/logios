@@ -21,7 +21,7 @@ Logios accepts feature names only. It never runs commands returned by a model. E
 ### Set up manually
 
 1. Choose **Set up manually** or **Choose tools** after checking Linux. Leave AI tools on **Skip** for a plugins-only setup.
-2. Pick the plugins you want. Choose **Guide me through setup** to start from scratch or **Use existing service** to reuse a server. Choosing a Docker target only prepares instructions.
+2. Pick the plugins you want. Choose **Guide me through setup** to start from scratch or **Use existing service** to reuse a server. Choose **This Mac** or **Linux server** to place new tools together, then adjust individual tools. Nothing installs until you approve the plan.
 3. Choose **Review plan**. Open a connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. Restarting clears the draft and keeps saved connections.
 
 **Walk me through it** starts the short tour. Revisit **Settings → Setup tour** for notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
@@ -58,19 +58,31 @@ The Mac saves a dedicated key and the server identity in its private Logios prof
 
 To reconnect after quitting, choose **I already have SSH access**, enter the exact paired user@address and check again. A new helper replaces a pending one. If the code expires, rerun the helper before its 30 minutes are up. If the host key changes, stop and check the laptop in person.
 
+## Switch dashboards
+
+Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
+
+- Switch between **This Mac** and the connected dashboard at the top of the window. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. The Mac menu still uses Mac settings.
+- **Remember this address** saves the SSH name on your Mac after a successful connection. Use **×** in Machines to forget it. No SSH keys, passwords or dashboard tickets are saved in that list.
+- **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Closing the window hides the app. Quit Logios to end both sessions. Connect one additional dashboard at a time.
+
 ## Install Hermes on Linux
 
 1. In **Set up with AI** or **Settings**, choose **Hermes** or **Ollama → Install on server**. Use **Tailscale**, an SSH name or the pairing guide. Check the machine and choose **Review server install**.
 2. Use Python 3.9+ on both computers and Docker 28+ with Compose on Linux. Check the Docker disk and [licenses](../../../LICENSES.md). Enable **Download starter models** only if you want both Qwen models.
 3. Choose **Check install plan**. The Mac sends a temporary installer over SSH. Verify the host before approving **Install Hermes and Ollama**. This creates a separate Logios dashboard on Linux, using loopback port 8787. Existing installations are left alone. Terminal instructions are available on the same screen.
-4. Choose **Save dashboard shortcut**. Keep the **Logios Server** folder private. Double-click **Open Logios.command** in Finder to connect now or later. The shortcut stores the SSH name and needs no saved dashboard ticket. Alternatively choose **Connect by hand**. Keep Terminal open. In the server dashboard, open **AI defaults**, add a model if needed, save and run **Test chat**. A running service alone does not confirm model access.
-5. Your Mac settings stay separate. To use the Mac setup assistant, select an accessible provider on the Mac. Never expose the stack’s internal ports. If the install was interrupted, use **Check server status** before retrying. The shortcut uses `--new-only` for both plan and apply to avoid restarting or reconfiguring an existing stack.
+4. Choose **Open in Logios**. In the server dashboard, open **AI defaults**, add a model if needed, save and run **Test chat**. A running service alone does not confirm model access.
+5. Your Mac settings stay separate. To use the Mac setup assistant, select an accessible provider on the Mac. Never expose the stack’s internal ports. If the install was interrupted, use **Check server status** before retrying.
 
 ## Install a new stack only if needed
 
 Skip this section when reusing an existing service. Docker services have their own dashboard. Bundled Ollama, Hermes and speech are private to the stack. For the Mac menu, use a separately reachable provider or a local option. Do not expose internal ports to make the two dashboards share data.
 
-1. In **Review**, choose the machine under **Docker setup**. Choose **Save installer folder** and pick a private location. Logios creates a new **Logios Setup** folder and selects it in Finder. In Terminal type `cd` followed by a space, drag that folder in and press Return. Keep it for reconnecting. If needed, use **Extract by hand** in the guide.
+Choose a machine under **Review → Docker setup**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Install tools** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.
+
+### Optional Terminal route
+
+1. Choose **Use Terminal instead**. Choose **Save installer folder** and pick a private location. Logios creates a new **Logios Setup** folder and selects it in Finder. In Terminal type `cd` followed by a space, drag that folder in and press Return. Keep it for reconnecting. If needed, use **Extract by hand** in the guide.
 2. Check Python 3.9+ on the Mac and target, Docker with Compose on each install target and the terms in LICENSES.md. For the full starter stack allow about 20 GB free on the Docker disk and 12 GB available RAM. Optional apps need more. Check laptop sleep settings.
 3. Work through one target at a time. Run the displayed commands individually on the Mac. The CLI word `agent` selects JSON output and needs no AI. First run **plan**. Check the host, existing installation flag, services, ports, downloads and issues. If a stack exists, stop and use its saved configuration or connect to its services. For a conflict, change the plan before proceeding. Never change targets to work around an SSH error.
 4. Only after a successful plan and your approval, run **apply** with the same flags. Check **status** for `running` and `up`. For a partial install, check status and the reported issue first. Repeat the same plan and verify the saved selection before retrying. Keep existing volumes and credentials.

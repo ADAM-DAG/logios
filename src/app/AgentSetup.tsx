@@ -21,7 +21,8 @@ import { Button, Card } from "@/ui";
 import { icons } from "@/lib/services";
 import type { IntegrationItem } from "./Integration";
 import { type ServerStage } from "./ServerGuide";
-import { DockerGuide } from "./DockerGuide";
+import { PlanTarget } from "./StackPanel";
+import { Machines } from "./Machines";
 import { ServerSetup } from "./ServerSetup";
 import { Example, MachineMap } from "./SetupExamples";
 import {
@@ -246,6 +247,7 @@ export function AgentSetup({
               <BookOpen size={16} />
               Walk me through it
             </Button>
+            <Machines welcome />
             <Button variant="ghost" size="md" onClick={() => open("models")}>
               <MessageCircle size={16} />
               AI defaults
@@ -424,9 +426,51 @@ export function AgentSetup({
     );
   }
 
-  if (step === "configure")
+  if (step === "configure") {
+    const movable = selected.filter(
+      (t) =>
+        !t.ready &&
+        t.methods.some((m) => m.value === "mac") &&
+        ["mac", "ssh", "setup"].includes(t.method.value),
+    );
+    function move(target: "mac" | "ssh") {
+      const choices = { ...plan.choices };
+      for (const tool of movable) choices[tool.id] = target;
+      change({ ...plan, choices });
+    }
     return (
       <>
+        {plan.server && movable.length > 1 && (
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className="mr-auto text-t2">Run new tools on</span>
+            <Button
+              size="md"
+              aria-pressed={movable.every((t) => t.method.value === "mac")}
+              variant={
+                movable.every((t) => t.method.value === "mac")
+                  ? "solid"
+                  : "soft"
+              }
+              onClick={() => move("mac")}
+            >
+              <Laptop size={16} />
+              This Mac
+            </Button>
+            <Button
+              size="md"
+              aria-pressed={movable.every((t) => t.method.value === "ssh")}
+              variant={
+                movable.every((t) => t.method.value === "ssh")
+                  ? "solid"
+                  : "soft"
+              }
+              onClick={() => move("ssh")}
+            >
+              <Server size={16} />
+              Linux server
+            </Button>
+          </div>
+        )}
         <Card flush className="divide-y divide-line">
           {selected.map(({ id, name, method, methods }) => {
             const Icon = symbols[id] ?? Plug;
@@ -486,9 +530,8 @@ export function AgentSetup({
         )}
         {targets.length > 0 && (
           <p className="text-t2">
-            Each Docker host has a separate dashboard. Bundled AI and speech
-            work there. For the Mac menu, choose a reachable existing service or
-            local Whisper.
+            Open each dashboard in Logios. Mac shortcuts use local tools or
+            connected providers.
           </p>
         )}
         {ai && (
@@ -525,7 +568,7 @@ export function AgentSetup({
         </div>
       </>
     );
-
+  }
   return <Review plan={plan} prepared={prepared} open={open} />;
 }
 
@@ -741,8 +784,14 @@ function ManualSteps({
                 .filter((t) => t.method.value === target)
                 .map((t) => t.name);
               return (
-                <DockerGuide
+                <PlanTarget
                   key={stack.check}
+                  profiles={prepared.targets[index].services}
+                  starter={
+                    plan.starter &&
+                    prepared.targets[index].services.includes("ai")
+                  }
+                  split={target === "ssh" && prepared.targets.length > 1}
                   stack={stack}
                   tools={names}
                   remote={target === "ssh"}
@@ -750,7 +799,7 @@ function ManualSteps({
               );
             })}
           </Card>
-          <p>Each Docker stack has its own dashboard.</p>
+          <p>Choose a machine to check, install or open its tools.</p>
         </>
       )}
       {!!connections.length && (

@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -207,6 +208,33 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(result["checks"]["Home Assistant"], "partial")
         self.run_cli.return_value = subprocess.CompletedProcess([], 1, "Hermes down\nOllama up")
         self.assertFalse(self.call("status")["ok"])
+
+    @patch("installer.remote.open_private")
+    @patch("installer.remote._native_link")
+    @patch("installer.remote.settings", return_value={})
+    @patch("installer.remote.port", return_value=19887)
+    def test_native_local_connect_stays_in_app(self, port, settings, link, browser):
+        args = SimpleNamespace(ssh=None)
+        self.run_cli.return_value = subprocess.CompletedProcess([], 0, "a" * 64)
+        remote.dispatch("native", args)
+        link.assert_called_once_with("http://127.0.0.1:19887/#ticket=" + "a" * 64)
+        browser.assert_not_called()
+        settings.return_value = {"LOGIOS_ORIGIN": "https://private.invalid"}
+        with self.assertRaises(RuntimeError):
+            remote.dispatch("native", args)
+        self.run_cli.assert_called_once_with("ticket")
+
+    @patch("installer.remote.subprocess.Popen")
+    @patch("installer.remote.transfer")
+    def test_native_refuses_unsafe_or_unavailable_remote(self, transfer, popen):
+        args = SimpleNamespace(ssh="lab", instance=None, setup_port=0)
+        plan = dict(ok=True, installed=True, private_https=False,
+                    ports={"dashboard": 80, "automation": 5679}, services=["ai"])
+        for override in ({}, {"installed": False}, {"private_https": True}):
+            transfer.return_value = ("rev", {**plan, **override})
+            with self.assertRaises(RuntimeError):
+                remote.dispatch("native", args)
+        popen.assert_not_called()
 
     def test_remote_input_and_payload(self):
         for bad in ("-oForwardAgent=yes", "a;echo", "a b", "a\n", "$(id)", "a@-f", ""):

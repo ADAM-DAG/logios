@@ -277,8 +277,8 @@ export function setupCommands(
     const flags = ssh + ports + " --services " + services.join(",") + models;
     return {
       host: ssh ? plan.host : "This Mac",
-      check: "python3 logios.py agent plan" + flags,
-      install: "python3 logios.py agent apply" + flags,
+      check: "python3 logios.py agent plan" + flags + " --new-only",
+      install: "python3 logios.py agent apply" + flags + " --new-only",
       status: "python3 logios.py agent status" + ssh,
       connect: "python3 logios.py connect" + ssh,
     };
