@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   tools,
   currentPlan,
+  suggestedPlan,
   loginAddress,
   validHost,
   chooseTool,
@@ -98,7 +99,7 @@ test("Leaving the server clears installs without scheduling local replacements",
   assert.equal(local.host, "");
   assert.equal(local.server, false);
   assert.equal(local.starter, false);
-  assert.equal(local.choices.speech, "existing");
+  assert.equal(local.choices.speech, "setup");
   assert.deepEqual(prepare(local, catalog).targets, [
     { target: "mac", services: ["gitea"] },
   ]);
@@ -204,9 +205,59 @@ test("Manual steps keep stack ports separate and target each command explicitly"
 
 test("simple Terminal logins preserve aliases and reject extra arguments", () => {
   assert.equal(loginAddress("ssh workshop"), "workshop");
-  assert.equal(loginAddress("  ssh sam@100.101.102.103  "), "sam@100.101.102.103");
-  assert.equal(loginAddress("sam@workshop.tailnet.ts.net"), "sam@workshop.tailnet.ts.net");
-  for (const raw of ["ssh -p 2222 workshop", "ssh name@host ls", "ssh name@host; id", "ssh user:password@srv", "ssh server\nother"]) {
+  assert.equal(
+    loginAddress("  ssh sam@100.101.102.103  "),
+    "sam@100.101.102.103",
+  );
+  assert.equal(
+    loginAddress("sam@workshop.tailnet.ts.net"),
+    "sam@workshop.tailnet.ts.net",
+  );
+  for (const raw of [
+    "ssh -p 2222 workshop",
+    "ssh name@host ls",
+    "ssh name@host; id",
+    "ssh user:password@srv",
+    "ssh server\nother",
+  ]) {
     assert(!validHost(loginAddress(raw)));
   }
+});
+
+test("Guided providers and AI suggestions schedule no installs or sending", () => {
+  for (const task of ["hermes", "ollama", "compatible"]) {
+    const plan = { ...emptyPlan, choices: { models: task } };
+    assert.equal(prepare(plan, catalog).selected[1].method.value, "setup");
+    assert.doesNotMatch(prompt(plan), /existing service|agent apply/i);
+  }
+  const original = {
+    ...emptyPlan,
+    server: true,
+    host: "workshop",
+    choices: { models: "ollama" },
+  };
+  const proposed = suggestedPlan(
+    original,
+    catalog,
+    [
+      "chat",
+      "inbox",
+      "email-summaries-and-drafts",
+      "notifications",
+      "gitea",
+      "custom-private",
+    ],
+    "chatgpt:account:model",
+  );
+  assert.deepEqual(proposed.choices, {
+    models: "ollama",
+    mail: "read",
+    email: "chatgpt",
+    notifications: "alerts",
+    gitea: "setup",
+  });
+  assert.equal(proposed.host, "workshop");
+  assert.deepEqual(prepare(proposed, catalog).targets, []);
+  assert.deepEqual(original.choices, { models: "ollama" });
+  assert.doesNotMatch(prompt(proposed), /account:model|agent apply/);
 });

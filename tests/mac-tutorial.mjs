@@ -1,6 +1,7 @@
 // Run against a Rust executable built with Vite's mac-beta mode.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,6 +66,59 @@ try {
     false,
   );
   await shot("welcome");
+  await click("Set up with AI");
+  await heading("Set up with AI");
+  await shot("assistant");
+  await click("Hermes");
+  await click("Set up on Mac");
+  await shot("hermes");
+  for (const command of [
+    "hermes setup",
+    "hermes tools",
+    "API_SERVER_ENABLED=true",
+    "hermes gateway",
+  ]) {
+    await click("Next");
+    await page
+      .getByText(command, { exact: command.startsWith("hermes") })
+      .first()
+      .waitFor();
+  }
+  await click("Use local address");
+  assert.equal(
+    await page.getByLabel("Server URL").inputValue(),
+    "http://127.0.0.1:8642",
+  );
+  await click("Ollama");
+  await click("Set up on Mac");
+  await click("Next");
+  await shot("ollama");
+  for (const width of [320, 390, 820]) {
+    await page.setViewportSize({ width, height: 844 });
+    await fits();
+    await shot("assistant-" + width);
+  }
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await click("Use local address");
+  assert.equal(
+    await page.getByLabel("Server URL").inputValue(),
+    "http://127.0.0.1:11434",
+  );
+  await page
+    .getByRole("main", { name: "Logios setup" })
+    .getByRole("button", { name: "Back", exact: true })
+    .first()
+    .click();
+  await click("Settings");
+  await shot("settings");
+  await page.locator("#setting-hermes > button").click();
+  await page
+    .locator("#setting-hermes")
+    .getByRole("button", { name: "Set up on Mac" })
+    .click();
+  await shot("settings-hermes");
+  await page.locator("#setting-hermes > button").click();
+  await click("Setup planner");
   // A dashboard without AI can still use any plugin.
   await click("Set up manually");
   await heading("What would you like AI to help with?");
@@ -336,7 +390,7 @@ try {
   await shot("dictation-server");
   await click("Choose plugins");
   await heading("Choose your plugins");
-  assert.equal(await picker.count(), 14);
+  assert.equal(await picker.count(), 15);
   assert.equal(await button("Ollama").getAttribute("aria-pressed"), "true");
   for (const name of ["Uptime Kuma", "Custom plugin"]) await click(name);
   await shot("plugins");
@@ -429,14 +483,14 @@ try {
   await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
   await click("Use existing services");
-  assert.equal(await dictation.inputValue(), "existing");
+  assert.equal(await dictation.inputValue(), "setup");
   assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
   await dictation.selectOption("");
   await click("Choose plugins");
   await click("Set up tools");
   assert.equal(
     await page.getByRole("combobox", { name: "Ollama" }).inputValue(),
-    "existing",
+    "setup",
   );
   assert.equal(await page.locator("option[value=ssh]").count(), 0);
   await pick("AI chat", "chat");
@@ -580,6 +634,76 @@ try {
   await click("AI defaults");
   await page.locator("#setting-models[open]").waitFor();
   await page.getByText("Your services", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await click("Set up with AI");
+  await click("Ollama");
+  await click("Connect existing");
+  const calls = [];
+  const provider = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/api/tags")
+      return res.end(JSON.stringify({ models: [{ name: "sample" }] }));
+    let body = "";
+    for await (const part of req) body += part;
+    calls.push(JSON.parse(body));
+    const content =
+      calls.length === 1
+        ? '["inbox","install-command"]'
+        : '["inbox","email-summaries-and-drafts","notifications"]';
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  }).listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  try {
+    await page
+      .getByLabel("Server URL")
+      .fill("http://127.0.0.1:" + provider.address().port);
+    await click("Test and save");
+    await click("Two inboxes with AI summaries");
+    await shot("goal");
+    assert.equal(calls.length, 0);
+    await click("Suggest setup");
+    await page.getByText(/No usable suggestions/).waitFor();
+    await click("Suggest setup");
+    await heading("Your draft setup");
+    await shot("draft");
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].model, "sample");
+    assert.equal(calls[1].messages.length, 1);
+    assert.match(calls[1].messages[0].content, /Two inboxes with AI summaries/);
+    assert.doesNotMatch(
+      JSON.stringify(calls),
+      /127.0.0.1|home-server|My first|custom-demo/,
+    );
+    assert.equal(
+      (await (await page.request.get(link.origin + "/api/chat/models")).json())
+        .routes.mail,
+      "off",
+    );
+    const mailConsent = page.getByRole("checkbox", {
+      name: /Mail summaries and drafts/,
+    });
+    assert.equal(await mailConsent.isChecked(), false);
+    await mailConsent.check();
+    await click("Save AI defaults and review");
+    await heading("Choose how each tool runs");
+    const defaults = (
+      await (await page.request.get(link.origin + "/api/chat/models")).json()
+    ).routes;
+    assert.equal(defaults.mail, "local:sample");
+    assert.equal(defaults.chat, "off");
+    assert.equal(defaults.vision, "off");
+    assert.equal(
+      await page.getByLabel("Email AI", { exact: true }).inputValue(),
+      "ollama",
+    );
+    await click("Remove Notifications");
+    await click("Review plan");
+    await click("Mail");
+    await page.locator("#setting-mail button[aria-expanded=true]").waitFor();
+    await shot("mail-step");
+  } finally {
+    provider.close();
+  }
   const ticket = execFileSync(binary, ["ticket"], {
     env,
     encoding: "utf8",

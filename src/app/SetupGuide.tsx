@@ -18,39 +18,44 @@ type Item = IntegrationItem & { needsKey?: boolean; managed: boolean };
 
 function remaining(items: Item[], ai: AI, first: boolean) {
   const steps: Step[] = [];
-  const hasProvider =
-    ai.plan?.connected ||
-    items.some(
-      (item) =>
-        ["hermes", "ollama", "compatible"].includes(item.id) &&
-        item.status !== "unknown",
-    );
-  if (ai.chatStatus === "untested") {
+  const available = ai.models.some(
+    (m) => !(ai.needsStarter && m.id === "hermes"),
+  );
+  if (ai.chatStatus === "untested" || ai.chatStatus === "unavailable") {
     steps.push({
       id: "models",
-      title: "Test your chat model",
-      detail:
-        describe(ai, ai.routes.chat) +
-        " is selected. Send a short test to check for a reply.",
+      title:
+        ai.chatStatus === "untested"
+          ? "Test your chat model"
+          : "Check your chat model",
+      detail: describe(ai, ai.routes.chat),
     });
-  } else if (ai.chatStatus === "unavailable") {
+  } else if (
+    ai.chatStatus === "unselected" &&
+    (available || (first && !macApp))
+  ) {
     steps.push({
       id: "models",
-      title: "Check your chat model",
-      detail:
-        "The selected model is unavailable. Reconnect its provider or choose another model.",
-    });
-  } else if (ai.chatStatus === "unselected" && (hasProvider || first)) {
-    steps.push({
-      id: "models",
-      title: hasProvider ? "Choose a chat model" : "Set up chat",
-      detail: ai.needsStarter
-        ? "The default Hermes model is missing. Download it or choose another provider."
-        : hasProvider
-          ? "Choose a default for chat, save it and test a reply."
-          : "Connect Hermes, Ollama or another provider if you want to use AI.",
+      title: available ? "Choose a chat model" : "Set up chat",
+      detail: "AI defaults",
     });
   }
+  if (ai.needsStarter && !available)
+    steps.push({
+      id: "models",
+      title: "Choose a local model",
+      detail: "Download or connect a model",
+    });
+  if (
+    items.some((i) => i.id === "ollama" && i.status === "up") &&
+    !ai.models.some((m) => m.id.startsWith("local:")) &&
+    !ai.needsStarter
+  )
+    steps.push({
+      id: ai.download ? "models" : "ollama",
+      title: "Add an Ollama model",
+      detail: "No local models installed",
+    });
   for (const item of items) {
     if (item.paused || item.shortcut) continue;
     const { id, name } = item;
@@ -96,6 +101,7 @@ const guide =
 export function SetupGuide({
   items,
   ai,
+  assist,
   first,
   resume,
   open,
@@ -103,6 +109,7 @@ export function SetupGuide({
 }: {
   items: Item[];
   ai: AI;
+  assist: () => void;
   first: boolean;
   resume: boolean;
   startTour: (step: TourStart) => void;
@@ -113,42 +120,46 @@ export function SetupGuide({
   const steps = remaining(items, ai, first);
   if (!steps.length && !first && !macApp) return null;
   return (
-    <section aria-label="Setup guide" className="mb-8">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-xl font-medium tracking-tight">
-          {steps.length ? "Next steps" : "Make Logios yours"}
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          {macApp && (
+    <section
+      aria-label="Setup guide"
+      className="mb-6 border-y border-line py-3"
+    >
+      <div className="flex items-center gap-2 flex-wrap">
+        {macApp ? (
+          <>
             <Button
               size="md"
-              className="h-10"
+              className="h-9"
+              variant={resume ? "solid" : "soft"}
+              onClick={() => startTour(resume ? "review" : "machines")}
+            >
+              <SlidersHorizontal size={16} />
+              {resume ? "Resume setup" : "Setup planner"}
+            </Button>
+            <Button size="md" className="h-9" onClick={assist}>
+              <Bot size={17} />
+              {ai.models.length ? "Continue with AI" : "Set up with AI"}
+            </Button>
+            <Button
+              size="md"
+              className="h-9 sm:ml-auto"
+              variant="ghost"
               onClick={() => startTour("note")}
             >
-              <BookOpen size={16} /> Setup tour
+              <BookOpen size={16} />
+              Setup tour
             </Button>
-          )}
+          </>
+        ) : (
           <Button
             size="md"
-            variant="solid"
-            className="h-10 px-4"
-            aria-expanded={macApp ? undefined : agent}
-            onClick={() =>
-              macApp
-                ? startTour(resume ? "review" : "machines")
-                : setAgent(!agent)
-            }
+            aria-expanded={agent}
+            onClick={() => setAgent(!agent)}
           >
-            {macApp ? <SlidersHorizontal size={18} /> : <Bot size={18} />}
-            {macApp
-              ? resume
-                ? "Resume setup"
-                : "Setup planner"
-              : agent
-                ? "Set up manually"
-                : "Use my AI agent"}
+            <Bot size={17} />
+            {agent ? "Set up manually" : "Use my AI agent"}
           </Button>
-        </div>
+        )}
       </div>
       {agent ? (
         <Card className="mt-3">
@@ -177,45 +188,29 @@ export function SetupGuide({
           </div>
         </Card>
       ) : (
-        <>
-          <p className="mt-1 text-sm text-t2">
-            {first
-              ? "Your dashboard is running. Set up the features you want now or come back to Settings later."
-              : steps.length
-                ? "You can finish these connections at any time."
-                : "Revisit the tutorial or get help connecting a service."}
-          </p>
-          {!!steps.length && (
-            <Card flush className="mt-4 divide-y divide-line overflow-hidden">
-              {steps.map(({ id, title, detail }) => {
-                const Icon =
-                  id === "models" ? MessageCircle : icons[id] || icons.custom;
-                return (
-                  <button
-                    key={id}
-                    onClick={() => open(id)}
-                    className="flex items-center gap-3 px-4 py-3.5 w-full hover:bg-card-hover text-left"
-                  >
-                    <Icon
-                      size={18}
-                      strokeWidth={1.6}
-                      className="text-t2 shrink-0"
-                    />
-                    <span className="flex-1 min-w-0">
-                      <span className="block font-medium [overflow-wrap:anywhere]">
-                        {title}
-                      </span>
-                      <span className="block text-sm text-t2 [overflow-wrap:anywhere]">
-                        {detail}
-                      </span>
-                    </span>
-                    <ChevronRight className="text-t2 shrink-0" size={15} />
-                  </button>
-                );
-              })}
-            </Card>
-          )}
-        </>
+        !!steps.length && (
+          <div className="flex gap-2 mt-3 flex-wrap items-center">
+            <span className="text-sm text-t2 mr-1">Next steps</span>
+            {steps.map(({ id, title, detail }) => {
+              const Icon =
+                id === "models" ? MessageCircle : icons[id] || icons.custom;
+              return (
+                <Button
+                  key={title + id}
+                  className="max-w-full h-auto py-2 whitespace-normal text-left"
+                  title={detail}
+                  onClick={() => open(id)}
+                >
+                  <Icon size={14} className="shrink-0" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {title}
+                  </span>
+                  <ChevronRight size={13} />
+                </Button>
+              );
+            })}
+          </div>
+        )
       )}
     </section>
   );

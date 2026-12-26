@@ -783,7 +783,7 @@ export default function ChatPanel() {
             <Mark size={22} />
             <p className="mt-4 mb-2 font-medium">Connect a chat model</p>
             <p className="text-sm text-t2 mb-4">
-              Connect Hermes, Ollama or an OpenAI-compatible server in Settings to start chatting.
+              Set up a local model or connect a provider in AI defaults.
             </p>
             <button
               onClick={() => settings("models")}

@@ -2,9 +2,8 @@ import { MailboxSettings, type Mailbox } from "./MailboxSettings";
 import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
-import { useState, useEffect, useRef, type FormEvent } from "react";
+import { Fragment, useState, useEffect, useRef, type FormEvent } from "react";
 import {
-  icons,
   dashboardBeta,
   linuxBeta,
   macApp,
@@ -15,7 +14,10 @@ import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
 import { SetupTour, type TourStart } from "./SetupTour";
-import { currentPlan, type Plan } from "./agentPlan";
+import { ProviderForm } from "./ProviderForm";
+import { ServiceButton, configured } from "./ServiceButton";
+import { SetupAssistant } from "./SetupAssistant";
+import { currentPlan, tools, canInstall, type Plan } from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
@@ -56,21 +58,21 @@ function Connection({
   item,
   refresh,
   n8nPort,
+  inline,
+  install,
+  existing,
 }: {
   item: Service;
   refresh: () => Promise<void>;
   n8nPort?: number;
+  inline?: boolean;
+  existing?: boolean;
+  install?: () => void;
 }) {
   const [open, setOpen] = useState(() => selectedSection() === item.id);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const Icon = icons[item.id];
   const mail = item.id === "mail";
-  const localWorkflows = item.id === "n8n" && item.managed;
-  const reachableOnly =
-    item.needsKey ||
-    ["hermes", "ollama", "compatible", "speech"].includes(item.id);
-
   async function save(
     values: object,
     method: string,
@@ -81,54 +83,28 @@ function Connection({
     try {
       await change(path, values, method);
       setOpen(false);
-      refresh();
+      await refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+  const form = (
+    <ProviderForm
+      item={item}
+      inline={inline}
+      existing={existing}
+      install={install}
+      save={save}
+      busy={busy}
+      error={error}
+    />
+  );
+  if (inline) return <Card className="min-w-0">{form}</Card>;
   return (
     <div id={"setting-" + item.id}>
-      <button
-        className="flex items-center px-4 py-4 gap-3 w-full text-left hover:bg-card-hover"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon size={19} className="text-t2 shrink-0" strokeWidth={1.6} />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium [overflow-wrap:anywhere]">
-            {item.name}
-          </span>
-          <span className="block text-xs text-t2 truncate" title={item.detail}>
-            {item.detail}
-          </span>
-        </span>
-        <span className="flex items-center gap-2 text-xs text-t2">
-          {item.status !== "unknown" && (
-            <span
-              className={
-                "size-1.5 rounded-full " +
-                (item.status === "up" && !item.partial
-                  ? reachableOnly
-                    ? "bg-t2"
-                    : "bg-ok"
-                  : "bg-warn")
-              }
-            />
-          )}
-          {item.status === "up"
-            ? item.partial
-              ? "Partial"
-              : reachableOnly
-                ? "Reachable"
-                : "Connected"
-            : item.status === "down"
-              ? "Offline"
-              : "Connect"}
-          <ChevronRight className={open ? "rotate-90" : ""} size={14} />
-        </span>
-      </button>
+      <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
       {open && mail && (
         <MailboxSettings
           boxes={item.mailboxes ?? []}
@@ -137,29 +113,7 @@ function Connection({
         />
       )}
       {open && !mail && (
-        <form
-          className="grid gap-3 px-5 pb-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            void save(Object.fromEntries(new FormData(form)), "PUT").then(
-              () => {
-                const password = form.querySelectorAll<HTMLInputElement>(
-                  "input[type=password]",
-                );
-                password.forEach((p) => (p.value = ""));
-              },
-            );
-          }}
-        >
-          {item.managed && (
-            <p className="text-t2 text-sm">
-              Managed by Docker Compose.{" "}
-              {item.id === "n8n"
-                ? "In the n8n editor, open Settings → n8n API and create a key. Leave Server URL blank and paste the key below to show active workflow counts."
-                : "Enter another server to override this connection."}
-            </p>
-          )}
+        <>
           {item.id === "n8n" &&
             item.managed &&
             n8nPort &&
@@ -173,85 +127,8 @@ function Connection({
                 Open n8n and create your owner account ↗
               </a>
             )}
-          {item.id === "speech" && item.managed && (
-            <p className="text-t2 text-sm">
-              To test dictation, open Ask and record a short message. The first
-              transcription downloads the speech model.
-            </p>
-          )}
-          {item.id === "hermes" && (
-            <p className="text-t2 text-sm">
-              For a separate gateway, enter your Hermes URL and API server key.
-              Keep your provider or subscription login in Hermes. Choose its
-              default or a named route in AI defaults.
-            </p>
-          )}
-          {item.id === "compatible" && (
-            <p className="text-t2 text-sm">
-              Enter the API base URL including /v1. The server must support
-              model listing and chat completions. Hosted requests may cost
-              money.
-            </p>
-          )}
-          {["hermes", "ollama", "compatible"].includes(item.id) && (
-            <p className="text-t2 text-sm">
-              Use HTTPS for remote servers. From Docker, use
-              host.docker.internal for services on this machine. Changing a
-              connection clears its saved defaults.
-            </p>
-          )}
-          <input
-            className={field}
-            defaultValue={item.target?.url}
-            required={!localWorkflows}
-            type="url"
-            aria-label="Server URL"
-            placeholder={
-              item.id === "compatible"
-                ? "http://host.docker.internal:1234/v1"
-                : localWorkflows
-                  ? "Bundled n8n server"
-                  : "https://service.example.org"
-            }
-            name="url"
-          />
-          <input
-            className={field}
-            type="password"
-            autoComplete="new-password"
-            name="secret"
-            required={localWorkflows}
-            aria-label="Credential"
-            placeholder={
-              localWorkflows ? "n8n API key" : "API key, if required"
-            }
-          />
-          <p className="text-xs text-t3">
-            Saved on this server. Use only a server you trust.
-          </p>
-          {error && (
-            <p role="alert" className="text-warn">
-              {error}
-            </p>
-          )}
-          <div className="flex gap-2">
-            <Button disabled={busy} type="submit" variant="solid" size="md">
-              {busy ? "Checking…" : "Test and save"}
-            </Button>
-            {!item.managed && item.status !== "unknown" && (
-              <Button
-                disabled={busy}
-                size="md"
-                onClick={() => {
-                  if (confirm("Disconnect " + item.name + "?"))
-                    void save({}, "DELETE");
-                }}
-              >
-                Disconnect
-              </Button>
-            )}
-          </div>
-        </form>
+          {form}
+        </>
       )}
     </div>
   );
@@ -262,6 +139,7 @@ export function Setup() {
   const [agentPlan, setAgentPlan] = useState<Plan>();
   const [resume, setResume] = useState(false);
   const [tour, setTour] = useState<TourStart | null>(null);
+  const [assist, setAssist] = useState(false);
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
@@ -295,7 +173,7 @@ export function Setup() {
     )
     .sort(
       (a, b) =>
-        Number(a.status === "unknown") - Number(b.status === "unknown") ||
+        Number(configured(b)) - Number(configured(a)) ||
         priority(a) - priority(b),
     );
   const [error, setError] = useState("");
@@ -328,7 +206,8 @@ export function Setup() {
         startLiveSync();
         return;
       }
-      setTour(macApp && !settings && !data.ready ? "machines" : null);
+      if (!force)
+        setTour(macApp && !settings && !data.ready ? "machines" : null);
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
@@ -414,6 +293,7 @@ export function Setup() {
       }
       history.replaceState(null, "", "/");
       setTour(null);
+      setAssist(false);
       setFirst(false);
       setScreen("app");
       startLiveSync();
@@ -425,17 +305,39 @@ export function Setup() {
   }
   if (screen === "app") return <App />;
   const touring = screen === "services" && tour;
+  const helping = screen === "services" && macApp && assist && ai;
+  const plan = agentPlan ?? currentPlan(ai);
+  function installer(item: Service) {
+    if (!macApp || configured(item) || !canInstall(item.id)) return;
+    return () => {
+      setAgentPlan({
+        ...plan,
+        choices: {
+          ...plan.choices,
+          [item.id]: plan.choices[item.id] === "ssh" ? "ssh" : "mac",
+        },
+      });
+      setTour("configure");
+    };
+  }
+  function beginAI(from: TourStart | null) {
+    setTour(from);
+    setAssist(true);
+  }
   const settingsPage = (
-    <main hidden={!!touring} className="h-full overflow-y-auto px-5">
+    <main
+      hidden={!!touring || !!helping}
+      className="h-full overflow-y-auto px-5"
+    >
       <div
         className={
           "mx-auto " +
           (screen === "services"
-            ? "max-w-[1040px] py-8 max-sm:py-5"
+            ? "max-w-[1120px] py-6 max-sm:py-5"
             : "max-w-sm py-[max(40px,10vh)]")
         }
       >
-        <div className="mb-8 flex items-center gap-2.5 font-semibold text-lg">
+        <div className="mb-5 flex items-center gap-2.5 font-semibold text-lg">
           <Mark size={22} />
           <Wordmark />
           {screen === "services" && (
@@ -444,14 +346,13 @@ export function Setup() {
                 / settings
               </span>
               <Button
-                className="ml-auto"
                 size="md"
-                variant="ghost"
+                className="ml-auto h-9"
+                variant="solid"
                 disabled={busy}
-                onClick={() => void leave(true)}
+                onClick={() => void leave()}
               >
-                <LogOut size={14} />
-                Sign out
+                Open dashboard <ChevronRight size={14} />
               </Button>
             </>
           )}
@@ -511,6 +412,7 @@ export function Setup() {
             {ai && (
               <SetupGuide
                 items={items}
+                assist={() => beginAI(null)}
                 ai={ai}
                 first={first}
                 resume={resume}
@@ -522,7 +424,7 @@ export function Setup() {
                 }}
               />
             )}
-            <div className="grid gap-7 md:grid-cols-2 items-start">
+            <div className="grid gap-7 lg:gap-10 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] items-start">
               <section className="min-w-0">
                 <div className="flex items-center justify-between mb-4">
                   <h1 className="text-xl font-medium tracking-tight">
@@ -597,56 +499,70 @@ export function Setup() {
                     ))}
                   </select>
                 </div>
-                <Card flush className="divide-y divide-line overflow-hidden">
+                <div className="grid grid-flow-row-dense gap-2 min-[560px]:grid-cols-2 [&>div]:min-w-0 [&>div]:bg-card [&>div]:rounded-xl [&>div]:border [&>div]:border-line [&>div:has(>button[aria-expanded=true])]:col-span-full [&>div:has(>button[aria-expanded=true])]:border-line-2 [&>div]:scroll-mt-4 [&>div:has(>button[data-active=true])]:col-span-full">
                   {matches.length === 0 && (
                     <p role="status" className="px-4 py-5 text-t2">
                       No matching services
                     </p>
                   )}
-                  {matches.map((item) =>
-                    item.form ? (
-                      <Integration
-                        key={item.id}
-                        item={item}
-                        items={items}
-                        preview={!!prefs?.dashboardOnly}
-                        adding={adding}
-                        save={change}
-                        refresh={(reset) => {
-                          setAdding(0);
-                          if (reset) {
-                            setCategory("All");
-                            setFilter("");
-                          }
-                          void load(true);
-                        }}
-                      />
-                    ) : (
-                      <Connection
-                        key={item.id}
-                        item={item}
-                        n8nPort={prefs?.n8nPort}
-                        refresh={() => load(true)}
-                      />
-                    ),
-                  )}
-                </Card>
-                <p className="my-4 text-sm text-t2">
-                  {
-                    items.filter(
-                      (i) => i.status === "up" && !i.shortcut && !i.partial,
-                    ).length
-                  }{" "}
-                  reachable ·{" "}
-                  {shortcuts > 0 &&
-                    shortcuts +
-                      (shortcuts === 1 ? " shortcut · " : " shortcuts · ")}
-                  {items.some((i) => i.partial) &&
-                    items.filter((i) => i.partial).length + " partial · "}
-                  {items.filter((i) => i.status === "down").length} offline ·{" "}
-                  {items.filter((i) => i.status === "unknown").length} available
-                  to connect
-                </p>
+                  {matches.map((item, index) => (
+                    <Fragment key={item.id}>
+                      {index > 0 &&
+                        !configured(item) &&
+                        configured(matches[index - 1]) && (
+                          <h2 className="col-span-full text-t2 text-sm my-1">
+                            Available to add
+                          </h2>
+                        )}
+                      {item.form ? (
+                        <Integration
+                          key={item.id}
+                          item={item}
+                          install={installer(item)}
+                          items={items}
+                          preview={!!prefs?.dashboardOnly}
+                          adding={adding}
+                          save={change}
+                          refresh={(reset) => {
+                            setAdding(0);
+                            if (reset) {
+                              setCategory("All");
+                              setFilter("");
+                            }
+                            void load(true);
+                          }}
+                        />
+                      ) : (
+                        <Connection
+                          existing={plan.choices[item.id] === "existing"}
+                          key={item.id}
+                          item={item}
+                          install={installer(item)}
+                          n8nPort={prefs?.n8nPort}
+                          refresh={() => load(true)}
+                        />
+                      )}
+                    </Fragment>
+                  ))}
+                </div>
+                {items.some(configured) && (
+                  <p className="my-4 text-xs text-t2">
+                    {
+                      items.filter(
+                        (i) => i.status === "up" && !i.shortcut && !i.partial,
+                      ).length
+                    }{" "}
+                    reachable ·{" "}
+                    {shortcuts > 0 &&
+                      shortcuts +
+                        (shortcuts === 1 ? " shortcut · " : " shortcuts · ")}
+                    {items.some((i) => i.partial) &&
+                      items.filter((i) => i.partial).length + " partial · "}
+                    {items.filter((i) => i.status === "down").length} offline ·{" "}
+                    {items.filter((i) => i.status === "unknown").length}{" "}
+                    available to connect
+                  </p>
+                )}
                 {items.some((x) => x.id === "n8n" && x.managed) &&
                   prefs?.n8nPort &&
                   ["127.0.0.1", "localhost"].includes(location.hostname) && (
@@ -675,23 +591,21 @@ export function Setup() {
                 )}
               </section>
             </div>
-            <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 mt-6 bg-bg border-t border-line pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <span className="text-sm text-t2 max-sm:hidden">
-                Connections are optional. Change them anytime in Settings.
-              </span>
+            <footer className="flex items-center gap-3 mt-6 border-t border-line pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {error && (
                 <p role="alert" className="text-warn">
                   {error}
                 </p>
               )}
               <Button
-                className="h-10 ml-auto max-sm:w-full"
+                className="ml-auto"
+                variant="ghost"
                 size="md"
-                variant="solid"
                 disabled={busy}
-                onClick={() => void leave()}
+                onClick={() => void leave(true)}
               >
-                Open dashboard <ChevronRight size={14} />
+                <LogOut size={14} />
+                Sign out
               </Button>
             </footer>
           </>
@@ -701,11 +615,59 @@ export function Setup() {
   );
   return (
     <>
-      {touring && (
+      {helping && (
+        <SetupAssistant
+          ai={helping}
+          catalog={tools(items)}
+          plan={plan}
+          back={() => setAssist(false)}
+          manual={() => {
+            setAssist(false);
+            setTour("ai");
+          }}
+          connect={(provider) => {
+            const item = items.find((i) => i.id === provider);
+            return (
+              item && (
+                <Connection
+                  inline
+                  key={item.id}
+                  item={item}
+                  refresh={() => load(true)}
+                />
+              )
+            );
+          }}
+          refresh={() => void load(true, true)}
+          request={async (goal, id, signal) => {
+            const response = await fetch("/api/models/setup", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ goal, id }),
+              signal,
+            });
+            const data = await response.json();
+            if (!response.ok)
+              throw Error(data.error || "Could not suggest tools. Try again.");
+            return data.features;
+          }}
+          apply={async (id, chat, mail) => {
+            await change("models/setup", { id, chat, mail }, "PUT");
+            await load(true);
+          }}
+          accept={(draft) => {
+            setAgentPlan(draft);
+            setAssist(false);
+            setTour("configure");
+          }}
+        />
+      )}
+      {touring && !helping && (
         <SetupTour
           start={touring}
           items={items}
-          plan={agentPlan ?? currentPlan(ai)}
+          plan={plan}
+          assist={beginAI}
           change={setAgentPlan}
           open={(id, fromReview) => {
             setResume(!!fromReview);

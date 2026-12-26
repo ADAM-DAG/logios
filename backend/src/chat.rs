@@ -57,23 +57,9 @@ pub fn options(d: &V, list: &[V]) -> V {
         && !local.contains(&starter)
         && managed("hermes").is_object()
         && d["plugins"]["hermes"].is_null();
-    let chat = if config(d, "hermes").is_object() && !needs {
-        "hermes"
-    } else if config(d, "ollama").is_object() {
-        if local.contains(&starter) {
-            &starter
-        } else if local.len() == 1 {
-            &local[0]
-        } else {
-            "off"
-        }
-    } else if models.len() == 1 {
-        st(&models[0]["id"])
-    } else {
-        "off"
-    };
+    // Reachability and model discovery never grant permission to route a task.
     let mut routes = json!({
-        "chat": chat,
+        "chat": "off",
         "vision": "off",
         "mail": "off",
     });
@@ -201,22 +187,17 @@ struct Model {
     name: String,
 }
 async fn select(a: &App, d: &V, task: &str, choice: Option<&str>) -> Result<Model> {
-    let choice = choice
+    let route = choice
         .filter(|s| !s.is_empty())
-        .or_else(|| d["routes"][task].as_str());
-    let catalog = if let Some(c) = choice {
-        let id = provider(c);
-        ensure!(!id.is_empty());
-        if id == "chatgpt" {
-            chatgpt::options(a, d, &[])
-        } else {
-            options(d, &[inspect(a, d, id, &config(d, id), false).await])
-        }
-    } else {
-        models(a, d).await
-    };
-    let route = choice.unwrap_or(st(&catalog["routes"][task]));
+        .or_else(|| d["routes"][task].as_str())
+        .context("Choose a model first")?;
     let id = provider(route);
+    ensure!(!id.is_empty());
+    let catalog = if id == "chatgpt" {
+        chatgpt::options(a, d, &[])
+    } else {
+        options(d, &[inspect(a, d, id, &config(d, id), false).await])
+    };
     let item = arr(&catalog["models"])
         .iter()
         .find(|m| m["id"] == route)
@@ -347,8 +328,7 @@ async fn plan_reply(
 
 pub async fn widget(a: &App, text: &str) -> Result<String> {
     let data = a.data();
-    let m = select(a, &data, "chat", data["routes"]["widgets"].as_str()).await?;
-    ensure!(m.id != "chatgpt" || data["routes"]["widgets"] == m.route);
+    let m = select(a, &data, "widgets", None).await?;
     generate(a, &m, text, Some(&format!("widget-{}", uid())), &[], None).await
 }
 
@@ -557,6 +537,47 @@ fn follow(job: Arc<Run>) -> Result<Response> {
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(12)))
         .into_response())
 }
+// The model can only nominate features. Hosts, installs, credentials, sending,
+// downloads and the final routing decisions are owner controls.
+const FEATURES: &[&str] = &[
+    "chat",
+    "email-summaries-and-drafts",
+    "inbox",
+    "dictation",
+    "proofreading",
+    "notifications",
+    "hermes",
+    "ollama",
+    "compatible",
+    "enkrio",
+    "vikunja",
+    "github",
+    "gitea",
+    "n8n",
+    "custom",
+    "homeassistant",
+    "kuma",
+    "restic",
+    "proxmox",
+];
+
+pub(super) fn suggestions(answer: &str) -> Option<Vec<&str>> {
+    if answer.len() > 2048 {
+        return None;
+    }
+    let raw = answer.trim();
+    let raw = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(raw);
+    let list: Vec<&str> = serde_json::from_str(raw.trim()).ok()?;
+    (!list.is_empty()
+        && list.len() <= FEATURES.len()
+        && list.iter().all(|id| FEATURES.contains(id)))
+    .then_some(list)
+}
+
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     let d = a.data();
@@ -589,6 +610,70 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 Ok(())
             })?;
             ok()
+        }
+        // A separate owner action may fill empty routes only. A stale draft
+        // must never replace a choice made in another window.
+        ("PUT", ["models", "setup"]) if a.local_plan => {
+            let id = st(&v["id"]);
+            let tasks = ["chat", "mail"]
+                .into_iter()
+                .filter(|task| v[*task] == true)
+                .collect::<Vec<_>>();
+            if tasks.is_empty() || id.is_empty() {
+                return fail(422, "Select a model and a task.");
+            }
+            let Ok(model) = select(a, &d, "setup", Some(id)).await else {
+                return fail(422, "Reconnect the model or continue manually.");
+            };
+            a.edit(|s| {
+                if config(s, &model.id) != model.settings
+                    || tasks
+                        .iter()
+                        .any(|task| !s["routes"][*task].is_null() && s["routes"][*task] != "off")
+                {
+                    return fail(409, "Settings changed. Review the current AI defaults.");
+                }
+                for task in tasks {
+                    s["routes"][task] = json!(id);
+                    if task == "chat" {
+                        remove(s, "chatTest");
+                    }
+                }
+                Ok(())
+            })?;
+            ok()
+        }
+        ("POST", ["models", "setup"]) if a.local_plan => {
+            let goal = st(&v["goal"]).trim();
+            let id = st(&v["id"]);
+            if id.is_empty() || goal.is_empty() || goal.chars().count() > 600 {
+                return fail(422, "Choose a model and describe what you want to set up.");
+            }
+            let Ok(model) = select(a, &d, "setup", Some(id)).await else {
+                return fail(
+                    422,
+                    "That model is unavailable. Reconnect it or choose another.",
+                );
+            };
+            // No chat thread, saved settings, service addresses or mail in this prompt.
+            let prompt = format!(
+                "Suggest a Logios setup. Do not use tools or perform actions. Return only a JSON array of feature IDs from this list, in priority order. Include only requested features. Return [] if none match. {}\nGoal: {}",
+                FEATURES.join(", "),
+                goal
+            );
+            let Ok(answer) = generate(a, &model, &prompt, Some(&uid()), &[], None).await else {
+                return fail(
+                    422,
+                    "No reply. Check the provider and model, or continue manually.",
+                );
+            };
+            let Some(features) = suggestions(&answer) else {
+                return fail(
+                    422,
+                    "No usable suggestions. Try a shorter goal or choose tools manually.",
+                );
+            };
+            reply(json!({"features": features}))
         }
         ("POST", ["models", "test"]) => {
             let Ok(m) = select(a, &d, "chat", None).await else {

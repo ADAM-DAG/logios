@@ -51,16 +51,22 @@ const profiles: Record<string, string> = {
   homeassistant: "homeassistant",
   restic: "restic",
 };
+export function canInstall(id: string) {
+  return Object.hasOwn(profiles, id);
+}
+
 const options = {
+  setup: "Guide me through setup",
+  alerts: "Choose notification settings",
   existing: "Use existing service",
-  mac: "Install on this Mac",
-  ssh: "Install on Linux server",
+  mac: "Docker on this Mac",
+  ssh: "Docker on Linux server",
   apple: "Apple Intelligence on this Mac",
   provider: "Use my connected AI model",
   local: "Whisper on this Mac",
   read: "Read-only inbox",
   send: "Replies from a trusted iPhone",
-  chat: "Help me choose",
+  chat: "Choose in AI defaults",
   ollama: "Ollama",
   hermes: "Hermes",
   compatible: "OpenAI-compatible",
@@ -76,7 +82,8 @@ const special: Record<string, Method[]> = {
   email: ["chat", "ollama", "compatible", "hermes", "chatgpt"],
   writing: ["apple", "provider", "chatgpt"],
   mail: ["read", "send"],
-  speech: ["local", "existing"],
+  speech: ["local", "setup", "existing"],
+  notifications: ["alerts"],
   custom: ["link", "health", "json", "template"],
 };
 
@@ -84,7 +91,10 @@ export const aiTools = ["models", "email", "writing", "speech"];
 const providers = ["ollama", "hermes", "compatible"];
 export const groups = [
   { title: "AI providers", ids: providers },
-  { title: "Mail and tasks", ids: ["mail", "enkrio", "vikunja"] },
+  {
+    title: "Mail and tasks",
+    ids: ["mail", "notifications", "enkrio", "vikunja"],
+  },
   { title: "Code and automation", ids: ["github", "gitea", "n8n", "custom"] },
   {
     title: "Home and servers",
@@ -94,7 +104,7 @@ export const groups = [
 const shortDescriptions: Record<string, string> = {
   speech: "Type with your voice.",
   ollama: "Run AI models on your own hardware.",
-  hermes: "Connect a Hermes agent.",
+  hermes: "Set up an agent or connect a gateway.",
   compatible: "Use LM Studio, llama.cpp or a hosted AI service.",
   mail: "Connect your IMAP inbox.",
   github: "See open pull requests for a repository.",
@@ -131,9 +141,16 @@ export function tools(items: IntegrationItem[]) {
       card: false,
       detail: "Proofread selected text.",
     },
+    {
+      id: "notifications",
+      name: "Notifications",
+      card: false,
+      detail: "Choose where to receive alerts.",
+    },
     ...items
       .filter((item) => !item.id.startsWith("custom-"))
-      .map(({ id, name, form, detail }) => ({
+      .map(({ id, name, form, detail, status, partial }) => ({
+        ready: status === "up" && !partial,
         id,
         name: id === "custom" ? "Custom plugin" : name,
         detail: shortDescriptions[id] ?? form?.detail ?? detail,
@@ -142,11 +159,21 @@ export function tools(items: IntegrationItem[]) {
   ]
     .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
     .map((tool) => {
-      const methods: Method[] = [...(special[tool.id] ?? ["existing"])];
-      if (profiles[tool.id]) methods.push("mac", "ssh");
+      const methods: Method[] = [
+        ...(special[tool.id] ?? ["setup", "existing"]),
+      ];
+      if (canInstall(tool.id)) methods.push("mac", "ssh");
+      const ready = "ready" in tool && tool.ready;
       return {
         ...tool,
-        methods: methods.map((value) => ({ value, label: options[value] })),
+        ready,
+        methods: methods.map((value) => ({
+          value,
+          label:
+            ready && value === "setup"
+              ? "Use saved connection"
+              : options[value],
+        })),
       };
     });
 }
@@ -156,7 +183,7 @@ export type Tool = ReturnType<typeof tools>[number];
 export function withoutServer(plan: Plan, catalog: Tool[]): Plan {
   const choices = { ...plan.choices };
   for (const tool of catalog) {
-    if (choices[tool.id] === "ssh") choices[tool.id] = "existing";
+    if (choices[tool.id] === "ssh") choices[tool.id] = "setup";
   }
   const next = { ...plan, choices, host: "", server: false };
   return { ...next, starter: plan.starter && prepare(next, catalog).ai };
@@ -182,7 +209,7 @@ export function validHost(host: string) {
 export function effectiveChoices(plan: Plan) {
   const choices = { ...plan.choices };
   for (const id of [choices.models, choices.email]) {
-    if (providers.includes(id)) choices[id] ??= "existing";
+    if (providers.includes(id)) choices[id] ??= "setup";
   }
   if (choices.email) choices.mail ??= "read";
   return choices;
@@ -270,6 +297,10 @@ export function instructions(
   return [
     "Set up these choices for my Logios Mac app. Use the answers below and ask only about missing details. Confirm the target and your access first.",
     ...selected.map(({ name, method }) => "- " + name + " · " + method.label),
+    selected.some((t) => t.method.value === "setup" && !t.ready) &&
+      "For each guided service, first ask if it is already installed. Offer setup from scratch or a connection. Confirm the machine and method before installing.",
+    has("notifications") &&
+      "Help me choose a supported notification device. Leave permissions and test delivery to me.",
     "Reuse running providers. Keep my current Mac dashboard and existing connections. Explain changes, licenses, downloads and costs. Wait for my approval before making changes or downloading anything. Never request secrets in chat or display keys, tickets or private links. I will sign in privately in Settings.",
     (targets.length || cards.length) &&
       "On this Mac, set APP to the absolute path of my running Logios.app. Use Python 3.9+ to extract $APP/Contents/Resources/Logios-Setup.zip into a new private folder. Read AGENTS.md there and work from that folder.",
@@ -320,4 +351,41 @@ export function instructions(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// Suggestions can add a feature to a draft, never select credentials, a machine,
+// downloads, sending, or change existing choices. The owner picks actual routes.
+export function suggestedPlan(
+  plan: Plan,
+  catalog: Tool[],
+  features: string[],
+  model: string,
+) {
+  const provider = model.split(":")[0];
+  const route = provider === "local" ? "ollama" : provider;
+  const choices = { ...plan.choices };
+  for (const feature of features) {
+    const id =
+      feature === "chat"
+        ? "models"
+        : feature === "email-summaries-and-drafts"
+          ? "email"
+          : feature === "proofreading"
+            ? "writing"
+            : feature === "dictation"
+              ? "speech"
+              : feature === "inbox"
+                ? "mail"
+                : feature;
+    const tool = catalog.find((t) => t.id === id);
+    if (!tool || choices[id]) continue;
+    if (id === "models" || id === "email") {
+      choices[id] = tool.methods.some((m) => m.value === route)
+        ? route
+        : "chat";
+    } else {
+      choices[id] = tool.methods[0].value;
+    }
+  }
+  return { ...plan, choices };
 }

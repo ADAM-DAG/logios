@@ -20,7 +20,7 @@ import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
-export type TourStart = "machines" | "note" | "review";
+export type TourStart = AgentStep | "note";
 type Step = AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
@@ -69,6 +69,7 @@ const titles = {
 
 export function SetupTour({
   start,
+  assist,
   items,
   plan,
   change,
@@ -78,6 +79,7 @@ export function SetupTour({
   error,
 }: {
   start: TourStart;
+  assist: (step: AgentStep) => void;
   items: IntegrationItem[];
   plan: Plan;
   change: (plan: Plan) => void;
@@ -256,6 +258,7 @@ export function SetupTour({
                 setServerStage={setServerStage}
                 items={items}
                 step={agent}
+                assist={() => assist(agent)}
                 go={setStep}
                 tutorial={() => setStep("note")}
                 plan={plan}
@@ -270,29 +273,7 @@ export function SetupTour({
                   <summary className="cursor-pointer">
                     Get help from my AI agent
                   </summary>
-                  <p className="mt-2">
-                    Copy this task into your own agent. No setup data is sent
-                    automatically.
-                  </p>
-                  <textarea
-                    readOnly
-                    aria-label="Agent task"
-                    className="w-full mt-2 p-3 rounded-md bg-fill text-t1"
-                    rows={4}
-                    onFocus={(event) => event.target.select()}
-                    value={
-                      {
-                        machines:
-                          "Help me choose between this Mac and a Linux computer for Logios. Explain resource needs and how to reuse existing services.",
-                        ai: "Help me choose which Logios AI tools to enable. Explain local and hosted options, privacy and costs for chat, email, dictation and proofreading separately.",
-                        plugins:
-                          "Help me choose Logios plugins for services I already use. Explain read-only access and custom cards without requesting credentials.",
-                        configure:
-                          "Help me review placement on each machine, existing connections, disk space, downloads and licensing. Explain the separate Docker dashboards.",
-                      }[agent] +
-                      " Ask one question at a time. Give advice only. Do not access machines, make changes or ask for secrets."
-                    }
-                  />
+                  <AgentTask step={agent} />
                 </details>
               )}
             {step === "note" && (
@@ -433,5 +414,50 @@ export function SetupTour({
         </div>
       </main>
     </MotionConfig>
+  );
+}
+
+const prompts = {
+  machines:
+    "Help me choose where to run Logios. Compare this Mac with Linux and check what I can reuse.",
+  ai: "Help me choose AI tools for Logios. Cover local and hosted models, privacy and costs for chat, email, dictation and proofreading separately.",
+  plugins:
+    "Help me choose Logios plugins. Ask what I use and what needs setting up from scratch. Explain read-only access.",
+  configure:
+    "Review my choice of machines for Logios, resource needs, costs and licenses. Explain the separate Docker dashboards.",
+};
+function AgentTask({ step }: { step: keyof typeof prompts }) {
+  const [copy, setCopy] = useState<"idle" | "manual" | "done">("idle");
+  const task =
+    prompts[step] +
+    " Ask one question at a time. Give advice only. Do not access machines, make changes or ask for secrets.";
+  return (
+    <div className="grid gap-2 mt-3">
+      <p>{prompts[step]}</p>
+      <Button
+        className="justify-self-start"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(task);
+            setCopy("done");
+          } catch {
+            setCopy("manual");
+          }
+        }}
+      >
+        {copy === "done" ? "Task copied" : "Copy task for my agent"}
+      </Button>
+      {copy === "manual" && (
+        <textarea
+          readOnly
+          autoFocus
+          onFocus={(e) => e.target.select()}
+          rows={4}
+          aria-label="Agent task"
+          className="rounded-md p-3 bg-fill text-t1"
+          value={task}
+        />
+      )}
+    </div>
   );
 }

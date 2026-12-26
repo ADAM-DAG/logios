@@ -4,14 +4,27 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 
 Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts.
 
-## Set up manually
+## Start here
 
-1. Choose **This Mac** to use the dashboard, local tools or any existing service you can reach. Choose **Mac + Linux server** to prepare a second machine. You don’t need an AI account, a coding agent, Node.js or npm. **Skip setup** opens Home immediately.
-2. Choose **Set up manually** on this Mac or **Choose tools** after checking Linux. Leave AI tools on **Skip** for a plugins-only setup. Select the plugins you want. To use only notes, choose **Skip setup**. **Walk me through it** is a short tour of notes, shortcuts and connections.
-3. In **Details**, use **Use existing service** for anything already running. A connection does not import data, move an app or install a second copy. Review each destination. Selecting an install here only prepares instructions.
-4. Choose **Review plan**. Open each existing connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. After restarting, **Settings → Setup planner** starts a fresh plan. Saved connections remain. **Settings → Setup tour** reopens the short tutorial.
+Choose **This Mac** or **Mac + Linux server**. You can skip setup and open Home immediately. No AI account, coding agent, Node.js or npm is required. Reopen **Settings → Setup planner** anytime.
 
-The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
+### Set up with AI
+
+1. Choose **Set up with AI** on the first Mac screen or after choosing a Linux target. In Settings, this is **Continue with AI** if a model is available.
+2. Choose ChatGPT, Ollama, Hermes or another compatible provider. Follow the Mac steps or choose **Connect existing**. Sign in privately. For Hermes, use a trusted profile with tools disabled.
+3. Pick a model. Try “Two inboxes with AI summaries”. **Suggest setup** sends the goal and a fixed feature list to that model. Keep personal details and credentials out of the goal. The provider may retain the request or charge for it.
+4. Review the draft. Check only the tasks you want this model to handle. Saving fills those empty defaults. **Review and edit** continues without saving defaults. To replace a saved model, use **Settings → AI defaults**.
+5. Remove unwanted tools or change where they run. Choose **Review plan** to open each connection or install guide. You handle sign-ins, downloads, commands and permissions. You can switch to manual setup at any time.
+
+Logios accepts feature names only. It never runs commands returned by a model. External gateways may have their own tools. If a reply fails, try a short goal or choose tools yourself.
+
+### Set up manually
+
+1. Choose **Set up manually** or **Choose tools** after checking Linux. Leave AI tools on **Skip** for a plugins-only setup.
+2. Pick the plugins you want. Choose **Guide me through setup** to start from scratch or **Use existing service** to reuse a server. Choosing a Docker target only prepares instructions.
+3. Choose **Review plan**. Open a connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. Restarting clears the draft and keeps saved connections.
+
+**Walk me through it** starts the short tour. Revisit **Settings → Setup tour** for notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
 
 ## Add a Linux computer
 
@@ -65,11 +78,16 @@ Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 4
 
 ## Choose AI tools
 
-Choose separate providers for chat and email. For example, use Hermes for chat and Ollama for email. Email AI adds a read-only Mail connection by default. Choose the exact models in **Settings → AI defaults** and save. Only use a trusted Hermes profile with tools disabled for mail. In **AI tools → Dictation**, choose **Install on Linux** to plan server transcription, **Whisper on this Mac** to keep audio local or **Use existing service** to connect your own endpoint. Choose where to install each supported service in **Details**. You can also connect an existing service. If you switch back to Mac only, Logios clears server installs without moving them to your Mac. Each Docker host gets its own dashboard. Its settings and data stay separate from the Mac app. Ollama and Hermes install together. Model downloads are optional.
+Chat, email, photos and widgets start off. Discovery shows what is reachable. To check a reply, choose a model under **AI defaults**, save and choose **Test chat**. A previous automatic selection needs an explicit choice after updating.
+
+- **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
+- **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
+- **Email AI** — Add a read-only inbox first. You can use different providers for chat and mail. Summaries and drafts share message text with the selected model on request.
+- **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
 ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect ChatGPT plan** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.
 
-## Optional agent help
+## Optional coding agent help
 
 Expand **Get help from my AI agent** for advice on the current step. Keep passwords, pairing codes and the helper file private. For a complete handoff, review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Setup planner** to adjust your choices during this session.
 

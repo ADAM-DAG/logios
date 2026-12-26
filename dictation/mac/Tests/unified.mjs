@@ -17,6 +17,11 @@ const server = createServer(async (req, res) => {
     case "/v1/chat/completions": {
       const {messages, model} = JSON.parse(body);
       assert.equal(model, "fixture-editor");
+      if (messages.length === 1) {
+        assert.match(messages[0].content, /Suggest a Logios setup.*\nGoal: Chat and dictation/);
+        assert.doesNotMatch(messages[0].content, /127.0.0.1|fixture-editor/);
+        return res.end(JSON.stringify({choices:[{message:{content:'["chat","dictation"]'}}]}));
+      }
       const content = messages[1].content === "hello world." ? "Hello world." : "Meet at 8.";
       return res.end(JSON.stringify({choices:[{message:{content}}]}));
     }

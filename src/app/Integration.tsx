@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, Copy } from "lucide-react";
+import { InstallButton } from "./ProviderForm";
+import { ServiceButton } from "./ServiceButton";
+import { ArrowUpRight, Copy } from "lucide-react";
 import { PluginTemplate } from "./PluginTemplate";
 import { Button } from "@/ui";
-import { icons, dashboardBeta, selectedSection } from "@/lib/services";
+import { dashboardBeta, selectedSection } from "@/lib/services";
 
 type Field = {
   key: string;
@@ -128,7 +130,13 @@ function Fields({
           separate job.
         </p>
       )}
-      <p className="text-sm text-t2">{form.guide}</p>
+      <ol className="text-sm text-t2 grid gap-1 list-decimal pl-4 marker:text-t3">
+        {form.guide.split(/(?<=\.) +/).map((line) => (
+          <li key={line} className="pl-1">
+            {line}
+          </li>
+        ))}
+      </ol>
       {form.fields
         .filter(
           (f) =>
@@ -378,6 +386,7 @@ export function Integration({
   items,
   preview,
   adding,
+  install,
   refresh,
   save,
 }: {
@@ -385,6 +394,7 @@ export function Integration({
   items: IntegrationItem[];
   preview: boolean;
   adding: number;
+  install?: () => void;
   refresh: (reset: boolean) => void;
   save: (path: string, body: object, method: string) => Promise<unknown>;
 }) {
@@ -392,10 +402,12 @@ export function Integration({
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [template, setTemplate] = useState<{ values?: Record<string, string>; count: number }>({ count: 0 });
+  const [template, setTemplate] = useState<{
+    values?: Record<string, string>;
+    count: number;
+  }>({ count: 0 });
   const [shortcut, setShortcut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const Icon = icons[item.id] ?? icons.custom;
   const connected = item.status !== "unknown" || !!item.paused;
   const choice =
     items.find(
@@ -434,43 +446,12 @@ export function Integration({
   }
   return (
     <div id={"setting-" + item.id} ref={ref} className="scroll-mb-24">
-      <button
-        className="flex items-center px-4 py-4 gap-3 w-full text-left hover:bg-card-hover"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon size={19} className="text-t2 shrink-0" strokeWidth={1.6} />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium truncate">{item.name}</span>
-          <span className="block text-xs text-t2 truncate">{item.detail}</span>
-        </span>
-        <span className="flex items-center gap-2 text-xs text-t2">
-          {connected && !item.shortcut && !item.paused && (
-            <span
-              className={
-                "size-1.5 rounded-full " +
-                (item.status === "down" || item.partial ? "bg-warn" : "bg-ok")
-              }
-            />
-          )}
-          {item.paused
-            ? "Paused"
-            : item.shortcut
-              ? "Shortcut"
-              : item.status === "down"
-                ? "Offline"
-                : item.partial
-                  ? "Partial"
-                  : connected
-                    ? "Connected"
-                    : item.installed
-                      ? "Installed"
-                      : item.id === "custom"
-                        ? "Add"
-                        : "Connect"}
-          <ChevronRight className={open ? "rotate-90" : ""} size={14} />
-        </span>
-      </button>
+      <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
+      {open && install && (
+        <div className="px-5 pb-3">
+          <InstallButton install={install} />
+        </div>
+      )}
       {open && (
         <form
           className="grid grid-cols-1 gap-3 px-5 pb-5"
@@ -517,14 +498,19 @@ export function Integration({
               saved={connected ? choice.target : undefined}
               load={(values) => {
                 setError("");
-                setTemplate((previous) => ({ values, count: previous.count + 1 }));
+                setTemplate((previous) => ({
+                  values,
+                  count: previous.count + 1,
+                }));
               }}
             />
           )}
           <Fields
             key={choice.id + ":" + template.count}
             onShortcut={setShortcut}
-            item={template.values ? { ...choice, target: template.values } : choice}
+            item={
+              template.values ? { ...choice, target: template.values } : choice
+            }
             preview={preview}
             save={save}
             replace={replacing ? item.id : undefined}

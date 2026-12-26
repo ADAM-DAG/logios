@@ -225,6 +225,9 @@ test("private install, login, connectors, media, persistent state and revocation
     ).text,
     "test audio",
   );
+  const info = await (await api("chat/models", {headers})).json();
+  assert.equal(info.chatStatus, "unselected");
+  assert.equal((await write("models",{...info.routes,chat:"hermes"})).status,200);
   const chat = await api("chat", {
     headers,
     method: "POST",

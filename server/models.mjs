@@ -4,7 +4,6 @@ import { config, inspect, managed, request } from "./plugins.mjs";
 const providers = ["hermes", "ollama", "compatible"];
 const tasks = ["chat", "vision", "mail"];
 const localChat = process.env.LOGIOS_MODEL || "qwen3:4b-instruct-2507-q4_K_M";
-const localVision = process.env.LOGIOS_VISION_MODEL || "qwen3-vl:2b";
 
 function provider(id) {
   if (id === "hermes" || id.startsWith("hermes:")) return "hermes";
@@ -38,7 +37,6 @@ export function modelOptions(services) {
   const models = services.flatMap(options);
   const local = models.filter((m) => provider(m.id) === "ollama");
   const starter = local.find((m) => m.name === localChat)?.id;
-  const vision = local.find((m) => m.name === localVision)?.id;
   const download = !!managed.ollama && managed.ollama === config("ollama");
   const needsStarter =
     download &&
@@ -46,17 +44,10 @@ export function modelOptions(services) {
     !!managed.hermes &&
     managed.hermes === config("hermes");
 
-  let chat = "off";
-  if (config("hermes") && !needsStarter) chat = "hermes";
-  else if (config("ollama"))
-    chat = starter ?? (local.length === 1 ? local[0].id : "off");
-  else if (models.length === 1) chat = models[0].id;
-
-  // Direct external connections never receive mail or images by default.
   const routes = {
-    chat,
-    vision: (download && vision) || "off",
-    mail: (download && starter) || "off",
+    chat: "off",
+    vision: "off",
+    mail: "off",
     ...state.routes,
   };
   const selected = models.find((m) => m.id === routes.chat);

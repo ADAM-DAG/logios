@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { ArrowDownToLine, MessageCircle } from "lucide-react";
 import { Button } from "@/ui";
+import { macApp } from "@/lib/services";
 import { ChatGPTPlan, PlanUsage, type PlanAccount } from "./ChatGPTPlan";
 
 const tasks = {
@@ -41,9 +42,7 @@ export function Models({
 }) {
   const initial = {
     ...ai.routes,
-    widgets:
-      ai.routes.widgets ??
-      (ai.routes.chat.startsWith("chatgpt:") ? "off" : ai.routes.chat),
+    widgets: ai.routes.widgets ?? "off",
   };
   const [routes, setRoutes] = useState(initial);
   const routeKey = JSON.stringify(initial);
@@ -119,8 +118,12 @@ export function Models({
   }
   const connections = (
     <div className="flex flex-wrap gap-2">
-      <Button onClick={() => openService("hermes")}>Connect Hermes</Button>
-      <Button onClick={() => openService("ollama")}>Connect Ollama</Button>
+      <Button onClick={() => openService("hermes")}>
+        {macApp ? "Set up Hermes" : "Connect Hermes"}
+      </Button>
+      <Button onClick={() => openService("ollama")}>
+        {macApp ? "Set up Ollama" : "Connect Ollama"}
+      </Button>
       <Button onClick={() => openService("compatible")}>Other provider</Button>
     </div>
   );
@@ -248,9 +251,7 @@ export function Models({
             </p>
           ) : null}
         </>
-      ) : (
-        <p className="text-t2">Connect a provider to choose models.</p>
-      )}
+      ) : null}
       {ai.download && (
         <form
           className="grid gap-2 border-t border-line pt-3 min-w-0"

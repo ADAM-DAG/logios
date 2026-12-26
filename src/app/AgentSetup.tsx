@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
   ArrowRight,
+  Bell,
+  Bot,
+  X,
   BookOpen,
   SlidersHorizontal,
   Check,
@@ -40,6 +43,7 @@ const symbols: typeof icons = {
   ...icons,
   models: MessageCircle,
   email: icons.mail,
+  notifications: Bell,
   writing: SpellCheck,
 };
 
@@ -130,6 +134,7 @@ export function AgentSetup({
   change,
   open,
   tutorial,
+  assist,
 }: {
   serverStage: ServerStage;
   setServerStage: (stage: ServerStage) => void;
@@ -140,6 +145,7 @@ export function AgentSetup({
   change: (plan: Plan) => void;
   open: (id?: string) => void;
   tutorial: () => void;
+  assist: () => void;
 }) {
   const catalog = tools(items);
   const prepared = prepare(plan, catalog);
@@ -217,8 +223,8 @@ export function AgentSetup({
             <MachineMap server={false} host="" />
           )}
         </div>
-        {!plan.server && (
-          <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
+        {!guided && !plan.server && (
+          <div className="grid sm:grid-cols-2 sm:items-center gap-3 sm:gap-5">
             <Button
               variant="solid"
               size="md"
@@ -229,10 +235,9 @@ export function AgentSetup({
               Set up manually
               <ArrowRight size={16} />
             </Button>
-            <p className="text-t2">
-              Choose tools and review each step. No account or AI agent
-              required.
-            </p>
+            <Button className="h-12 text-base" size="md" onClick={assist}>
+              <Bot size={19} /> Set up with AI <ArrowRight size={16} />
+            </Button>
           </div>
         )}
         {!guided && (
@@ -325,6 +330,30 @@ export function AgentSetup({
           </div>
           <Example id={sample} speech={chosen.speech} host={plan.host} />
         </div>
+        {selected
+          .filter((t) => ["hermes", "ollama", "compatible"].includes(t.id))
+          .map((t) => (
+            <div
+              key={t.id}
+              className="flex items-center justify-between gap-2 flex-wrap"
+            >
+              <span className="font-medium">{t.name}</span>
+              <select
+                className="text-sm rounded-md px-2 py-2 bg-raise border border-line-2 max-w-full"
+                aria-label={t.name + " setup"}
+                value={t.method.value}
+                onChange={(e) => choose(t.id, e.target.value)}
+              >
+                {t.methods
+                  .filter((m) => m.value !== "ssh" || plan.server)
+                  .map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          ))}
         {chosen.email === "hermes" && (
           <p className="text-warn">
             Use a trusted Hermes profile with tools disabled for email.
@@ -334,6 +363,9 @@ export function AgentSetup({
           <span className="text-t2 min-w-0 [overflow-wrap:anywhere]">
             {plan.server ? "This Mac + " + plan.host : "This Mac"}
           </span>
+          <Button size="md" onClick={assist}>
+            <Bot size={17} /> Set up with AI
+          </Button>
           <Next label="Choose plugins" onClick={() => go("plugins")} />
         </div>
       </>
@@ -409,6 +441,14 @@ export function AgentSetup({
                 <span className="flex gap-2 items-center flex-1 font-medium">
                   <Icon size={17} className="text-t2" />
                   {name}
+                  <Button
+                    variant="ghost"
+                    className="ml-auto sm:order-first sm:ml-0"
+                    aria-label={"Remove " + name}
+                    onClick={() => choose(id)}
+                  >
+                    <X size={15} />
+                  </Button>
                 </span>
                 {choices.length > 1 ? (
                   <select
@@ -468,7 +508,15 @@ export function AgentSetup({
             </span>
           </label>
         )}
-        <div className="flex justify-end">
+        {!selected.length && (
+          <p role="status" className="text-t2">
+            Choose a plugin or go back to AI tools.
+          </p>
+        )}
+        <div className="flex justify-between gap-2 flex-wrap">
+          <Button size="md" onClick={() => go("plugins")}>
+            Edit plugins
+          </Button>
           <Next
             label="Review plan"
             disabled={!valid}
@@ -506,7 +554,6 @@ function Review({
       setCopy("manual");
     }
   }
-  const linked = [plan.choices.models, plan.choices.email];
   const openModels =
     plan.choices.models ||
     plan.choices.email ||
@@ -530,9 +577,7 @@ function Review({
     {
       label: "Connections",
       Icon: Cable,
-      rows: connections.filter(
-        (t) => t.method.value !== "existing" || !linked.includes(t.id),
-      ),
+      rows: connections,
     },
   ];
   return (
@@ -565,11 +610,7 @@ function Review({
                       <span className="text-t2">
                         {method.value === "mac" || method.value === "ssh"
                           ? "Docker"
-                          : method.label +
-                            (["models", "email"].includes(id) &&
-                            connections.some((t) => t.id === method.value)
-                              ? " · Existing"
-                              : "")}
+                          : method.label}
                       </span>
                     </div>
                   ))}
@@ -680,8 +721,11 @@ function ManualSteps({
   const commands = setupCommands(plan, prepared);
   const choices = effectiveChoices(plan);
   const connections = prepared.selected.filter(
-    ({ id, method }) =>
-      method.value === "existing" || id === "mail" || id === "custom",
+    ({ id, method, ready }) =>
+      (!ready && ["setup", "existing"].includes(method.value)) ||
+      method.value === "alerts" ||
+      id === "mail" ||
+      id === "custom",
   );
   return (
     <div className="grid gap-3 text-t2 [overflow-wrap:anywhere]">
@@ -706,70 +750,54 @@ function ManualSteps({
               );
             })}
           </Card>
-          <p>
-            Choose a machine for a step-by-step guide. Each stack has its own
-            dashboard. Bundled AI and speech stay there.
-          </p>
+          <p>Each Docker stack has its own dashboard.</p>
         </>
       )}
       {!!connections.length && (
-        <>
-          <p>
-            Open each connection below. Choose Resume setup in Settings to
-            return here.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {connections.map(({ id, name }) => (
-              <Button key={id} onClick={() => open(id)}>
-                {name}
-                <ArrowRight size={14} />
-              </Button>
-            ))}
-          </div>
-        </>
+        <Card flush className="divide-y divide-line overflow-hidden text-t1">
+          {connections.map(({ id, name, method }) => {
+            const Icon = symbols[id] ?? Plug;
+            return (
+              <button
+                key={id}
+                aria-label={name}
+                onClick={() => open(id)}
+                className="w-full flex items-center text-left gap-3 px-4 py-3 hover:bg-card-hover"
+              >
+                <Icon size={17} />
+                <span className="flex-1">
+                  {method.value === "existing" ? "Connect " : "Set up "}
+                  {name}
+                </span>
+                <ArrowRight size={15} />
+              </button>
+            );
+          })}
+        </Card>
       )}
-      {choices.mail && (
+      {choices.mail === "send" && (
+        <p>Enable sending per inbox and trust your iPhone to reply.</p>
+      )}
+      {choices.email && (
         <p>
-          In Mail, choose a provider or your IMAP host. Use Add another inbox
-          for each account.
-          {choices.mail === "send" &&
-            " Enable outgoing mail per inbox and trust your iPhone separately."}
+          Email AI shares message text with the model you save in AI defaults.
         </p>
       )}
-      {(choices.models || choices.email || choices.writing === "chatgpt") && (
-        <p>
-          In AI defaults, select a model for each task you want and save.
-          {choices.models && " Test chat with a sample."}
-          {choices.email &&
-            " Email AI sends message text to the selected provider."}
-          {Object.values(choices).includes("chatgpt") &&
-            " Connect your ChatGPT plan first. Requests go to OpenAI and count toward your plan."}
-        </p>
+      {Object.values(choices).includes("chatgpt") && (
+        <p>Sign in under AI defaults. Requests use your ChatGPT allowance.</p>
+      )}
+      {(choices.speech === "local" || choices.writing) && (
+        <Button size="md" className="h-10" onClick={() => open("writing")}>
+          Set up Mac writing tools <ArrowRight size={14} />
+        </Button>
       )}
       {choices.speech === "existing" && (
         <p>
-          After saving Dictation, choose Dashboard dictation service in the Mac
-          menu. Verify the address before sending a sample recording.
-        </p>
-      )}
-      {choices.speech === "local" && (
-        <p>
-          Install whisper-cli and place the multilingual ggml-small.bin in
-          ~/.cache/whisper. Choose Mac only in the Dictation menu and try a
-          short recording.
+          After connecting, select Dashboard dictation service in the Mac menu.
         </p>
       )}
       {choices.writing === "provider" && (
-        <p>
-          Connect Ollama or an OpenAI-compatible service in Settings first.
-          Hermes is unavailable for proofreading.
-        </p>
-      )}
-      {choices.writing && (
-        <p>
-          Choose Writing Model in the Mac menu. Verify the destination before
-          proofreading a sample with ⌃ ⌘ G.
-        </p>
+        <p>Proofreading supports Ollama and OpenAI-compatible models.</p>
       )}
     </div>
   );

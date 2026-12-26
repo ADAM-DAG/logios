@@ -170,7 +170,7 @@ export function Reader({ onStep }: { onStep: (delta: 1 | -1) => void }) {
                   {tab === "handled"
                     ? live
                       ? `${handledTotal} closed today.`
-                      : `Hermes handled ${handledTotal} on its own today.`
+                      : `${handledTotal} handled today.`
                     : project && list.length === 0
                       ? `No ${project} mail here.`
                       : tab === "fyi"

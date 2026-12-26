@@ -6,7 +6,7 @@ The native server lives in `backend/`. It serves the existing React application 
 
 - `backend/src/main.rs` contains HTTP routing, origin checks, the desktop launcher and process startup. `store.rs` manages the owner key, one-use sign-in tickets, profile locks and atomic writes.
 - `services.rs` and `cards.rs` handle probes, credentials and dashboard connectors. The field definitions come from `server/catalog.json`.
-- `chat.rs` handles model selection, streaming and cancellation. `widgets.rs` parses a limited set of text elements and renders images locally.
+- `chat.rs` handles model selection, streaming and cancellation. The loopback setup endpoint accepts an explicit model and a short goal. The response is restricted to catalog feature IDs. A separate save can fill empty chat and mail routes. No task falls back to the first model. `widgets.rs` parses a limited set of text elements and renders images locally.
 - `mail.rs` handles TLS inboxes and signed replies. `history.rs` and `import.rs` implement SQLite history and transactional FreeScout imports. The importer supports preview and apply.
 - `overview.rs`, `push.rs` and `telemetry.rs` handle snapshots, scheduled work, notification delivery and optional reports. `cli.rs` supplies installer commands.
 - The standalone ZIP starts on loopback port 8790 and uses `~/.local/share/logios-rust`. The source wizard uses its own preview profile. No automatic import from an older beta takes place. Keep credentials and saved messages in private folders. They are stored unencrypted on disk.
