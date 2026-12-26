@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
+import { BookOpen, Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
 import { Button, Card } from "@/ui";
 import { icons, macApp } from "@/lib/services";
+import type { TourStart } from "./SetupTour";
 import type { IntegrationItem } from "./Integration";
 import { describe, type AI } from "./Models";
 
@@ -81,42 +82,58 @@ function remaining(items: Item[], ai: AI, first: boolean) {
 
 // Keep the prompt independent of the owner's host, service URLs and account data.
 const guide =
-  "Walk me through configuring my existing Logios dashboard. " +
-  (macApp ? "I’m using the Mac app. Guide me through its Settings and menu bar controls. " : "Read AGENTS.md in my Logios folder. ") +
-  "Ask one question at a time about my goals, where it runs and which services to install, connect or skip. Ask about AI models and Hermes separately. Explain downloads and costs, and wait for approval before any changes. Guide me through entering credentials privately in Settings. Verify a real chat reply and each chosen feature with me. List any remaining steps.";
+  "Walk me through configuring my existing Logios dashboard. Read AGENTS.md in my Logios folder. Ask one question at a time about my goals, where it runs and which services to install, connect or skip. Ask about AI models and Hermes separately. Explain downloads and costs, and wait for approval before any changes. Guide me through entering credentials privately in Settings. Verify a real chat reply and each chosen feature with me. List any remaining steps.";
 
 export function SetupGuide({
   items,
   ai,
   first,
   open,
+  startTour,
 }: {
   items: Item[];
   ai: AI;
   first: boolean;
+  startTour: (step: TourStart) => void;
   open: (id: string) => void;
 }) {
   const [agent, setAgent] = useState(false);
   const [copy, setCopy] = useState("");
   const steps = remaining(items, ai, first);
-  if (!steps.length && !first) return null;
+  if (!steps.length && !first && !macApp) return null;
   return (
     <section aria-label="Setup guide" className="mb-8">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-xl font-medium tracking-tight">
           {steps.length ? "Next steps" : "Make Logios yours"}
         </h2>
-        <Button aria-expanded={agent} onClick={() => setAgent(!agent)}>
-          <Bot size={15} />
-          {agent ? "Set up manually" : "Use my AI agent"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {macApp && (
+            <Button
+              size="md"
+              className="h-10"
+              onClick={() => startTour("welcome")}
+            >
+              <BookOpen size={16} /> Setup tour
+            </Button>
+          )}
+          <Button
+            size="md"
+            variant="solid"
+            className="h-10 px-4"
+            aria-expanded={macApp ? undefined : agent}
+            onClick={() => (macApp ? startTour("agent") : setAgent(!agent))}
+          >
+            <Bot size={18} />
+            {agent ? "Set up manually" : "Use my AI agent"}
+          </Button>
+        </div>
       </div>
       {agent ? (
         <Card className="mt-3">
           <p className="mb-3">
-            {macApp
-              ? "Paste these instructions into your AI assistant for a guided setup."
-              : "Paste these instructions into your coding agent with access to the Logios folder."}
+            Paste these instructions into your coding agent with access to the
+            Logios folder.
           </p>
           <p className="text-sm text-t2 select-all">{guide}</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -143,7 +160,9 @@ export function SetupGuide({
           <p className="mt-1 text-sm text-t2">
             {first
               ? "Your dashboard is running. Set up the features you want now or come back to Settings later."
-              : "You can finish these connections at any time."}
+              : steps.length
+                ? "You can finish these connections at any time."
+                : "Revisit the tutorial or get help connecting a service."}
           </p>
           {!!steps.length && (
             <Card flush className="mt-4 divide-y divide-line overflow-hidden">

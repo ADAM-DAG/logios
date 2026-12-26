@@ -46,14 +46,23 @@ struct UnifiedTest {
     precondition(Dashboard.isDashboard(URL(string: "http://127.0.0.1:123/")!, port: 123))
     precondition(!Dashboard.isDashboard(URL(string: "http://127.0.0.1:124/")!, port: 123))
     precondition(!Dashboard.isDashboard(URL(string: "https://example.invalid:123/")!, port: 123))
+    func click(_ text: String) async throws {
+      let selector = "Array.from(document.querySelectorAll('main[aria-label=\"Logios setup\"] button')).find(b => b.innerText.includes('\(text)'))"
+      try await wait(dashboard, for: "!!" + selector)
+      _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
+    }
     dashboard.show()
-    try await wait(dashboard, for: "document.body.innerText.includes('Your services')")
-    try await wait(dashboard, for: "document.body.innerText.includes('Your dashboard is running')")
-    _ = try await dashboard.web?.evaluateJavaScript(
-      "Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === 'Open dashboard').click()"
-    )
+    try await wait(dashboard, for: "document.body.innerText.includes('Welcome to Logios')")
+    try await click("Set up with my AI agent")
+    try await wait(dashboard, for: "document.body.innerText.includes('Copy instructions')")
+    try await click("Back")
+    try await click("Walk me through it")
+    try await click("Skip this step")
+    try await wait(dashboard, for: "document.body.innerText.includes('Proofread')")
+    try await click("Next")
+    try await click("Open dashboard")
     try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
-    print("First launch opened setup and completed without requiring a connection.")
+    print("First launch offered agent setup and the three-step tutorial.")
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
     try await wait(dashboard, for: "document.body.innerText.includes('Your services')")

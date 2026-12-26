@@ -1,3 +1,4 @@
+import { pinNote } from "./pinNote";
 import { create } from "zustand";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Copy, Mic, Pin, Square, X } from "lucide-react";
@@ -131,30 +132,7 @@ export function Capture() {
     change("saving");
     warn("");
     try {
-      const html = text
-        .trim()
-        .split(/\r?\n/)
-        .map(
-          (line) =>
-            "<p>" +
-            line
-              .replaceAll("&", "&amp;")
-              .replaceAll("<", "&lt;")
-              .replaceAll(">", "&gt;") +
-            "</p>",
-        )
-        .join("");
-      const r = await fetch("/api/widgets/" + crypto.randomUUID(), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: text.trim().slice(0, 40),
-          html,
-          size: text.length > 130 ? "large" : "medium",
-        }),
-      });
-      if (!r.ok) throw Error();
-      window.dispatchEvent(new Event("widgets-changed"));
+      await pinNote(text);
       toast("Pinned to Home");
       if (useDraft.getState().text === text) write("");
     } catch {

@@ -13,6 +13,7 @@ import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
+import { SetupTour, type TourStart } from "./SetupTour";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
@@ -348,6 +349,7 @@ function Connection({
 
 export function Setup() {
   const [screen, setScreen] = useState("loading");
+  const [tour, setTour] = useState<TourStart | null>(null);
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
@@ -414,6 +416,7 @@ export function Setup() {
         startLiveSync();
         return;
       }
+      setTour(macApp && !settings && !data.ready ? "welcome" : null);
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
@@ -498,6 +501,7 @@ export function Setup() {
         return;
       }
       history.replaceState(null, "", "/");
+      setTour(null);
       setFirst(false);
       setScreen("app");
       startLiveSync();
@@ -508,8 +512,9 @@ export function Setup() {
     }
   }
   if (screen === "app") return <App />;
-  return (
-    <main className="h-full overflow-y-auto px-5">
+  const touring = screen === "services" && tour;
+  const settingsPage = (
+    <main hidden={!!touring} className="h-full overflow-y-auto px-5">
       <div
         className={
           "mx-auto " +
@@ -597,6 +602,10 @@ export function Setup() {
                 ai={ai}
                 first={first}
                 open={showSetting}
+                startTour={(start) => {
+                  setError("");
+                  setTour(start);
+                }}
               />
             )}
             <div className="grid gap-7 md:grid-cols-2 items-start">
@@ -775,5 +784,23 @@ export function Setup() {
         )}
       </div>
     </main>
+  );
+  return (
+    <>
+      {touring && (
+        <SetupTour
+          start={touring}
+          open={(id) => {
+            setTour(null);
+            setError("");
+            if (id) showSetting(id);
+          }}
+          finish={() => void leave()}
+          busy={busy}
+          error={error}
+        />
+      )}
+      {settingsPage}
+    </>
   );
 }
