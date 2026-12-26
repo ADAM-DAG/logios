@@ -274,4 +274,8 @@ test("diagnostics report optional outages without blocking managed startup", () 
   assert(!result.stdout.includes(secret));
   assert.equal(run([]).status, 1);
   assert.equal(run(["--managed-only"], "voice").status, 1);
+  const hosted = run(["--managed-only"], "hermes");
+  assert.equal(hosted.status, 1);
+  assert.match(hosted.stdout, /Hermes down/);
+  assert.doesNotMatch(hosted.stdout, /Hermes starter absent|Ollama down/);
 });
