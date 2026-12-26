@@ -61,19 +61,109 @@ try {
   );
   await shot("welcome");
   await click(/Set up with my AI agent/);
-  await page.getByRole("combobox").selectOption("custom");
-  await click("Copy instructions");
-  await button("Copied").waitFor();
+  const pick = (name, value) =>
+    page.getByRole("combobox", { name, exact: true }).selectOption(value);
+  const picker = page.locator(
+    'main[aria-label="Logios setup"] button[aria-pressed]',
+  );
+  await heading("What would you like to use?");
+  assert(await button("Continue").isDisabled());
+  assert.equal(await picker.count(), 17);
+  for (const name of ["AI chat", "Ollama", "Uptime Kuma", "Custom plugin"])
+    await click(name);
+  await shot("agent");
+  await click("Continue");
+  await pick("AI chat", "ollama");
+  await pick("Ollama", "ssh");
+  await pick("Uptime Kuma", "mac");
+  await pick("Custom plugin", "json");
+
+  const host = page.getByLabel("SSH host");
+  for (const bad of [
+    "",
+    "-x",
+    "user:password@demo",
+    "a;echo",
+    "a a",
+    "https://example.test",
+    "x".repeat(256),
+  ]) {
+    await host.fill(bad);
+    assert(await button("Review plan").isDisabled());
+  }
+  await host.fill("dev@home-server");
+  await page.getByRole("checkbox").check();
+  await page
+    .getByRole("main", { name: "Logios setup" })
+    .evaluate((el) => el.scrollTo(0, 0));
+  await shot("configure");
+  await click("Review plan");
+  await heading("Review your setup");
+  await shot("review");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
   const prompt = await page.evaluate(() => window.copied);
-  assert(prompt.includes("Custom plugin") && !prompt.includes(link.hostname));
+  assert(
+    prompt.includes("Custom plugin · JSON data card") &&
+      !prompt.includes(link.hostname),
+  );
+  assert(
+    prompt.includes(
+      "agent plan --ssh dev@home-server --services ai --starter-models",
+    ),
+  );
+  assert(prompt.includes("agent plan --services kuma"));
+  assert(prompt.includes("Chat with Ollama"));
+  assert(prompt.includes("Logios-Setup.zip") && !prompt.includes("Mail ·"));
+  // Test the generated port and helper instructions on a disposable board.
+  assert(!prompt.includes(link.hash.slice(8)));
+  const port = prompt.match(/PORT=(\d+) /)?.[1];
+  assert.equal(port, link.port);
+  const service = (...args) =>
+    JSON.parse(
+      execFileSync(binary, ["service-client", ...args], {
+        env: { ...env, PORT: port },
+        encoding: "utf8",
+        input: JSON.stringify({
+          name: "Private saved card",
+          url: "https://example.invalid",
+          mode: "link",
+        }),
+      }),
+    );
+  assert(service("test", "custom-demo").ok);
+  assert(!service("list").services.some((s) => s.id === "custom-demo"));
+  assert(service("save", "custom-demo").ok);
+  assert(service("list").services.some((s) => s.id === "custom-demo"));
+  await click("Back");
+  assert.equal(await host.inputValue(), "dev@home-server");
+  await pick("AI chat", "chat");
+  await pick("Ollama", "existing");
+  assert(!(await host.isVisible()));
+  await click("Review plan");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  assert.doesNotMatch(
+    await page.evaluate(() => window.copied),
+    /home-server|--ssh|--starter-models/,
+  );
+  await click("Back");
+  await click("Back");
+  for (const name of ["Ollama", "Uptime Kuma", "Custom plugin"])
+    await click(name);
+  await click("Continue");
+  await click("Review plan");
   await page.evaluate(() => {
     window.denyClipboard = true;
   });
-  await page.getByRole("combobox").selectOption("models");
-  await click("Copy instructions");
+  await click("Copy setup plan");
   await page.getByText("Press ⌘C to copy the selected instructions.").waitFor();
-  assert.match(await page.evaluate(() => getSelection().toString()), /AI chat/);
-  await click("Open settings for AI chat");
+  const manual = await page
+    .getByLabel("Agent instructions")
+    .evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.match(manual, /AI chat/);
+  assert.doesNotMatch(manual, /home-server|agent plan|GitHub|Custom plugin/);
+  await click("Open settings");
   await page.locator("#setting-models[open]").waitFor();
   await click("Setup tour");
   await click(/Walk me through it/);
@@ -97,8 +187,9 @@ try {
   await click(/Custom plugin/);
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
   await click("Use my AI agent");
-  await heading("Set up with your AI agent");
-  await shot("agent");
+  await heading("What would you like to use?");
+  assert.equal(await picker.count(), 17);
+  assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
   await page.evaluate(() => {
     window.denyClipboard = false;
   });
@@ -106,6 +197,16 @@ try {
     await page.setViewportSize({ width, height: 700 });
     await fits();
     await shot("agent-" + width);
+    await click("Gitea");
+    await click("Continue");
+    await pick("Gitea", "ssh");
+    await host.fill("a".repeat(255));
+    await fits();
+    await click("Review plan");
+    await fits();
+    await click("Back");
+    await click("Back");
+    await click("Gitea");
     await click("Back");
     await fits();
     await shot("welcome-" + width);

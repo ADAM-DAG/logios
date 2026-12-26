@@ -29,11 +29,29 @@ with zipfile.ZipFile(src) as z:
         (dst / part / name).write_bytes(z.read("Logios/Logios Files/" + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="14", LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="15", LSMinimumSystemVersion="27.0",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))
 PY
+# Include only the validated installer payload and its guides. The agent
+# extracts it outside the signed app before running the installer CLI.
+(
+  cd ../..
+  python3 -B - "$contents/Resources/Logios-Setup.zip" <<'PYSETUP'
+from pathlib import Path
+import sys, zipfile
+from installer.remote import bundle
+
+archive = Path(sys.argv[1])
+archive.write_bytes(bundle())
+with zipfile.ZipFile(archive, "a", zipfile.ZIP_DEFLATED) as z:
+    for name in ("installer/server.sha256", "AGENTS.md", "README.md", "LICENSES.md"):
+        if Path(name).resolve() != Path.cwd() / name:
+            raise ValueError("Unexpected symlink in installer guides")
+        z.write(name)
+PYSETUP
+)
 chmod 755 "$contents/Helpers/logios"
 lipo -verify_arch arm64 "$contents/Helpers/logios"
 cp "$vendor/LICENSE" "$contents/Resources/Typo Bouncer license.txt"

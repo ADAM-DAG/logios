@@ -2,7 +2,13 @@
 
 This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signed and has no Apple notarization. Windows and WSL2 are untested.
 
-Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts. Choose **Set up with my AI agent** for instructions to paste into an assistant you already use. Choose **Walk me through it** for a three-step tutorial. Pin a note, learn the Mac shortcuts and pick a service to connect. **Skip setup** opens Home without requiring an account. Reopen the walkthrough from **Settings → Setup tour**. The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
+Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts. Choose **Set up with my AI agent** to pick tools, choose where to run them and review a plan. Choose **Walk me through it** for a three-step tutorial. Pin a note, learn the Mac shortcuts and pick a service to connect. **Skip setup** opens Home without requiring an account. Reopen the walkthrough from **Settings → Setup tour**. The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
+
+## Agent setup
+
+Choose as many tools as you like. Use existing connections or select a Docker install on this Mac or a Linux server where offered. Each Docker host gets its own dashboard. Its settings and data stay separate from the Mac app. Ollama and Hermes install together. Model downloads are optional.
+
+Review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Use my AI agent** to adjust your choices during this session.
 
 ## Services
 

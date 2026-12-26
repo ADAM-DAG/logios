@@ -7,7 +7,6 @@ import {
   Bot,
   Check,
   ChevronRight,
-  Copy,
   Mail,
   MessageCircle,
   Mic,
@@ -18,10 +17,13 @@ import {
 } from "lucide-react";
 import { Button, Card, Kbd, Mark, Wordmark } from "@/ui";
 import { page } from "@/lib/motion";
+import { AgentSetup } from "./AgentSetup";
+import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
+import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
 export type TourStart = "welcome" | "agent";
-type Step = TourStart | "note" | "writing" | "connect";
+type Step = TourStart | AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
   {
@@ -51,109 +53,28 @@ const topics = [
 ];
 const titles = {
   welcome: "Welcome to Logios",
-  agent: "Set up with your AI agent",
+  agent: "What would you like to use?",
+  configure: "How should your tools run?",
+  review: "Review your setup",
   note: "Pin your first note",
   writing: "Write in any app",
   connect: "What would you like to connect?",
 };
 
-function AgentSetup({ open }: { open: (id?: string) => void }) {
-  const [goal, setGoal] = useState("");
-  const [copy, setCopy] = useState<"idle" | "copied" | "manual">("idle");
-  const field = useRef<HTMLParagraphElement>(null);
-  const topic = topics.find((item) => item.id === goal);
-  // Only static instructions and a predefined topic are shared.
-  const prompt = [
-    "Guide me through the Logios Mac app one step at a time.",
-    topic
-      ? "Start with " + topic.title + ". " + topic.detail
-      : "Ask what I want to do first and help me choose only the services I need.",
-    "Use Settings for connections and the Logios menu bar icon for Mac tools.",
-    "Explain each step in plain English and wait for my answer. Ask before any changes, downloads or costs. Never request passwords or keys in chat. I will enter them privately in Logios. Help me test each feature I choose.",
-  ].join(" ");
-
-  async function copyPrompt() {
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopy("copied");
-    } catch {
-      if (field.current)
-        window.getSelection()?.selectAllChildren(field.current);
-      setCopy("manual");
-    }
-  }
-
-  return (
-    <>
-      <p className="text-t2 text-lg">
-        Use your own AI assistant, even before you connect a model to Logios.
-      </p>
-      <label className="grid gap-2 font-medium">
-        1. Choose where to start
-        <select
-          className="w-full rounded-md border border-line-2 bg-card p-3 font-normal"
-          value={goal}
-          onChange={(e) => {
-            setGoal(e.target.value);
-            setCopy("idle");
-          }}
-        >
-          <option value="">Help me decide</option>
-          {topics.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="grid gap-2">
-        <h2 className="font-medium">
-          2. Paste these instructions into your assistant
-        </h2>
-        <p
-          ref={field}
-          className="select-all rounded-md border border-line bg-card p-3 text-t2"
-        >
-          {prompt}
-        </p>
-        <Button
-          size="md"
-          variant="solid"
-          className="h-12 w-full"
-          onClick={copyPrompt}
-        >
-          {copy === "copied" ? <Check size={18} /> : <Copy size={18} />}
-          <span aria-live="polite">
-            {copy === "copied" ? "Copied" : "Copy instructions"}
-          </span>
-        </Button>
-        {copy === "manual" && (
-          <p role="status">Press ⌘C to copy the selected instructions.</p>
-        )}
-      </div>
-      <div className="grid gap-2">
-        <h2 className="font-medium">3. Follow along in Logios</h2>
-        <p className="text-t2">
-          Enter passwords and keys only in Logios. The instructions contain no
-          account details.
-        </p>
-        <Button size="md" className="h-11" onClick={() => open(goal)}>
-          {topic ? "Open settings for " + topic.title : "Open settings"}{" "}
-          <ArrowRight size={16} />
-        </Button>
-      </div>
-    </>
-  );
-}
-
 export function SetupTour({
   start,
+  items,
+  plan,
+  change,
   open,
   finish,
   busy,
   error,
 }: {
   start: TourStart;
+  items: IntegrationItem[];
+  plan: Plan;
+  change: (plan: Plan) => void;
   open: (id?: string) => void;
   finish: () => void;
   busy: boolean;
@@ -166,7 +87,9 @@ export function SetupTour({
   const [issue, setIssue] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
   const scroll = useRef<HTMLElement>(null);
-  const lesson = lessons.indexOf(step);
+  const agent = agentSteps.find((s) => s === step);
+  const steps: readonly Step[] = agent ? agentSteps : lessons;
+  const lesson = steps.indexOf(step);
   const blocked = busy || saving;
   useEffect(() => {
     scroll.current?.scrollTo(0, 0);
@@ -191,10 +114,15 @@ export function SetupTour({
     <MotionConfig reducedMotion="user">
       <main
         ref={scroll}
-        className="h-full overflow-y-auto px-5"
+        className="h-full overflow-y-auto px-5 scroll-pb-20"
         aria-label="Logios setup"
       >
-        <div className="mx-auto flex min-h-full max-w-[920px] flex-col py-6 sm:py-8">
+        <div
+          className={
+            "mx-auto flex min-h-full max-w-[920px] flex-col " +
+            (agent ? "py-4" : "py-6 sm:py-8")
+          }
+        >
           <header className="flex items-center justify-between gap-3">
             {step === "welcome" ? (
               <div className="flex items-center gap-2 font-semibold text-lg">
@@ -207,7 +135,7 @@ export function SetupTour({
                 size="md"
                 disabled={blocked}
                 onClick={() =>
-                  setStep(lesson > 0 ? lessons[lesson - 1] : "welcome")
+                  setStep(lesson > 0 ? steps[lesson - 1] : "welcome")
                 }
               >
                 <ArrowLeft size={16} /> Back
@@ -230,7 +158,14 @@ export function SetupTour({
             animate="center"
             variants={page}
             custom={1}
-            className="mx-auto my-auto grid w-full max-w-[520px] gap-5 py-9 sm:py-12"
+            className={
+              "mx-auto my-auto grid w-full " +
+              (step === "agent"
+                ? "pt-4 gap-4"
+                : agent
+                  ? "max-w-[640px] py-4 gap-4"
+                  : "max-w-[520px] py-9 sm:py-12 gap-5")
+            }
           >
             {step === "welcome" && (
               <div className="mb-1 flex justify-center">
@@ -239,9 +174,9 @@ export function SetupTour({
             )}
             {lesson >= 0 && (
               <div className="flex items-center gap-3 text-sm text-t2">
-                Step {lesson + 1} of 3
+                Step {lesson + 1} of {steps.length}
                 <div className="flex flex-1 gap-1.5" aria-hidden>
-                  {lessons.map((s, i) => (
+                  {steps.map((s, i) => (
                     <div
                       key={s}
                       className={
@@ -276,7 +211,7 @@ export function SetupTour({
                         "agent",
                         Bot,
                         "Set up with my AI agent",
-                        "Get instructions to paste into your assistant.",
+                        "Choose your tools and make a plan for your agent.",
                       ],
                       [
                         "note",
@@ -326,7 +261,16 @@ export function SetupTour({
                 </button>
               </>
             )}
-            {step === "agent" && <AgentSetup open={open} />}
+            {agent && (
+              <AgentSetup
+                items={items}
+                step={agent}
+                go={setStep}
+                plan={plan}
+                change={change}
+                open={open}
+              />
+            )}
             {step === "note" && (
               <>
                 <p className="text-lg text-t2">

@@ -14,6 +14,7 @@ import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
 import { Preferences, type Options } from "./Preferences";
 import { SetupTour, type TourStart } from "./SetupTour";
+import { emptyPlan } from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
@@ -349,6 +350,7 @@ function Connection({
 
 export function Setup() {
   const [screen, setScreen] = useState("loading");
+  const [agentPlan, setAgentPlan] = useState(emptyPlan);
   const [tour, setTour] = useState<TourStart | null>(null);
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
@@ -790,6 +792,9 @@ export function Setup() {
       {touring && (
         <SetupTour
           start={touring}
+          items={items}
+          plan={agentPlan}
+          change={setAgentPlan}
           open={(id) => {
             setTour(null);
             setError("");
