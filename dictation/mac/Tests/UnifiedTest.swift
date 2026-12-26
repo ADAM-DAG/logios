@@ -47,8 +47,13 @@ struct UnifiedTest {
     precondition(!Dashboard.isDashboard(URL(string: "http://127.0.0.1:124/")!, port: 123))
     precondition(!Dashboard.isDashboard(URL(string: "https://example.invalid:123/")!, port: 123))
     dashboard.show()
+    try await wait(dashboard, for: "document.body.innerText.includes('Your services')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Your dashboard is running')")
+    _ = try await dashboard.web?.evaluateJavaScript(
+      "Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === 'Open dashboard').click()"
+    )
     try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
-    print("Initial login passed.")
+    print("First launch opened setup and completed without requiring a connection.")
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
     try await wait(dashboard, for: "document.body.innerText.includes('Your services')")

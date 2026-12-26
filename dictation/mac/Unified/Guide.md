@@ -2,7 +2,7 @@
 
 This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signed and has no Apple notarization. Windows and WSL2 are untested.
 
-Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts. The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
+Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts. On first launch, choose your services or click **Open dashboard** to skip connections. Later launches open Home. The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
 
 ## Services
 

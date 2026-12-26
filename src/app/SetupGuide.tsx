@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
 import { Button, Card } from "@/ui";
-import { icons } from "@/lib/services";
+import { icons, macApp } from "@/lib/services";
 import type { IntegrationItem } from "./Integration";
 import { describe, type AI } from "./Models";
 
@@ -81,7 +81,9 @@ function remaining(items: Item[], ai: AI, first: boolean) {
 
 // Keep the prompt independent of the owner's host, service URLs and account data.
 const guide =
-  "Walk me through configuring my existing Logios dashboard. Read AGENTS.md in my Logios folder. Ask one question at a time about my goals, where it runs and which services to install, connect or skip. Ask about AI models and Hermes separately. Explain downloads and costs, and wait for approval before any changes. Guide me through entering credentials privately in Settings. Verify a real chat reply and each chosen feature with me. List any remaining steps.";
+  "Walk me through configuring my existing Logios dashboard. " +
+  (macApp ? "I’m using the Mac app. Guide me through its Settings and menu bar controls. " : "Read AGENTS.md in my Logios folder. ") +
+  "Ask one question at a time about my goals, where it runs and which services to install, connect or skip. Ask about AI models and Hermes separately. Explain downloads and costs, and wait for approval before any changes. Guide me through entering credentials privately in Settings. Verify a real chat reply and each chosen feature with me. List any remaining steps.";
 
 export function SetupGuide({
   items,
@@ -112,8 +114,9 @@ export function SetupGuide({
       {agent ? (
         <Card className="mt-3">
           <p className="mb-3">
-            Paste these instructions into your coding agent with access to the
-            Logios folder.
+            {macApp
+              ? "Paste these instructions into your AI assistant for a guided setup."
+              : "Paste these instructions into your coding agent with access to the Logios folder."}
           </p>
           <p className="text-sm text-t2 select-all">{guide}</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">

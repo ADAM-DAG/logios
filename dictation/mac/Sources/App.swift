@@ -245,10 +245,21 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func appearance() {
     let symbol =
       recorder != nil ? "record.circle.fill" : task != nil ? "ellipsis.circle" : "waveform"
-    item.button?.image = NSImage(
-      systemSymbolName: symbol, accessibilityDescription: "Logios Dictation")
+    #if LOGIOS_UNIFIED
+    let title = "Logios"
+    let idle = NSImage(named: "LogiosMarkTemplate")
+    #else
+    let title = "Logios Dictation"
+    let idle: NSImage? = nil
+    #endif
+    if recorder == nil, task == nil, let idle {
+      idle.isTemplate = true
+      item.button?.image = idle
+    } else {
+      item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+    }
     item.button?.toolTip =
-      functionMonitor.installed ? "Logios Dictation • Hold fn" : "Logios Dictation • ⌃⇧Space"
+      functionMonitor.installed ? "\(title) • Hold fn" : "\(title) • ⌃⇧Space"
     item.button?.contentTintColor = recorder == nil ? nil : .systemRed
     shortcut.cancellable(recorder != nil || task != nil)
   }

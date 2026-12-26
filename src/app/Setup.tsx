@@ -409,7 +409,7 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (!settings && (dashboardBeta || data.ready)) {
+      if (!settings && (data.ready || (dashboardBeta && !macApp))) {
         setScreen("app");
         startLiveSync();
         return;
