@@ -1,3 +1,4 @@
+import { PlanUsage } from "@/app/ChatGPTPlan";
 import { settings } from "@/lib/services";
 import { Square } from "lucide-react";
 import { AlertCircle, ArrowDown, Inbox, Mail, PenLine, RotateCw, SquarePen, Terminal, X } from "lucide-react";
@@ -461,7 +462,7 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
 
 /* ---------------- Panel ---------------- */
 
-const aiServices = ["hermes", "ollama", "compatible"];
+const aiServices = ["hermes", "ollama", "compatible", "chatgpt"];
 
 export default function ChatPanel() {
   const chat = useStore((s) => s.chat);
@@ -470,8 +471,9 @@ export default function ChatPanel() {
   const live = useStore((s) => s.live);
   const model = useStore((s) => s.model);
   const chatStatus = useStore((s) => s.overview?.chatStatus);
-  const [hasVision, setHasVision] = useState(false);
+  const [photoModel, setPhotoModel] = useState<{id: string; label: string}>();
   const [needsStarter, setNeedsStarter] = useState(false);
+  const [planChat,setPlanChat]=useState(false);
   const [defaults, setDefaults] = useState("AI defaults");
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
@@ -489,10 +491,11 @@ export default function ChatPanel() {
       .then((data) => {
         if (!Array.isArray(data.models)) return;
         setModels(data.models);
+        setPlanChat(data.routes.chat.startsWith("chatgpt:"));
         setNeedsStarter(!!data.needsStarter);
         if (data.needsStarter && useStore.getState().model === "hermes")
           useStore.setState({ model: "" });
-        setHasVision(data.models.some((m: { id: string }) => m.id === data.routes.vision));
+        setPhotoModel(data.models.find((m: { id: string }) => m.id === data.routes.vision));
         const label = (id: string) =>
           data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
         setDefaults("Chat · " + label(data.routes.chat) + " / Photos · " + label(data.routes.vision));
@@ -817,6 +820,9 @@ export default function ChatPanel() {
             </button>
           </div>
         )}
+        {(activeModel ? activeModel.startsWith("chatgpt:") : planChat) && (
+          <div className="px-4 pb-2"><PlanUsage /></div>
+        )}
         {!empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
         <Composer
           ref={composer}
@@ -824,7 +830,7 @@ export default function ChatPanel() {
           connected={!!connected}
           offline={offline}
           needsModel={needsModel}
-          hasVision={hasVision}
+          photoModel={photoModel}
         />
       </div>
     </div>

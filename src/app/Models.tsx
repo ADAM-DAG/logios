@@ -1,16 +1,20 @@
 import { useState, useEffect } from "react";
 import { ArrowDownToLine, MessageCircle } from "lucide-react";
 import { Button } from "@/ui";
+import { ChatGPTPlan, PlanUsage, type PlanAccount } from "./ChatGPTPlan";
 
 const tasks = {
-  chat: "Chat and widgets",
+  chat: "Chat",
+  widgets: "Home widgets",
   vision: "Photos",
   mail: "Mail summaries and drafts",
 };
 type Task = keyof typeof tasks;
 export type AI = {
   models: { id: string; label: string }[];
-  routes: Record<Task, string>;
+  routes: Record<Exclude<Task, "widgets">, string> & { widgets?: string };
+  plan?: PlanAccount;
+  separateWidgets?: boolean;
   download: boolean;
   needsStarter: boolean;
   starterTag: string | null;
@@ -35,8 +39,14 @@ export function Models({
   change: (path: string, body: object, method: string) => Promise<unknown>;
   refresh: () => void;
 }) {
-  const [routes, setRoutes] = useState(ai.routes);
-  const routeKey = JSON.stringify(ai.routes);
+  const initial = {
+    ...ai.routes,
+    widgets:
+      ai.routes.widgets ??
+      (ai.routes.chat.startsWith("chatgpt:") ? "off" : ai.routes.chat),
+  };
+  const [routes, setRoutes] = useState(initial);
+  const routeKey = JSON.stringify(initial);
   useEffect(() => {
     setRoutes(JSON.parse(routeKey));
   }, [routeKey]);
@@ -93,7 +103,11 @@ export function Models({
         setName("");
         tell("Downloaded. Choose where to use the model above.");
       } else {
-        await change("models", routes, "PUT");
+        await change(
+          "models",
+          ai.separateWidgets ? routes : { ...routes, widgets: undefined },
+          "PUT",
+        );
         tell("AI defaults saved");
       }
       refresh();
@@ -139,47 +153,60 @@ export function Models({
           <div className="pt-2">{connections}</div>
         </details>
       )}
+      {ai.plan && <ChatGPTPlan account={ai.plan} refresh={refresh} />}
       {ai.models.length ? (
         <>
-          {(Object.keys(tasks) as Task[]).map((task) => (
-            <label key={task} className="min-w-0">
-              {tasks[task]}
-              <select
-                aria-label={tasks[task]}
-                className={field}
-                disabled={!!busy}
-                value={routes[task]}
-                onChange={(e) => {
-                  setRoutes({ ...routes, [task]: e.target.value });
-                  tell("");
-                }}
-              >
-                <option value="off">
-                  {task === "chat" ? "No default" : "Off"}
-                </option>
-                {describe(ai, routes[task]) === "Unavailable" && (
-                  <option disabled value={routes[task]}>
-                    Unavailable · choose another model
+          {(Object.keys(tasks) as Task[])
+            .filter((t) => t !== "widgets" || ai.separateWidgets)
+            .map((task) => (
+              <label key={task} className="min-w-0">
+                {task === "chat" && !ai.separateWidgets
+                  ? "Chat and widgets"
+                  : tasks[task]}
+                <select
+                  aria-label={
+                    task === "chat" && !ai.separateWidgets
+                      ? "Chat and widgets"
+                      : tasks[task]
+                  }
+                  className={field}
+                  disabled={!!busy}
+                  value={routes[task]}
+                  onChange={(e) => {
+                    setRoutes({ ...routes, [task]: e.target.value });
+                    tell("");
+                  }}
+                >
+                  <option value="off">
+                    {task === "chat" ? "No default" : "Off"}
                   </option>
-                )}
-                {ai.models.map((m) => (
-                  <option
-                    key={m.id}
-                    value={m.id}
-                    disabled={ai.needsStarter && m.id === "hermes"}
-                  >
-                    {ai.needsStarter && m.id === "hermes"
-                      ? m.label + " (download model)"
-                      : m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+                  {describe(ai, routes[task]) === "Unavailable" && (
+                    <option disabled value={routes[task]}>
+                      Unavailable · choose another model
+                    </option>
+                  )}
+                  {ai.models.map((m) => (
+                    <option
+                      key={m.id}
+                      value={m.id}
+                      disabled={ai.needsStarter && m.id === "hermes"}
+                    >
+                      {ai.needsStarter && m.id === "hermes"
+                        ? m.label + " (download model)"
+                        : m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          {Object.values(routes).some((id) => id.startsWith("chatgpt:")) && (
+            <PlanUsage />
+          )}
           {routes.mail !== "off" && (
             <p className="text-t2">
-              Summaries and drafts send email text to the selected provider.
-              Storage and fees may apply.
+              {routes.mail.startsWith("chatgpt:")
+                ? "Summaries and drafts send email text to OpenAI."
+                : "Summaries and drafts send email text to the selected provider. Storage and fees may apply."}
             </p>
           )}
           {mailAgent && (
@@ -211,15 +238,15 @@ export function Models({
               {busy === "test" ? "Testing…" : "Test chat"}
             </Button>
           </div>
-          <p className="text-t2">
-            {routes.chat !== ai.routes.chat
-              ? "Save your choice before testing chat."
-              : ai.testedAt
-                ? "Last test passed · " + new Date(ai.testedAt).toLocaleString()
-                : routes.chat === "off"
-                  ? "Choose a chat model to enable the reply test."
-                  : "Testing may incur provider fees."}
-          </p>
+          {routes.chat !== "off" &&
+          (routes.chat !== ai.routes.chat || ai.testedAt) ? (
+            <p className="text-t2">
+              {routes.chat !== ai.routes.chat
+                ? "Save your choice before testing chat."
+                : "Last test passed · " +
+                  new Date(ai.testedAt!).toLocaleString()}
+            </p>
+          ) : null}
         </>
       ) : (
         <p className="text-t2">Connect a provider to choose models.</p>

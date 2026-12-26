@@ -29,6 +29,7 @@ export const icons: Record<string, typeof Mail> = {
   vikunja: ListChecks,
   homeassistant: House,
   hermes: MessageCircle,
+  chatgpt: MessageCircle,
   ollama: Boxes,
   compatible: Boxes,
   n8n: Network,

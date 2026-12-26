@@ -47,7 +47,7 @@ const ROUTES: { route: Route; label: string; key: string; icon: typeof House }[]
 const MAIL_IDLE = 6;
 const MAIL_MAX = 8;
 
-const AI_SERVICES = ["hermes", "ollama", "compatible"];
+const AI_SERVICES = ["hermes", "ollama", "compatible", "chatgpt"];
 const LIVE_ICONS = [Inbox, MailIcon, Activity, PenLine];
 
 const STATUS_ORDER: Record<Thread["status"], number> = { waiting: 0, running: 1, finished: 2 };

@@ -74,7 +74,7 @@ final class MacHub: NSObject {
       if choices.isEmpty {
         alert.messageText = "No writing models available"
         alert.informativeText =
-          "Connect Ollama or an OpenAI-compatible provider in Dashboard → Settings. Check that the provider has a model installed."
+          "Connect Ollama, an OpenAI-compatible provider or a ChatGPT plan in Settings → AI defaults."
         alert.runModal()
         return
       }
@@ -92,7 +92,7 @@ final class MacHub: NSObject {
         let model = choices[picker.indexOfSelectedItem]
         let confirm = NSAlert()
         confirm.messageText = "Use \(model.label) for this session?"
-        confirm.informativeText = "Selected text will be sent to\n\(model.url)"
+        confirm.informativeText = (model.id.hasPrefix("chatgpt:") ? "Using ChatGPT plan. " : "") + "Selected text will be sent to\n\(model.url)"
         confirm.addButton(withTitle: "Cancel")
         confirm.addButton(withTitle: "Allow")
         if confirm.runModal() == .alertSecondButtonReturn { selected = model }

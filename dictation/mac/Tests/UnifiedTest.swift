@@ -53,6 +53,7 @@ struct UnifiedTest {
     }
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('What would you like AI to help with?')")
+    try await wait(dashboard, for: "!!document.querySelector('option[value=chatgpt]')")
     try await click("AI chat")
     try await click("Email AI")
     try await wait(dashboard, for: "document.body.innerText.includes('Change of plans')")

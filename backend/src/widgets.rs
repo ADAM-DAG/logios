@@ -304,15 +304,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             let family = family.to_owned();
             let app = a.clone();
             chat::run(a, st(&v["id"]), false, move |_| async move {
-                let raw = chat::complete(
-                    &app,
-                    &prompt,
-                    Some(&format!("widget-{}", uid())),
-                    &[],
-                    None,
-                    None,
-                )
-                .await?;
+                let raw = chat::widget(&app, &prompt).await?;
                 let html = raw
                     .trim()
                     .trim_start_matches("\x60\x60\x60html")

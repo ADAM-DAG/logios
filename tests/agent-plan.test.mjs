@@ -152,3 +152,21 @@ test("Reuse only the provider from each active task", () => {
     { email: "compatible" },
   );
 });
+
+test("Only explicitly selected tasks mention ChatGPT in the handoff", () => {
+  const local = {
+    ...emptyPlan,
+    choices: { models: "hermes", email: "ollama" },
+  };
+  assert.doesNotMatch(prompt(local), /ChatGPT/);
+  const split = chooseTool(local, catalog, "email", "chatgpt");
+  assert.match(prompt(split), /Email AI · ChatGPT plan/);
+  assert.match(prompt(split), /AI chat · Hermes/);
+  assert.match(prompt(split), /privately in AI defaults/);
+  assert.doesNotMatch(prompt(split), /--services|Ollama/);
+  assert.deepEqual(
+    currentPlan({ routes: { chat: "hermes", mail: "chatgpt:account:model" } })
+      .choices,
+    split.choices,
+  );
+});

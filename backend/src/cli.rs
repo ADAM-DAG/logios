@@ -61,7 +61,7 @@ pub async fn check(a: &App) -> Result<()> {
     let list = services::all(a, &d, true).await;
     let only = env::args().any(|s| s == "--managed-only");
     if only {
-        let ai = chat::options(&d, &list);
+        let ai = chatgpt::options(a, &d, &list);
         println!("Chat {}", st(&ai["chatStatus"]));
         if ai["needsStarter"] == true {
             println!("Hermes starter absent")

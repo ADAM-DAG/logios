@@ -21,7 +21,7 @@ export const isBusy = (s: Pick<Store, "hermesTyping" | "chat">) =>
   s.hermesTyping || s.chat.slice(-12).some((m) => m.streaming);
 
 /** Send now, or queue behind the reply in progress. */
-export function send(text: string, images?: string[]) {
+export function send(text: string, images?: string[], photoModel?: string) {
   const trimmed = text.trim();
   if (!trimmed) return;
   useQueue.setState((q) => ({
@@ -31,7 +31,7 @@ export function send(text: string, images?: string[]) {
         id: Math.random().toString(36).slice(2, 9),
         text: trimmed,
         images,
-        model: useStore.getState().model,
+        model: images?.length ? (photoModel ?? "") : useStore.getState().model,
         at: Date.now(),
       },
     ],

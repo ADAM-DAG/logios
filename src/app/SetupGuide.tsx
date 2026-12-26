@@ -11,11 +11,13 @@ type Item = IntegrationItem & { needsKey?: boolean; managed: boolean };
 
 function remaining(items: Item[], ai: AI, first: boolean) {
   const steps: Step[] = [];
-  const hasProvider = items.some(
-    (item) =>
-      ["hermes", "ollama", "compatible"].includes(item.id) &&
-      item.status !== "unknown",
-  );
+  const hasProvider =
+    ai.plan?.connected ||
+    items.some(
+      (item) =>
+        ["hermes", "ollama", "compatible"].includes(item.id) &&
+        item.status !== "unknown",
+    );
   if (ai.chatStatus === "untested") {
     steps.push({
       id: "models",

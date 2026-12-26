@@ -99,7 +99,7 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
     let d = a.data();
     let list = services::all(a, &d, fresh).await;
     let time = now();
-    let models = chat::options(&d, &list);
+    let models = chatgpt::options(a, &d, &list);
     let mut checks = vec![];
     let mut apps = vec![];
     let mut panels = json!({});
@@ -146,6 +146,9 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
             remove(&mut item, "mailboxes");
             checks.push(item)
         }
+    }
+    if models["plan"]["connected"] == true {
+        checks.push(json!({"id":"chatgpt","name":"ChatGPT","status":"up","detail":"Plan connected","checkedAt":time}));
     }
     let board = a.clone();
     let history = tokio::task::spawn_blocking(move || history::summary(&board))

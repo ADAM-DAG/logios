@@ -539,7 +539,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 .await?
                 .unwrap_or_default();
             reply(
-                json!({"ready":d["ready"]==true,"preferences":pref,"services":services,"ai":chat::options(&d,&list)}),
+                json!({"ready":d["ready"]==true,"preferences":pref,"services":services,"ai":chatgpt::options(a,&d,&list)}),
             )
         }
         ("POST", ["services", "discover"]) => cards::discover(a, v).await,

@@ -8,6 +8,8 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 
 Choose separate providers for chat and email. For example, use Hermes for chat and Ollama for email. Email AI adds a read-only Mail connection by default. Choose the exact models in **Settings → AI defaults** and save. Only use a trusted Hermes profile with tools disabled for mail. Choose **This Mac** or **Mac + Linux server** before selecting plugins. For a server, enter an SSH alias or user@host. Choose where to install each supported service in **Details**. You can also connect an existing service. If you switch back to Mac only, Logios clears server installs without moving them to your Mac. Each Docker host gets its own dashboard. Its settings and data stay separate from the Mac app. Ollama and Hermes install together. Model downloads are optional.
 
+ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect ChatGPT plan** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.
+
 Review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Use my AI agent** to adjust your choices during this session.
 
 ## Services
@@ -22,7 +24,7 @@ Open a saved card and choose **Share plugin template** to copy its JSON. Check n
 
 Select text in another app and press **Control-Command-G** or choose **Proofread Selection** or **Improve Sentences** from the menu. Allow Accessibility when prompted and retry. Review the changes, then copy or apply them. Logios checks that the original field and selection still match before pasting.
 
-Apple Intelligence is the default. To use your own AI, connect Ollama or an OpenAI-compatible provider in Settings. Choose **Writing Model → Choose Logios Model** in the menu and verify the provider address. Each request sends selected text to the provider you confirm. Switch back to **This Mac** at any time. Relaunching resets proofreading to this Mac. The standalone Typo Bouncer app remains independent.
+Apple Intelligence is the default. To use your own AI, connect Ollama, an OpenAI-compatible provider or ChatGPT in Settings. Choose **Writing Model → Choose Logios Model** in the menu and verify the provider address. Each request sends selected text to the provider you confirm. Switch back to **This Mac** at any time. Relaunching resets proofreading to this Mac. The standalone Typo Bouncer app remains independent.
 
 ## Dictation
 

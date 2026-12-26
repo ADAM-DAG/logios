@@ -26,6 +26,7 @@ use url::Url;
 use uuid::Uuid;
 mod cards;
 mod chat;
+mod chatgpt;
 mod cli;
 mod history;
 mod import;
@@ -41,6 +42,8 @@ include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 type App = Arc<Board>;
 struct Board {
     disk: Store,
+    login: tokio::sync::Mutex<chatgpt::Login>,
+    local_plan: bool,
     settings: Mutex<V>,
     http: reqwest::Client,
     origin: Option<String>,
@@ -248,6 +251,9 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     }
     let path = parts.uri.path();
     let method = parts.method.as_str();
+    if a.local_plan && method == "GET" && path == "/auth/callback" {
+        return chatgpt::callback(a, host, parts.uri.query().unwrap_or_default()).await;
+    }
     let speech = path == "/v1/audio/transcriptions";
     if !path.starts_with("/api/") && !speech {
         return if matches!(method, "GET" | "HEAD") {
@@ -362,6 +368,7 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
             ["services", ..] | ["reports", "restic"] | ["home", "connections", _] | ["transcribe"],
         ) => services::api(a, i, p).await,
         (_, ["widgets", ..] | ["home", "widgets"]) => widgets::api(a, i, p).await,
+        (_, ["chatgpt", action]) if a.local_plan => chatgpt::manage(a, i, action).await,
         (_, ["chat" | "models", ..]) => chat::api(a, i, p).await,
         (_, ["push", ..]) => push::api(a, i, p).await,
         (_, ["history", ..]) => history::api(a, i, p).await,
@@ -487,6 +494,13 @@ async fn execute(cmd: String) -> Result<()> {
         )
     }
     let a = Arc::new(Board {
+        local_plan: host == "127.0.0.1" && origin.is_none(),
+        login: tokio::sync::Mutex::new(chatgpt::Login::new(
+            bound
+                .as_ref()
+                .and_then(|(l, _)| l.local_addr().ok())
+                .map(|addr| addr.port()),
+        )),
         disk,
         http,
         origin,

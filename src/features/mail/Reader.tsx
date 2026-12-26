@@ -1,3 +1,4 @@
+import { PlanUsage } from "@/app/ChatGPTPlan";
 import { settings } from "@/lib/services";
 import { AnimatePresence, motion } from "motion/react";
 import { Archive, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronUp, Clock, PenLine } from "lucide-react";
@@ -313,6 +314,7 @@ function LiveBody({ mail }: { mail: Mail }) {
         <button className="mt-2 text-left text-xs text-t2 hover:text-t1 break-all" onClick={() => settings("models")}>
           {model ? "Summaries and drafts · " + model : "Choose a model for summaries and drafts"} ↗
         </button>
+        {model?.startsWith("ChatGPT · ") && <div><PlanUsage /></div>}
       </div>
 
       <div className="mt-4">

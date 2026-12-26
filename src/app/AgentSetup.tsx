@@ -492,6 +492,10 @@ function Review({
     }
   }
   const linked = [plan.choices.models, plan.choices.email];
+  const openModels =
+    plan.choices.models ||
+    plan.choices.email ||
+    plan.choices.writing === "chatgpt";
   const connections = selected.filter(
     (t) => !["mac", "ssh", "local", "apple"].includes(t.method.value),
   );
@@ -615,7 +619,7 @@ function Review({
           className="h-10"
           onClick={() =>
             open(
-              plan.choices.models || plan.choices.email
+              openModels
                 ? "models"
                 : selected.length === 1
                   ? selected[0].id
@@ -623,9 +627,7 @@ function Review({
             )
           }
         >
-          {plan.choices.models || plan.choices.email
-            ? "Open AI defaults"
-            : "Open settings"}{" "}
+          {openModels ? "Open AI defaults" : "Open settings"}{" "}
           <ArrowRight size={16} />
         </Button>
       </div>

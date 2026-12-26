@@ -32,7 +32,7 @@ export function currentPlan(ai?: AI): Plan {
     ]) {
       const prefix = route.split(":")[0];
       const id = prefix === "local" ? "ollama" : prefix;
-      if (providers.includes(id)) choices[task] = id;
+      if (providers.includes(id) || id === "chatgpt") choices[task] = id;
     }
   }
   return { ...emptyPlan, choices };
@@ -64,6 +64,7 @@ const options = {
   ollama: "Ollama",
   hermes: "Hermes",
   compatible: "OpenAI-compatible",
+  chatgpt: "ChatGPT plan",
   link: "Website shortcut",
   health: "Health check",
   json: "JSON data card",
@@ -71,9 +72,9 @@ const options = {
 };
 type Method = keyof typeof options;
 const special: Record<string, Method[]> = {
-  models: ["chat", "hermes", "ollama", "compatible"],
-  email: ["chat", "ollama", "compatible", "hermes"],
-  writing: ["apple", "provider"],
+  models: ["chat", "hermes", "ollama", "compatible", "chatgpt"],
+  email: ["chat", "ollama", "compatible", "hermes", "chatgpt"],
+  writing: ["apple", "provider", "chatgpt"],
   mail: ["read", "send"],
   speech: ["local", "existing"],
   custom: ["link", "health", "json", "template"],
@@ -276,8 +277,10 @@ export function instructions(
     has("speech") &&
       plan.choices.speech !== "local" &&
       "Help me verify a private speech endpoint in Settings and confirm it in the Mac menu before recording.",
+    selected.some((t) => t.method.value === "chatgpt") &&
+      "I will connect my ChatGPT plan privately in AI defaults. Never request a login link or credentials. Only assign ChatGPT to the tasks I explicitly chose. Leave all other providers unchanged.",
     has("writing") &&
-      "Use Writing Model in the Mac menu. For a connected model, verify Ollama or an OpenAI-compatible endpoint before sending text.",
+      "Use Writing Model in the Mac menu. Confirm the provider before sending text.",
     has("models") &&
       "Use AI defaults and verify one real chat reply with my approval.",
     has("email") &&

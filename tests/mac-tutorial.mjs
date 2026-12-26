@@ -84,6 +84,8 @@ try {
   await page.getByLabel("Dictation preference").selectOption("existing");
   await click("Dictation");
   await page.getByLabel("AI chat preference").selectOption("hermes");
+  await page.getByLabel("Email AI preference").selectOption("chatgpt");
+  await shot("plan-setup");
   await page.getByLabel("Email AI preference").selectOption("ollama");
   await shot("email");
   await click("Set up with my AI agent");
@@ -225,6 +227,16 @@ try {
   assert.doesNotMatch(manual, /home-server|agent plan|GitHub|Custom plugin/);
   await click("Open AI defaults");
   await page.locator("#setting-models[open]").waitFor();
+  await click("Connect ChatGPT plan");
+  await page.getByRole("link", { name: "Continue with ChatGPT" }).waitFor();
+  await page
+    .locator("#setting-models")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot("plan-opt-in");
+  await page
+    .locator("#setting-models")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
   await click("Setup tour");
   await heading("Pin your first note");
   assert(await button("Pin to Home").isDisabled());
