@@ -10,7 +10,7 @@ import { Tooltip } from "radix-ui";
 import { Button, Card, Sheet } from "@/ui";
 import { machineBridge, OpenStack } from "./Machines";
 import { DockerGuide } from "./DockerGuide";
-import { HermesProvider, HermesSignIn } from "./HermesProvider";
+import { deviceLogin, HermesProvider, HermesSignIn } from "./HermesProvider";
 import { SetupArt } from "./SetupArt";
 import { validHost, type setupCommands } from "./agentPlan";
 
@@ -24,7 +24,7 @@ type Props = {
   starter: boolean;
   tools: string[];
 };
-type Action = "aiPlan" | "aiInstall" | "aiStatus";
+type Action = "aiPlan" | "aiInstall" | "aiStatus" | "aiResume";
 
 export function StackPanel({
   stack,
@@ -49,7 +49,10 @@ export function StackPanel({
   const [state, setState] = useState<"ready" | "running" | "existing">();
   const [hasProvider, installed] = useState(false);
   const [error, fail] = useState("");
+  const [details, report] = useState("");
+  const [resume, canResume] = useState(false);
   const [pending, setPending] = useState<Action>();
+  const [signingIn, setSigningIn] = useState(false);
   const [attempted, tried] = useState(false);
   const bridge = machineBridge();
   const ai = profiles.includes("ai");
@@ -61,22 +64,27 @@ export function StackPanel({
   const setupProvider =
     remote &&
     ((running && profiles.includes("hermes")) || (found && hasProvider));
-  const title = running
-    ? hermesOnly
-      ? "Hermes is running"
-      : aiOnly
-        ? "Hermes and Ollama are running"
-        : "Your tools are running"
-    : found
-      ? "Logios is already installed"
-      : aiOnly
-        ? "Hermes + Ollama"
-        : tools.join(" · ");
+  const title =
+    attempted && !running && !found
+      ? "Service status"
+      : running
+        ? hermesOnly
+          ? "Hermes is running"
+          : aiOnly
+            ? "Hermes and Ollama are running"
+            : "Your tools are running"
+        : found
+          ? "Logios is already installed"
+          : aiOnly
+            ? "Hermes + Ollama"
+            : tools.join(" · ");
   async function run(action: Action) {
     if (!bridge || pending || (remote && !validHost(stack.host))) return;
     working(true);
     setPending(action);
     fail("");
+    report("");
+    canResume(false);
     try {
       const result = await bridge.postMessage({
         action,
@@ -86,15 +94,25 @@ export function StackPanel({
         starter: starter ? "yes" : "no",
         split: split ? "yes" : "no",
       });
-      if (action === "aiInstall" && result.error !== "Cancelled.") tried(true);
+      if (result.absent === "yes") tried(false);
+      else if (
+        (action === "aiInstall" && result.error !== "Cancelled.") ||
+        action === "aiResume" ||
+        action === "aiStatus"
+      )
+        tried(true);
+      canResume(result.resume === "yes");
+      report(result.details ?? "");
       installed(result.hermes === "yes");
       setState(result.state === "opened" ? undefined : result.state);
       fail(result.error ?? "");
     } catch {
-      if (action === "aiInstall") tried(true);
+      if (action !== "aiPlan") tried(true);
       setState(undefined);
       fail(
-        "Couldn’t confirm the result. Check Docker and Python 3.9+ on the selected machine.",
+        "The connection to " +
+          label +
+          " was interrupted. Check SSH access and Python 3.9 or later.",
       );
     } finally {
       setPending(undefined);
@@ -104,7 +122,7 @@ export function StackPanel({
   const label = remote ? stack.host : "Docker on this Mac";
   return (
     <>
-      {changeProvider && provider && !running && !found ? (
+      {changeProvider && provider && !running && !found && !attempted ? (
         <>
           <HermesProvider
             value={provider}
@@ -115,26 +133,30 @@ export function StackPanel({
             <p className="text-sm text-t2">
               {provider === "openai-codex"
                 ? "After installation, sign in with a device code. Hermes uses your ChatGPT plan on the server."
-                : "Choose a model privately in Terminal after installation. Your provider’s usage charges may apply."}
+                : deviceLogin(provider)
+                  ? "Sign in here after installation and choose a model. Provider fees may apply."
+                  : "Choose a model privately in Terminal after installation. Your provider’s usage charges may apply."}
             </p>
           )}
         </>
       ) : (
         <Card className="text-center grid gap-2">
-          <div className="max-w-[240px] mx-auto w-full">
-            <SetupArt
-              connected={running}
-              scene={
-                running
-                  ? "status"
-                  : found
-                    ? "connect"
-                    : ready
-                      ? "install"
-                      : "check"
-              }
-            />
-          </div>
+          {!attempted && (
+            <div className="max-w-[240px] mx-auto w-full">
+              <SetupArt
+                connected={running}
+                scene={
+                  running
+                    ? "status"
+                    : found
+                      ? "connect"
+                      : ready
+                        ? "install"
+                        : "check"
+                }
+              />
+            </div>
+          )}
           <h3 className="text-xl font-medium">{title}</h3>
           <p className="text-sm text-t2 [overflow-wrap:anywhere]">
             {label}
@@ -142,11 +164,27 @@ export function StackPanel({
           </p>
         </Card>
       )}
+      {details && (
+        <p className="text-sm text-t2" role="status">
+          {details}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-warn">
+          {error}
+        </p>
+      )}
+      {found && !signingIn && (
+        <Button disabled={!!pending} onClick={() => run("aiStatus")}>
+          {pending ? "Checking services…" : "Check server status"}
+        </Button>
+      )}
       {running || found ? (
         <>
           {setupProvider ? (
             <HermesSignIn
               host={stack.host}
+              onActivity={setSigningIn}
               provider={provider && provider !== "ollama" ? provider : "all"}
             />
           ) : (
@@ -158,29 +196,41 @@ export function StackPanel({
                 : "Switch between dashboards at the top of the window. Each machine keeps its own data."}
             </p>
           )}
-          <OpenStack host={stack.host} local={!remote} close={close} />
+          {!signingIn && (
+            <OpenStack host={stack.host} local={!remote} close={close} />
+          )}
           {running && ai && (
             <p className="text-sm text-t2">
               In AI defaults, add a model if needed and run Test chat.
             </p>
           )}
-          {found && existing && (
+          {found && existing && !signingIn && (
             <Button onClick={existing}>Connect an existing provider</Button>
           )}
-          <Button variant="ghost" onClick={close}>
-            Done
-          </Button>
+          {!signingIn && (
+            <Button variant="ghost" onClick={close}>
+              Done
+            </Button>
+          )}
         </>
       ) : (
         <>
           <p className="text-t2">
-            {ready
-              ? "Checks passed. Review the install on your Mac to start."
-              : changeProvider
-                ? "Includes a private dashboard on port 8787. Existing installations stay unchanged."
-                : "This creates a private Docker dashboard. Existing installations stay unchanged."}
+            {attempted
+              ? resume
+                ? "Allow a minute for startup, then check again. You can also start the saved services without changing your selection."
+                : "Check which services started on " +
+                  label +
+                  ". This won’t reinstall anything."
+              : ready
+                ? "Docker and port checks passed. Install on " +
+                  label +
+                  " when you’re ready."
+                : changeProvider
+                  ? "Includes a private dashboard on port 8787. Existing installations stay unchanged."
+                  : "This creates a private Docker dashboard. Existing installations stay unchanged."}
           </p>
-          {ai && changeStarter && (
+          {ai && changeStarter && !attempted && (
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -201,7 +251,7 @@ export function StackPanel({
               </span>
             </label>
           )}
-          {ai && (
+          {ai && !attempted && (
             <p className="text-sm text-t2">
               {!changeStarter &&
                 (starter
@@ -221,17 +271,19 @@ export function StackPanel({
               Review n8n terms before installing ↗
             </a>
           )}
-          {error && (
-            <p role="alert" className="text-warn">
-              {error}
-            </p>
+          {resume && !pending && (
+            <Button size="md" onClick={() => run("aiResume")}>
+              Start saved services
+            </Button>
           )}
           {pending ? (
             <p role="status" className="flex gap-2 items-center">
               <LoaderCircle className="animate-spin" size={17} />
-              {pending === "aiInstall"
-                ? "Installing tools. Keep Logios open."
-                : "Checking this machine…"}
+              {pending === "aiInstall" || pending === "aiResume"
+                ? "Starting services on " + label + ". Keep Logios open."
+                : pending === "aiStatus"
+                  ? "Checking services on " + label + "…"
+                  : "Checking Docker and required ports…"}
             </p>
           ) : (
             bridge && (
@@ -253,7 +305,11 @@ export function StackPanel({
                         : "Install tools"}
                   </>
                 ) : attempted ? (
-                  "Check server status"
+                  remote ? (
+                    "Check server status"
+                  ) : (
+                    "Check service status"
+                  )
                 ) : (
                   "Check install plan"
                 )}
@@ -262,7 +318,9 @@ export function StackPanel({
           )}
         </>
       )}
-      {!pending && <DockerGuide stack={stack} tools={tools} remote={remote} />}
+      {!signingIn && !pending && (
+        <DockerGuide stack={stack} tools={tools} remote={remote} />
+      )}
     </>
   );
 }

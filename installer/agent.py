@@ -146,6 +146,11 @@ def plan_install(args):
                     "Docker project already exists. Restore its config or use another instance."
                 )
                 break
+    if getattr(args, "resume_only", False) and (
+        not existing or selected != previous or args.reconfigure or args.new_only
+        or config.get("LOGIOS_ORIGIN")
+    ):
+        issues.append("Resume requires an existing installation with the same services.")
     if existing and getattr(args, "new_only", False):
         issues.append("Logios is already installed. Connect to it instead.")
     if existing and previous != selected and not args.reconfigure:
@@ -247,6 +252,7 @@ def execute(args):
             plan,
             ok=False,
             state="failed",
+            problem="network_pool" if code == NO_NETWORK_RANGE else "compose",
             next=(
                 NETWORK_HINT
                 if code == NO_NETWORK_RANGE
@@ -304,6 +310,11 @@ def main(argv):
             "--new-only",
             action="store_true",
             help="Refuse to start or change an existing installation",
+        )
+        parser.add_argument(
+            "--resume-only",
+            action="store_true",
+            help="Start only an existing installation with the same saved services",
         )
         parser.add_argument(
             "--reconfigure",
@@ -370,7 +381,7 @@ def main(argv):
         if (
             agent
             and args.action not in ("apply", "plan")
-            and (args.services or args.reconfigure or args.starter_models or args.new_only)
+            and (args.services or args.reconfigure or args.starter_models or args.new_only or args.resume_only)
         ):
             raise RuntimeError("Use selection flags only with plan and apply.")
         if not args.ssh:

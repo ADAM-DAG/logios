@@ -53,6 +53,15 @@ set -eu
 while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
 case "$2" in
+  *"logios_hermes_login"*)
+    echo '{"phase":"device","url":"https://auth.openai.com/codex/device","code":"ABCD-1234","access_token":"discard-me"}'
+    /bin/sleep 2
+    echo '{"phase":"authorized"}'
+    echo '{"phase":"models","models":["test-model","other-model"]}'
+    read -r idx
+    [ "$idx" = 1 ] || exit 12
+    echo '{"phase":"connected"}'
+    exit 0 ;;
   *"logios.py ticket && cat >/dev/null")
     echo '${link.hash.slice(8)}'
     exec /bin/cat ;;
@@ -64,6 +73,12 @@ case "$2" in
   *"preview plan --port 8787 --services hermes --new-only")
     echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["hermes"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
   *"save apply --port 8787 --services hermes --new-only")
+    echo '{"ok":false,"state":"failed","problem":"network_pool","issues":["discard-me"]}'
+    exit 1 ;;
+  *"preview status")
+    echo '{"ok":false,"state":"unhealthy","installed":true,"private_https":false,"current":["hermes"],"ports":{"dashboard":8787},"services":["hermes"],"checks":{"Dashboard":"up","Hermes":"down","untrusted":"discard-me"}}'
+    exit 1 ;;
+  *"save apply --port 8787 --services hermes --resume-only")
     echo '{"ok":true,"services":["hermes"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Hermes":"up"}}' ;;
   *) exit 11 ;;
 esac

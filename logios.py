@@ -197,6 +197,9 @@ base = [
 ]
 
 
+if env.get("LOGIOS_DEFAULT_SUBNET"):
+    base.extend(["-f", "deploy/networks.compose.yaml"])
+
 if env.get("LOGIOS_REPORT_DIR"):
     base.extend(["-f", "deploy/t3.compose.yaml"])
 
@@ -276,9 +279,9 @@ try:
     if args.command == "configure":
         configure(args.services)
     if args.command in ("install", "start", "configure", "update"):
-        from installer import compose_up
+        from installer.networks import start_stack
 
-        compose_up(base + ["up", "-d", "--build"], env)
+        start_stack(base, env, settings)
         for _ in range(60):
             result = subprocess.run(
                 base + ["exec", "-T", "board", "logios", "health"],

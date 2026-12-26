@@ -142,6 +142,24 @@ try {
     false,
   );
   await shot("welcome");
+  await click("Linux server");
+  await click("I already have SSH access");
+  await page.getByLabel("SSH host").fill("lab");
+  await click("Plan without checking");
+  await dialog.waitFor({ state: "hidden" });
+  await click("Hermes");
+  await heading("Hermes on lab");
+  assert.equal(
+    await button("Set up on Mac").getAttribute("aria-pressed"),
+    "false",
+  );
+  await shot("server-default");
+  await click("Install on server");
+  await page.getByText("What should power Hermes?").waitFor();
+  assert.equal(await page.getByLabel("SSH host").count(), 0);
+  await dismiss();
+  await page.reload();
+  await heading("Welcome to Logios");
   for (const width of [320, 390, 820]) {
     await page.setViewportSize({ width, height: 760 });
     await fits();

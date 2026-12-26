@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/ui";
 import { macApp } from "@/lib/services";
+import { validHost } from "./agentPlan";
 import { ServerInstall } from "./ServerInstall";
 import { Command } from "./SetupArt";
 import type { IntegrationItem } from "./Integration";
@@ -113,6 +114,7 @@ export function ProviderForm({
   install,
   inline,
   existing,
+  preferServer,
   host,
 }: {
   item: IntegrationItem & { managed: boolean };
@@ -122,17 +124,23 @@ export function ProviderForm({
   install?: () => void;
   inline?: boolean;
   existing?: boolean;
+  preferServer?: boolean;
   host?: string;
 }) {
   const guide = macApp && !item.managed ? guides[item.id] : undefined;
   const server = guide && (item.id === "hermes" || item.id === "ollama");
-  const [page, show] = useState<number | null>(
-    guide && !existing && item.status === "unknown" ? 0 : null,
+  const [page, show] = useState<number | null | "server">(
+    guide && !existing && item.status === "unknown"
+      ? server && preferServer && validHost(host ?? "")
+        ? "server"
+        : 0
+      : null,
   );
+  const mac = typeof page === "number";
   const [address, setAddress] = useState(item.target?.url ?? "");
   const [attempt, reset] = useState(0);
   const localWorkflows = item.id === "n8n" && item.managed;
-  const step = page !== null && guide?.steps[page];
+  const step = mac && guide?.steps[page];
   const field =
     "w-full min-w-0 bg-bg border border-line rounded-md px-3 py-2 text-base text-t1 placeholder:text-t3";
   const label =
@@ -150,6 +158,7 @@ export function ProviderForm({
           {server && (
             <ServerInstall
               name={item.name}
+              primary={page === "server"}
               host={host}
               disabled={busy}
               existing={() => show(null)}
@@ -158,8 +167,8 @@ export function ProviderForm({
           <Button
             size="md"
             disabled={busy}
-            aria-pressed={page !== null}
-            variant={page !== null ? "solid" : "soft"}
+            aria-pressed={mac}
+            variant={mac ? "solid" : "soft"}
             onClick={() => show(0)}
           >
             <Laptop size={15} />
@@ -177,7 +186,18 @@ export function ProviderForm({
           </Button>
         </div>
       )}
-      {step && page !== null && guide ? (
+      {page === "server" ? (
+        <div className="grid gap-1 py-2">
+          <h3 className="font-medium text-base break-all">
+            {item.name} on {host}
+          </h3>
+          <p className="text-t2">
+            {item.id === "hermes"
+              ? "Choose ChatGPT, another provider or local models. Sign in after installation."
+              : "Run local models with Hermes and Ollama on this Linux server."}
+          </p>
+        </div>
+      ) : step && mac && guide ? (
         <div className="grid gap-3 min-w-0 py-2">
           <div className="flex gap-1" aria-hidden>
             {guide.steps.map((s, i) => (

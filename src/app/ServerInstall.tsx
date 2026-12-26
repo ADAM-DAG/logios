@@ -15,12 +15,14 @@ export function ServerInstall({
   chatGPT = false,
   host: saved = "",
   disabled,
+  primary,
   existing,
 }: {
   name: string;
   chatGPT?: boolean;
   host?: string;
   disabled: boolean;
+  primary?: boolean;
   existing: () => void;
 }) {
   const [open, show] = useState(false);
@@ -66,6 +68,7 @@ export function ServerInstall({
   }
   function start() {
     choose();
+    proceed(validHost(saved));
     show(true);
   }
   return (
@@ -73,7 +76,12 @@ export function ServerInstall({
       {chatGPT ? (
         <ChatGPTMachine server disabled={disabled} open={start} />
       ) : (
-        <Button size="md" disabled={disabled} onClick={start}>
+        <Button
+          size="md"
+          variant={primary ? "solid" : "soft"}
+          disabled={disabled}
+          onClick={start}
+        >
           <Server size={15} /> Install on server
         </Button>
       )}

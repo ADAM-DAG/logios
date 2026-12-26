@@ -81,6 +81,7 @@ function Connection({
   inline,
   install,
   existing,
+  preferServer,
   host,
 }: {
   item: Service;
@@ -88,6 +89,7 @@ function Connection({
   n8nPort?: number;
   inline?: boolean;
   existing?: boolean;
+  preferServer?: boolean;
   host?: string;
   install?: () => void;
 }) {
@@ -117,6 +119,7 @@ function Connection({
       item={item}
       inline={inline}
       existing={existing}
+      preferServer={preferServer}
       host={host}
       install={install}
       save={save}
@@ -487,6 +490,9 @@ export function Setup() {
         item={item}
         inline
         existing={method === "existing"}
+        preferServer={
+          method === "ssh" || (method === "setup" && plan.defaultServer)
+        }
         host={plan.host}
         refresh={() => {
           saved();
@@ -703,6 +709,10 @@ export function Setup() {
                         />
                       ) : (
                         <Connection
+                          preferServer={
+                            plan.choices[item.id] === "ssh" ||
+                            (!plan.choices[item.id] && plan.defaultServer)
+                          }
                           host={plan.server ? plan.host : ""}
                           existing={plan.choices[item.id] === "existing"}
                           key={item.id}
@@ -829,6 +839,7 @@ export function Setup() {
               item && (
                 <Connection
                   inline
+                  preferServer={plan.defaultServer}
                   host={plan.server ? plan.host : ""}
                   key={item.id}
                   item={item}

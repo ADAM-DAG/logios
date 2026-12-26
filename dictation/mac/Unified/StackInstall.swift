@@ -73,9 +73,9 @@ struct StackInstall: Equatable, Sendable {
   func process(action: String, archive: URL, home: URL) throws -> Process {
     var args: [String]
     switch action {
-    case "aiPlan", "aiInstall":
+    case "aiPlan", "aiInstall", "aiResume":
       args = [action == "aiPlan" ? "plan" : "apply", "--services", profiles.joined(separator: ","),
-              "--port", String(port), "--new-only"]
+              "--port", String(port), action == "aiResume" ? "--resume-only" : "--new-only"]
       if split { args += ["--n8n-port", "19679"] }
       if starter { args.append("--starter-models") }
     case "aiStatus": args = ["status"]
@@ -110,6 +110,11 @@ struct StackInstall: Equatable, Sendable {
               ssh = ['--ssh', host] if host else []
               sys.exit(main(['agent', *sys.argv[3:], *ssh]))
       """, archive.path, host] + args
+    try Self.configure(process, host: host, home: home)
+    return process
+  }
+
+  static func configure(_ process: Process, host: String, home: URL) throws {
     #if LOGIOS_TEST
     guard host == "lab" else { throw AppFailure.generationFailed }
     process.environment = ["PATH": home.path, "HOME": home.path, "TMPDIR": home.path]
@@ -120,7 +125,6 @@ struct StackInstall: Equatable, Sendable {
     #endif
     process.standardInput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
-    return process
   }
 
   func run(action: String, archive: URL, home: URL) throws -> [String: String] {
@@ -131,24 +135,62 @@ struct StackInstall: Equatable, Sendable {
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     if process.terminationStatus == 3 { return ["error": "Install Python 3.9+ on this Mac."] }
-    guard let plan = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { throw AppFailure.generationFailed }
-    if action == "aiPlan", plan["installed"] as? Bool == true {
-      let current = plan["current"] as? [String] ?? []
+    guard let plan = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return ["error": "No response from the installer. Check the connection to " + label + "."] }
+    let checks = plan["checks"] as? [String: String] ?? [:]
+    let same = (plan["services"] as? [String]).map { Set($0) == Set(profiles) } == true
+      && (plan["ports"] as? [String: Any])?["dashboard"] as? Int == port
+    let current = plan["current"] as? [String] ?? []
+    let installed = plan["installed"] as? Bool == true
+    if action == "aiPlan", installed {
       return ["state": "existing", "hermes": current.contains("hermes") ? "yes" : "no"]
     }
-    guard process.terminationStatus == 0, plan["ok"] as? Bool == true,
-      let services = plan["services"] as? [String], Set(services) == Set(profiles),
-      (plan["ports"] as? [String: Any])?["dashboard"] as? Int == port
-    else {
-      if action != "aiPlan" {
-        return ["error": "Couldn’t verify all services. Check status before trying again."]
+    let state = plan["state"] as? String
+    var names = ["Dashboard"]
+    for service in profiles {
+      if service == "ai" { names += ["Hermes", "Ollama"] }
+      else if let name = Self.names[service] { names.append(name) }
+    }
+    let details = names.map { name -> String in
+      let value = checks["Installed " + name] ?? checks[name]
+      switch value {
+      case "up": return name + " running"
+      case "down": return name + " unavailable"
+      case "partial": return name + " partially ready"
+      default: return name + " not verified"
+      }
+    }.joined(separator: " · ")
+    if action == "aiStatus" && state == "absent" {
+      return ["absent": "yes", "error": "No installation found on " + label + ". Check the install plan to start again."]
+    }
+    if action == "aiStatus", installed, !same {
+      return ["state": "existing", "hermes": current.contains("hermes") ? "yes" : "no",
+              "error": "The saved services or port differ from this plan. No changes were made."]
+    }
+    guard process.terminationStatus == 0, plan["ok"] as? Bool == true, same else {
+      if plan["problem"] as? String == "network_pool" {
+        return ["error": "Docker ran out of private networks on " + label + ". Logios couldn’t find two safe ranges for this installation. Review the server’s Docker networks before restarting services."]
+      }
+      if plan["problem"] as? String == "compose" {
+        return ["error": "Docker couldn’t start the installation on " + label + ". Check available disk space and port " + String(port) + "."]
+      }
+      if state == "model_failed" {
+        return ["error": "The starter model download failed. Check Ollama and free disk space on " + label + "."]
+      }
+      if state == "unhealthy" && same {
+        var result = ["error": "Some services on " + label + " aren’t ready.", "details": details]
+        if action == "aiStatus", installed, Set(current) == Set(profiles),
+          plan["private_https"] as? Bool == false { result["resume"] = "yes" }
+        return result
       }
       if let docker = plan["docker"] as? String, docker.isEmpty {
         return ["error": local ? "Open Docker Desktop on this Mac and try again." :
-          "Start Docker and install Compose on Linux. Check that your SSH user can run docker info."]
+          "Start Docker and install Compose on Linux. Check that your SSH user can run Docker."]
       }
-      return ["error": "Check access to Docker and the ports. See the manual plan for details."]
+      if state == "error" {
+        return ["error": "Couldn’t reach the installer on " + label + (local ? ". Check Docker Desktop and Python 3.9 or later." : ". Check SSH access and Python 3.9 or later.")]
+      }
+      return ["error": "Check Docker access and port " + String(port) + " on " + label + "."]
     }
     if action == "aiPlan" {
       guard plan["action"] as? String == "install", plan["installed"] as? Bool == false,
@@ -159,10 +201,10 @@ struct StackInstall: Equatable, Sendable {
       return ["state": "ready"]
     }
     guard plan["state"] as? String == "running",
-      let checks = plan["checks"] as? [String: String], checks["Dashboard"] == "up",
+      checks["Dashboard"] == "up",
       !profiles.contains("hermes") || checks["Hermes"] == "up",
       !profiles.contains("ai") || (checks["Ollama"] == "up" && checks["Hermes"] == "up")
-    else { return ["error": "Waiting for all services. Check status again."] }
-    return ["state": "running"]
+    else { return ["error": "Waiting for services on " + label + ".", "details": details] }
+    return ["state": "running", "details": details]
   }
 }

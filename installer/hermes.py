@@ -49,7 +49,7 @@ if model_choice_save_count() == before and load_config().get("model") == model:
 
 # Sent as a fixed program, with data passed as argv. Resolve a single running
 # container on the target, independent of the working directory or release.
-TARGET = r"""
+RESOLVE = r"""
 import os, re, subprocess, sys
 from pathlib import Path
 provider, instance, pick = sys.argv[1:]
@@ -81,6 +81,9 @@ container = docker("ps", "--no-trunc", "-q",
                    "--filter", "label=com.docker.compose.service=hermes-provider")
 if not re.fullmatch("[a-f0-9]{64}", container):
     sys.exit("Expected one running Logios Hermes provider container. Check the installation.")
+"""
+
+TARGET = RESOLVE + r"""
 command = ["docker", "exec", "-it", "--user", "hermes", "-e", "HOME=/opt/data", container]
 if provider == "all":
     command += ["hermes", "model", "--no-browser"]

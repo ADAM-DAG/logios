@@ -2,12 +2,13 @@ import AppKit
 import WebKit
 
 @MainActor
-final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
+final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
   let companion: Companion
   private var child: Process?
   private var lifetime: Pipe?
   private var port: Int?
   private var window: NSWindow?
+  private lazy var setup = ServerSetup(dashboard: self)
   private(set) var web: WKWebView?
   private var starting = false
   private var stopping = false
@@ -19,8 +20,24 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var targets: [MachineButton] = []
   private var stackName = ""
 
-
   init(_ companion: Companion) { self.companion = companion }
+
+  static func installMenus(_ main: NSMenu) {
+    let app = NSMenu(title: "Logios")
+    app.addItem(withTitle: "About Logios", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    app.addItem(.separator())
+    app.addItem(withTitle: "Hide Logios", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    app.addItem(withTitle: "Quit Logios", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    main.insertItem(withTitle: "Logios", action: nil, keyEquivalent: "", at: 0).submenu = app
+    let file = NSMenu(title: "File")
+    file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    main.insertItem(withTitle: "File", action: nil, keyEquivalent: "", at: 1).submenu = file
+    let windows = NSMenu(title: "Window")
+    windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    main.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = windows
+    NSApp.windowsMenu = windows
+  }
 
   func show() {
     if let window {
@@ -31,6 +48,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
         window.alphaValue = 0.01
         window.orderFrontRegardless()
       #else
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
       #endif
@@ -65,7 +83,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       config.websiteDataStore = .nonPersistent()
       config.applicationNameForUserAgent = "LogiosMac/1"
       config.userContentController.addScriptMessageHandler(
-        ServerSetup(dashboard: self), contentWorld: .page, name: "linuxSetup")
+        setup, contentWorld: .page, name: "linuxSetup")
       let view = WKWebView(frame: .zero, configuration: config)
       view.underPageBackgroundColor = .black
       view.navigationDelegate = self
@@ -81,6 +99,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       panel.appearance = NSAppearance(named: .darkAqua)
       panel.minSize = NSSize(width: 390, height: 420)
       panel.isReleasedWhenClosed = false
+      panel.delegate = self
       guard let container = panel.contentView else { return }
       view.frame = container.bounds
       view.autoresizingMask = [.width, .height]
@@ -94,8 +113,13 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
   }
 
+  func windowWillClose(_ notification: Notification) {
+    setup.stopLogin()
+  }
+
   func stop() {
     stopping = true
+    setup.stopLogin()
     disconnectStack()
     web?.stopLoading()
     try? lifetime?.fileHandleForWriting.close()
@@ -103,6 +127,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
   }
 
   private func failed() {
+    setup.stopLogin()
     disconnectStack()
     child = nil
     starting = false

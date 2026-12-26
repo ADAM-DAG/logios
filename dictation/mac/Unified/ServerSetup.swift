@@ -7,7 +7,14 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
   weak var dashboard: Dashboard?
   private var busy = false
   private var approvedPlan: StackInstall?
+  private var resumable: StackInstall?
   private var hermesHost: String?
+  private var login: HermesLogin?
+
+  func stopLogin() {
+    login?.stop()
+    login = nil
+  }
 
   init(dashboard: Dashboard) { self.dashboard = dashboard }
 
@@ -86,6 +93,30 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       if preferred == value { try setStartup("") }
       try saveHosts(hosts().filter { $0 != value })
       return ["hosts": hosts(), "startup": preferred == value ? "" : preferred]
+    case "hermesStart":
+      guard let provider = request["provider"], HermesLogin.domains[provider] != nil,
+        value == hermesHost else {
+        return ["error": "Check the Hermes installation on this server first."]
+      }
+      #if !LOGIOS_TEST
+      let alert = NSAlert()
+      alert.messageText = "Sign in to Hermes on \(value)?"
+      alert.informativeText = "Only continue if you trust this server. Hermes will store your \(provider == "openai-codex" ? "ChatGPT" : provider) credentials there after browser approval. Choose a model in Logios to restart Hermes."
+      alert.addButton(withTitle: "Continue")
+      alert.addButton(withTitle: "Cancel")
+      guard alert.runModal() == .alertFirstButtonReturn else { return cancelled }
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      #endif
+      stopLogin()
+      let session = try HermesLogin(host: value, provider: provider, archive: archive, home: dashboard.companion.home)
+      login = session
+      return session.response
+    case "hermesStatus", "hermesCancel", "hermesSave":
+      guard let login, request["session"] == login.id, request["provider"] == login.provider,
+        login.host == value else { return ["error": "Sign-in ended. Request a new code."] }
+      if action == "hermesCancel" { stopLogin(); return [:] as [String: String] }
+      if action == "hermesSave" { try login.save(request["choice"] ?? "") }
+      return login.response
     case "hermesProvider":
       guard let provider = request["provider"], value == hermesHost else {
         return ["error": "Check the Hermes installation on this server first."]
@@ -112,17 +143,26 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       _ = try await NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: .init())
       #endif
       return ["state": "opened"]
-    case "aiPlan", "aiInstall", "aiStatus", "openStack":
+    case "aiPlan", "aiInstall", "aiResume", "aiStatus", "openStack":
       let install = try StackInstall(request: request, value: value)
       let onLaunch = !install.local && request["startup"] == "yes"
       let previous = approvedPlan
       approvedPlan = nil
+      let retry = resumable
+      resumable = nil
+      guard action != "aiResume" || retry == install else {
+        return ["error": "Check the saved services again before starting them."]
+      }
       guard action != "aiInstall" || previous == install else {
         return ["error": "Check the install plan again before installing."]
       }
       #if !LOGIOS_TEST
       let alert = NSAlert()
-      if action == "aiInstall" {
+      if action == "aiResume" {
+        alert.messageText = "Start the saved services on \(install.label)?"
+        alert.informativeText = "Docker will rebuild and start \(install.tools) and the dashboard on port \(install.port). This can restart running services."
+          + (install.starter ? " Retry downloading both starter models." : "")
+      } else if action == "aiInstall" {
         alert.messageText = "Install on \(install.label)?"
         alert.informativeText = "\(install.tools)\nDownload images and start a private Docker dashboard on port \(install.port)."
           + (install.starter ? " Download both Qwen starter models (several GB)." : "")
@@ -139,7 +179,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
           "Send the bundled installer over SSH for a temporary check. No services will be started."
       }
       alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
+      alert.addButton(withTitle: action == "aiResume" ? "Start" : action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
       guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
       #endif
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
@@ -163,6 +203,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
         try install.run(action: action, archive: archive, home: home)
       }.value
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      if action == "aiStatus", result["resume"] == "yes" { resumable = install }
       if result["state"] == "ready" { approvedPlan = install }
       if !install.local {
         let running = result["state"] == "running" && install.profiles.contains("hermes")

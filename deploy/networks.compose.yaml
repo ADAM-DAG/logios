@@ -1,0 +1,10 @@
+# Project-scoped fallback for a host with exhausted automatic address pools.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${LOGIOS_DEFAULT_SUBNET:?Missing service network}
+  apps:
+    ipam:
+      config:
+        - subnet: ${LOGIOS_APPS_SUBNET:?Missing app network}

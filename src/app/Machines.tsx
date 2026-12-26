@@ -12,7 +12,22 @@ import { Button, Card, Sheet } from "@/ui";
 import { validHost, loginAddress } from "./agentPlan";
 import { SetupArt } from "./SetupArt";
 
-type Response = {
+export type MachineResponse = {
+  session?: string;
+  phase?:
+    | "waiting"
+    | "device"
+    | "authorized"
+    | "models"
+    | "saving"
+    | "connected"
+    | "failed";
+  code?: string;
+  url?: string;
+  models?: string[];
+  details?: string;
+  absent?: "yes";
+  resume?: "yes";
   error?: string;
   hermes?: "yes" | "no";
   state?: "ready" | "running" | "existing" | "opened";
@@ -20,7 +35,7 @@ type Response = {
   startup?: string;
 };
 type Bridge = {
-  postMessage: (body: Record<string, string>) => Promise<Response>;
+  postMessage: (body: Record<string, string>) => Promise<MachineResponse>;
 };
 export function machineBridge() {
   return (

@@ -64,8 +64,23 @@ class PlanTests(unittest.TestCase):
         )
         result = self.call("apply")
         self.assertFalse(result["ok"])
+        self.assertEqual(result["problem"], "network_pool")
         self.assertIn("network address ranges", result["next"])
         self.run_cli.assert_called_once()
+
+    @patch("installer.agent.inspect_stack", side_effect=lambda plan: plan)
+    def test_resume_only_requires_unchanged_project(self, _inspect_stack):
+        flags = ("--services", "hermes", "--resume-only", "--port", "8787")
+        self.assertFalse(self.call("apply", *flags)["ok"])
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        self.assertFalse(self.call("apply", *flags)["ok"])
+        self.checks.return_value.update(selected=["hermes"])
+        self.assertFalse(self.call("apply", *flags, "--reconfigure")["ok"])
+        self.assertFalse(self.call("apply", *flags, "--new-only")["ok"])
+        self.run_cli.assert_not_called()
+        self.assertTrue(self.call("apply", *flags)["ok"])
+        self.run_cli.assert_called_once_with("start", env=None)
+        self.assertIn("--resume-only", remote.agent_options(SimpleNamespace(resume_only=True)))
 
     def test_installable_catalog_and_port_selection(self):
         catalog = self.call("catalog")

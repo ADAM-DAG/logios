@@ -48,6 +48,12 @@ struct UnifiedTest {
     let helper = Companion(
       executable: URL(fileURLWithPath: CommandLine.arguments[1]),
       home: URL(fileURLWithPath: CommandLine.arguments[2]))
+    let menu = NSMenu()
+    Dashboard.installMenus(menu)
+    precondition(menu.item(at: 0)?.submenu?.items.last?.keyEquivalent == "q")
+    precondition(menu.item(at: 1)?.submenu?.items.first?.keyEquivalent == "w")
+    precondition(!HermesLogin.validURL("https://auth.openai.com.evil.example/codex/device", for: "openai-codex"))
+    precondition(!HermesLogin.validURL("https://x.ai@invalid.example", for: "xai-oauth"))
     let dashboard = Dashboard(helper)
     defer { dashboard.stop() }
     precondition(Dashboard.isDashboard(URL(string: "http://127.0.0.1:123/")!, port: 123))
@@ -83,6 +89,11 @@ struct UnifiedTest {
       try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("webkit-" + name + ".png"))
     }
     try await wait(dashboard, for: "document.querySelector('.welcome-mark') && !document.querySelector('[data-intro]')")
+    guard let window = dashboard.web?.window else { throw AppFailure.generationFailed }
+    window.performClose(nil)
+    precondition(!window.isVisible)
+    dashboard.show()
+    precondition(window.isVisible)
     try await snapshot("start")
     try await click("ChatGPT")
     try await snapshot("chatgpt-machine")
@@ -128,11 +139,28 @@ struct UnifiedTest {
     try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes') && !!Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.trim() === 'Install Hermes')")
     try await snapshot("server-plan")
     try await panelButton("Install Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('Docker ran out of private networks') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("server-error")
+    try await panelButton("Check server status")
+    try await wait(dashboard, for: "document.body.innerText.includes('Dashboard running · Hermes unavailable') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("server-status")
+    try await panelButton("Start saved services")
     try await wait(dashboard, for: "document.body.innerText.includes('Hermes is running')")
     try await verifyPlanRequired()
     try await snapshot("server-connected")
     try await panelButton("Sign in with ChatGPT")
-    try await wait(dashboard, for: "document.body.innerText.includes('Finish in Terminal')")
+    try await wait(dashboard, for: "document.body.innerText.includes('ABCD-1234') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("device-code")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose a model') && !!document.querySelector('[role=dialog] option[value=\"1\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const modelChoice = document.querySelector('[role=dialog] select[aria-label="Hermes model"]');
+      modelChoice.value = '1';
+      modelChoice.dispatchEvent(new Event('change', {bubbles:true}));
+      """)
+    try await snapshot("model")
+    try await panelButton("Save model and restart Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('ChatGPT connected')")
+    print("Device challenge, model selection, recovery and Mac window controls passed.")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelectorAll('[role=dialog] input[type=checkbox]').item(1).click()")
     try await panelButton("Open in Logios")
     for _ in 0..<120 {

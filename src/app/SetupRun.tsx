@@ -29,6 +29,7 @@ type MachineState =
   | "existing"
   | "existingHermes"
   | "running"
+  | "resumable"
   | "uncertain";
 export function assistantName(id: string) {
   return (
@@ -71,6 +72,7 @@ export function SetupRun({
   const [chat, setChat] = useState(false);
   const [mail, setMail] = useState(false);
   const [progress, setProgress] = useState<Record<string, MachineState>>({});
+  const [signingIn, setSigningIn] = useState(false);
   const [finished, finish] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -89,6 +91,7 @@ export function SetupRun({
     (t) =>
       !["running", "existing", "existingHermes"].includes(progress[t.target]),
   );
+  const resume = targets.some((t) => progress[t.target] === "resumable");
   const uncertain = targets.some((t) => progress[t.target] === "uncertain");
   const bridge = machineBridge();
   const canApply =
@@ -157,15 +160,21 @@ export function SetupRun({
           starter: draft.starter && services.includes("ai") ? "yes" : "no",
           split: remote && targets.length > 1 ? "yes" : "no",
         };
-        const checkOnly = progress[target] === "uncertain";
-        update("checking");
-        let installing = false;
+        let checkOnly = progress[target] === "uncertain";
+        let retry = progress[target] === "resumable";
+        update(retry ? "installing" : "checking");
+        let installing = retry;
         try {
           let result = await bridge.postMessage({
             ...args,
-            action: checkOnly ? "aiStatus" : "aiPlan",
+            action: retry ? "aiResume" : checkOnly ? "aiStatus" : "aiPlan",
           });
-          if (result.error) throw Error(result.error);
+          retry = result.resume === "yes";
+          if (result.absent === "yes") checkOnly = false;
+          if (result.error)
+            throw Error(
+              [result.error, result.details].filter(Boolean).join(" "),
+            );
           if (result.state === "existing") {
             update(result.hermes === "yes" ? "existingHermes" : "existing");
             continue;
@@ -175,13 +184,17 @@ export function SetupRun({
             update("installing");
             result = await bridge.postMessage({ ...args, action: "aiInstall" });
             if (result.error === "Cancelled.") installing = false;
-            if (result.error) throw Error(result.error);
+            if (result.error)
+              throw Error(
+                [result.error, result.details].filter(Boolean).join(" "),
+              );
           }
           if (result.state !== "running")
             throw Error("Couldn’t verify this installation.");
           update("running");
         } catch (e) {
-          if (installing || checkOnly) update("uncertain");
+          if (retry) update("resumable");
+          else if (installing || checkOnly) update("uncertain");
           else
             setProgress((prev) => {
               const next = { ...prev };
@@ -316,11 +329,13 @@ export function SetupRun({
                             ? "Installing tools…"
                             : state === "checking"
                               ? "Checking services…"
-                              : state === "uncertain"
-                                ? "Check the installation status before retrying."
-                                : bridge
-                                  ? "Logios will check Docker and ask before installing."
-                                  : "Use the manual install guide on the tools list."}
+                              : state === "resumable"
+                                ? "The saved services match your plan. Start them again below."
+                                : state === "uncertain"
+                                  ? "Use Check status below to see which services started."
+                                  : bridge
+                                    ? "Logios will check Docker and ask before installing."
+                                    : "Use the manual install guide on the tools list."}
                     </p>
                     {services.includes("hermes") &&
                       state !== "existing" &&
@@ -328,6 +343,7 @@ export function SetupRun({
                       !saving ? (
                         <HermesSignIn
                           host={draft.host}
+                          onActivity={setSigningIn}
                           provider={draft.hermesProvider ?? defaultProvider}
                         />
                       ) : (
@@ -358,6 +374,7 @@ export function SetupRun({
                       </a>
                     )}
                     {!saving &&
+                      !signingIn &&
                       (state === "running" ||
                         state === "existing" ||
                         state === "existingHermes") && (
@@ -471,11 +488,13 @@ export function SetupRun({
                 >
                   {saving
                     ? "Working…"
-                    : uncertain
-                      ? "Check status"
-                      : pending && bridge
-                        ? "Approve and set up"
-                        : "Save AI defaults"}
+                    : resume
+                      ? "Start saved services"
+                      : uncertain
+                        ? "Check status"
+                        : pending && bridge
+                          ? "Approve and set up"
+                          : "Save AI defaults"}
                 </Button>
               )}
               <Button

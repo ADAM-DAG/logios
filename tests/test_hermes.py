@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from installer import hermes
+from installer import hermes, hermes_login
 
 
 class HermesTests(unittest.TestCase):
@@ -18,6 +18,23 @@ class HermesTests(unittest.TestCase):
         swift = Path("dictation/mac/Unified/StackInstall.swift").read_text()
         names = swift.split("static let providers = [", 1)[1].split("]", 1)[0]
         self.assertEqual(set(re.findall(r'"([^"]+)"', names)), set(hermes.PROVIDERS))
+
+    @patch("os.execvp")
+    def test_device_login_uses_a_private_ssh_pipe(self, run):
+        with self.assertRaises(ValueError):
+            hermes_login.launch("lab", "all")
+        with self.assertRaises(RuntimeError):
+            hermes_login.launch("-bad", "openai-codex")
+        run.assert_not_called()
+        for provider in hermes_login.PROVIDERS:
+            hermes_login.launch("lab", provider)
+            cmd = run.call_args.args[1]
+            self.assertEqual(cmd[:2], ["ssh", "-T"])
+            self.assertIn("BatchMode=yes", cmd)
+            self.assertIn("ForwardAgent=no", cmd)
+            self.assertEqual(cmd[-2], "lab")
+            self.assertEqual(shlex.split(cmd[-1]), ["python3", "-I", "-c",
+                             hermes_login.REMOTE, provider, "", hermes_login.WORKER])
 
     def test_only_interactive_ssh_with_approved_arguments(self):
         with patch("sys.stdin.isatty", return_value=False), patch("sys.stderr", io.StringIO()), \
