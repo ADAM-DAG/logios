@@ -103,6 +103,13 @@ export function Models({
       setBusy("");
     }
   }
+  const connections = (
+    <div className="flex flex-wrap gap-2">
+      <Button onClick={() => openService("hermes")}>Connect Hermes</Button>
+      <Button onClick={() => openService("ollama")}>Connect Ollama</Button>
+      <Button onClick={() => openService("compatible")}>Other provider</Button>
+    </div>
+  );
   return (
     <>
       {ai.needsStarter && ai.starterTag && (
@@ -122,21 +129,18 @@ export function Models({
           </Button>
         </div>
       )}
-      {(!ai.models.length || ai.needsStarter) && (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => openService("hermes")}>Connect Hermes</Button>
-          <Button onClick={() => openService("ollama")}>Connect Ollama</Button>
-          <Button onClick={() => openService("compatible")}>
-            Other provider
-          </Button>
-        </div>
+      {!ai.models.length || ai.needsStarter ? (
+        connections
+      ) : (
+        <details>
+          <summary className="cursor-pointer text-t2 hover:text-t1">
+            Connect another provider
+          </summary>
+          <div className="pt-2">{connections}</div>
+        </details>
       )}
       {ai.models.length ? (
         <>
-          <p className="text-t2">
-            The chat picker can override these defaults for text and photos.
-            Choose a vision model for photos.
-          </p>
           {(Object.keys(tasks) as Task[]).map((task) => (
             <label key={task} className="min-w-0">
               {tasks[task]}
@@ -172,11 +176,12 @@ export function Models({
               </select>
             </label>
           ))}
-          <p className="text-t2">
-            {routes.mail === "off"
-              ? "Mail stays out of AI requests. You can still write replies yourself."
-              : "When you ask for a summary or draft, the selected service receives the email text. Its provider may store data or charge for usage."}
-          </p>
+          {routes.mail !== "off" && (
+            <p className="text-t2">
+              Summaries and drafts send email text to the selected provider.
+              Storage and fees may apply.
+            </p>
+          )}
           {mailAgent && (
             <p className="text-warn">
               Use a trusted Hermes profile with tools disabled for mail.
@@ -213,14 +218,11 @@ export function Models({
                 ? "Last test passed · " + new Date(ai.testedAt).toLocaleString()
                 : routes.chat === "off"
                   ? "Choose a chat model to enable the reply test."
-                  : "Test chat sends a short prompt in a separate session. Provider fees may apply."}
+                  : "Testing may incur provider fees."}
           </p>
         </>
       ) : (
-        <p className="text-t2">
-          No models available. Connect a provider to choose models for chat,
-          photos and mail.
-        </p>
+        <p className="text-t2">Connect a provider to choose models.</p>
       )}
       {ai.download && (
         <form

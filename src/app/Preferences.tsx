@@ -122,7 +122,7 @@ export function Preferences({
           title="AI defaults"
           detail={
             ai.models.length
-              ? "Chat · " + describe(ai, ai.routes.chat)
+              ? "Chat · " + describe(ai, ai.routes.chat) + " / Email · " + describe(ai, ai.routes.mail)
               : "Choose models for chat, photos and mail"
           }
         >

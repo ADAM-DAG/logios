@@ -83,7 +83,28 @@ try {
   await shot("dictation");
   await page.getByLabel("Dictation preference").selectOption("existing");
   await click("Dictation");
-  await click("AI chat");
+  await page.getByLabel("AI chat preference").selectOption("hermes");
+  await page.getByLabel("Email AI preference").selectOption("ollama");
+  await shot("email");
+  await click("Set up with my AI agent");
+  await click("Choose plugins");
+  for (const name of ["Hermes", "Ollama", "Mail"])
+    assert.equal(await button(name).getAttribute("aria-pressed"), "true");
+  await click("Set up tools");
+  await shot("email-details");
+  await click("Review plan");
+  await shot("email-review");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  const split = await page.evaluate(() => window.copied);
+  assert.match(split, /AI chat · Hermes/);
+  assert.match(split, /Email AI · Ollama/);
+  assert.match(split, /Mail · Read-only inbox/);
+  assert.doesNotMatch(split, /--services/);
+  await click("Plugins");
+  await click("Mail");
+  await click("AI tools");
+  assert.equal(await page.getByLabel("Email AI preference").inputValue(), "");
   await page.getByLabel("AI chat preference").selectOption("ollama");
   await shot("chat");
   await click("Set up with my AI agent");
@@ -142,7 +163,7 @@ try {
     ),
   );
   assert(prompt.includes("agent plan --services kuma"));
-  assert(prompt.includes("Chat with Ollama"));
+  assert(prompt.includes("AI chat · Ollama"));
   assert(prompt.includes("Logios-Setup.zip") && !prompt.includes("Mail ·"));
   // Test the generated port and helper instructions on a disposable board.
   assert(!prompt.includes(link.hash.slice(8)));
@@ -202,7 +223,7 @@ try {
     .evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
   assert.match(manual, /AI chat/);
   assert.doesNotMatch(manual, /home-server|agent plan|GitHub|Custom plugin/);
-  await click("Open settings");
+  await click("Open AI defaults");
   await page.locator("#setting-models[open]").waitFor();
   await click("Setup tour");
   await heading("Pin your first note");
@@ -226,7 +247,7 @@ try {
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
   await click("Use my AI agent");
   await heading("What would you like AI to help with?");
-  assert.equal(await picker.count(), 3);
+  assert.equal(await picker.count(), 4);
   assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
   await page.evaluate(() => {
     window.denyClipboard = false;
@@ -270,7 +291,8 @@ try {
   await page.getByLabel("Services", { exact: true }).click();
   await click("Use my AI agent");
   await heading("What would you like AI to help with?");
-  await click("Go straight to settings");
+  await click("AI defaults");
+  await page.locator("#setting-models[open]").waitFor();
   await page.getByText("Your services", { exact: true }).waitFor();
   const ticket = execFileSync(binary, ["ticket"], {
     env,

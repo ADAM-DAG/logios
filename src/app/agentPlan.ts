@@ -1,3 +1,4 @@
+import type { AI } from "./Models";
 import type { IntegrationItem } from "./Integration";
 
 export const agentSteps = [
@@ -21,6 +22,22 @@ export const emptyPlan: Plan = {
   starter: false,
 };
 
+// Use provider IDs only. Model names and service URLs stay out of the plan.
+export function currentPlan(ai?: AI): Plan {
+  const choices: Plan["choices"] = {};
+  if (ai) {
+    for (const [task, route] of [
+      ["models", ai.routes.chat],
+      ["email", ai.routes.mail],
+    ]) {
+      const prefix = route.split(":")[0];
+      const id = prefix === "local" ? "ollama" : prefix;
+      if (providers.includes(id)) choices[task] = id;
+    }
+  }
+  return { ...emptyPlan, choices };
+}
+
 // These are the installable profiles in "logios.py agent catalog".
 // A connector by itself never implies permission to install its service.
 const profiles: Record<string, string> = {
@@ -35,7 +52,7 @@ const profiles: Record<string, string> = {
   restic: "restic",
 };
 const options = {
-  existing: "Connect an existing service",
+  existing: "Use existing service",
   mac: "Install on this Mac",
   ssh: "Install on Linux server",
   apple: "Apple Intelligence on this Mac",
@@ -43,10 +60,10 @@ const options = {
   local: "Whisper on this Mac",
   read: "Read-only inbox",
   send: "Replies from a trusted iPhone",
-  chat: "Help me choose a model",
-  ollama: "Chat with Ollama",
-  hermes: "Chat through Hermes",
-  compatible: "OpenAI-compatible chat",
+  chat: "Help me choose",
+  ollama: "Ollama",
+  hermes: "Hermes",
+  compatible: "OpenAI-compatible",
   link: "Website shortcut",
   health: "Health check",
   json: "JSON data card",
@@ -54,14 +71,15 @@ const options = {
 };
 type Method = keyof typeof options;
 const special: Record<string, Method[]> = {
-  models: ["chat", "ollama", "hermes", "compatible"],
+  models: ["chat", "hermes", "ollama", "compatible"],
+  email: ["chat", "ollama", "compatible", "hermes"],
   writing: ["apple", "provider"],
   mail: ["read", "send"],
   speech: ["local", "existing"],
   custom: ["link", "health", "json", "template"],
 };
 
-export const aiTools = ["models", "writing", "speech"];
+export const aiTools = ["models", "email", "writing", "speech"];
 const providers = ["ollama", "hermes", "compatible"];
 export const groups = [
   { title: "AI providers", ids: providers },
@@ -73,20 +91,20 @@ export const groups = [
   },
 ];
 const shortDescriptions: Record<string, string> = {
-  speech: "Turn speech into text wherever you type.",
+  speech: "Type with your voice.",
   ollama: "Run AI models on your own hardware.",
-  hermes: "Chat through an agent that uses your AI provider.",
+  hermes: "Connect a Hermes agent.",
   compatible: "Use LM Studio, llama.cpp or a hosted AI service.",
-  mail: "Read recent messages from an IMAP inbox.",
+  mail: "Connect your IMAP inbox.",
   github: "See open pull requests for a repository.",
   gitea: "Track pull requests on your own Git server.",
   restic: "See when your last backup ran and if it’s overdue.",
   proxmox: "Check your servers, virtual machines and containers.",
   homeassistant: "Check devices and sensors around your home.",
   kuma: "See which sites are down and their recent uptime.",
-  enkrio: "See your Enkrio tasks and checklists in Logios.",
+  enkrio: "View tasks and checklists.",
   vikunja: "Keep track of deadlines and overdue tasks.",
-  n8n: "See which of your automated workflows are active.",
+  n8n: "Check active workflows.",
   custom: "Add a link, check a service or show data from an API.",
 };
 const order = [...aiTools, ...groups.flatMap((g) => g.ids)];
@@ -98,13 +116,19 @@ export function tools(items: IntegrationItem[]) {
       id: "models",
       name: "AI chat",
       card: false,
-      detail: "Ask questions, draft replies and work through ideas.",
+      detail: "Ask questions and brainstorm.",
+    },
+    {
+      id: "email",
+      name: "Email AI",
+      card: false,
+      detail: "Summarize emails and draft replies.",
     },
     {
       id: "writing",
       name: "Typo Bouncer",
       card: false,
-      detail: "Correct selected text without leaving your app.",
+      detail: "Proofread selected text.",
     },
     ...items
       .filter((item) => !item.id.startsWith("custom-"))
@@ -145,13 +169,35 @@ export function validHost(host: string) {
   );
 }
 
-// Include the chat provider as a connection until the user chooses
-// a specific installation. Never infer an install from an AI preference.
+// Derived connections disappear when their last task is deselected.
+// Explicit connections and installation targets always win.
 export function effectiveChoices(plan: Plan) {
-  const preferred = plan.choices.models;
-  return providers.includes(preferred)
-    ? { [preferred]: "existing", ...plan.choices }
-    : plan.choices;
+  const choices = { ...plan.choices };
+  for (const id of [choices.models, choices.email]) {
+    if (providers.includes(id)) choices[id] ??= "existing";
+  }
+  if (choices.email) choices.mail ??= "read";
+  return choices;
+}
+
+export function chooseTool(
+  plan: Plan,
+  catalog: Tool[],
+  id: string,
+  value?: string,
+): Plan {
+  const choices = { ...plan.choices };
+  if (value) choices[id] = value;
+  else {
+    delete choices[id];
+    if (id === "mail") delete choices.email;
+    for (const task of ["models", "email"]) {
+      if (choices[task] === id) choices[task] = "chat";
+    }
+  }
+  const next = { ...plan, choices };
+  if (!prepare(next, catalog).ai) next.starter = false;
+  return next;
 }
 
 export function prepare(plan: Plan, catalog: Tool[]) {
@@ -201,7 +247,7 @@ export function instructions(
   return [
     "Set up these choices for my Logios Mac app. Use the answers below and ask only about missing details. Confirm the target and your access first.",
     ...selected.map(({ name, method }) => "- " + name + " · " + method.label),
-    "Keep my current Mac dashboard and existing connections. Explain changes, licenses, downloads and costs. Wait for my approval before making changes or downloading anything. Never request secrets in chat or display keys, tickets or private links. I will sign in privately in Settings.",
+    "Reuse running providers. Keep my current Mac dashboard and existing connections. Explain changes, licenses, downloads and costs. Wait for my approval before making changes or downloading anything. Never request secrets in chat or display keys, tickets or private links. I will sign in privately in Settings.",
     (targets.length || cards.length) &&
       "On this Mac, set APP to the absolute path of my running Logios.app. Use Python 3.9+ to extract $APP/Contents/Resources/Logios-Setup.zip into a new private folder. Read AGENTS.md there and work from that folder.",
     cards.length &&
@@ -234,8 +280,15 @@ export function instructions(
       "Use Writing Model in the Mac menu. For a connected model, verify Ollama or an OpenAI-compatible endpoint before sending text.",
     has("models") &&
       "Use AI defaults and verify one real chat reply with my approval.",
+    has("email") &&
+      "In AI defaults, set Mail summaries and drafts independently from chat. Confirm the exact model and destination with me before enabling it. Never fall back to another provider. Use only a synthetic message for testing.",
+    plan.choices.email === "hermes" &&
+      "For mail, use only a trusted Hermes profile with tools disabled.",
     has("mail") &&
-      "Never send mail during setup. Replies require a trusted iPhone.",
+      !has("email") &&
+      "Connect the inbox without enabling AI for mail.",
+    has("mail") &&
+      "Do not send mail during setup. Replies require a trusted iPhone.",
     has("restic") &&
       "Do not stop services or run backups without separate confirmation.",
     "Test each choice with me and report what works, what needs my input and anything still unverified.",

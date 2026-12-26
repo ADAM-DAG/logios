@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   tools,
+  currentPlan,
+  chooseTool,
   withoutServer,
   prepare,
   instructions,
@@ -16,7 +18,7 @@ const catalog = tools([
   ...Object.entries(forms).map(([id, form]) => ({ id, form, name: form.name })),
   ...["hermes", "ollama", "compatible", "n8n", "speech", "mail"].map((id) => ({
     id,
-    name: id,
+    name: id[0].toUpperCase() + id.slice(1),
   })),
   { id: "custom-example", name: "Private saved card", detail: "Account name" },
 ]);
@@ -114,5 +116,39 @@ test("Choosing a chat model includes its connection without scheduling a downloa
       (t) => t.id,
     ),
     ["models"],
+  );
+});
+
+test("Email and chat can share or split providers without adding installations", () => {
+  const plan = { ...emptyPlan, choices: { models: "hermes", email: "ollama" } };
+  const result = prompt(plan);
+  assert.match(result, /AI chat · Hermes/);
+  assert.match(result, /Email AI · Ollama/);
+  assert.match(result, /Mail · Read-only inbox/);
+  assert.doesNotMatch(result, /--services/);
+  const external = chooseTool(plan, catalog, "email", "compatible");
+  assert.match(prompt(external), /Email AI · OpenAI-compatible/);
+  assert.doesNotMatch(prompt(external), /Ollama/);
+  const shared = chooseTool(plan, catalog, "email", "hermes");
+  assert.equal(
+    prepare(shared, catalog).selected.filter((t) => t.id === "hermes").length,
+    1,
+  );
+  assert.match(prompt(shared), /tools disabled/);
+  const withoutMail = chooseTool(shared, catalog, "mail");
+  assert.match(prompt(withoutMail), /AI chat · Hermes/);
+  assert.doesNotMatch(prompt(withoutMail), /Email AI|Mail ·/);
+  assert.doesNotMatch(prompt(chooseTool(plan, catalog, "ollama")), /Ollama/);
+});
+
+test("Reuse only the provider from each active task", () => {
+  const plan = currentPlan({
+    routes: { chat: "hermes", mail: "local:private-model", vision: "off" },
+  });
+  assert.deepEqual(plan.choices, { models: "hermes", email: "ollama" });
+  assert.doesNotMatch(prompt(plan), /private-model|--services/);
+  assert.deepEqual(
+    currentPlan({ routes: { chat: "off", mail: "compatible:other" } }).choices,
+    { email: "compatible" },
   );
 });

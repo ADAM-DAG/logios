@@ -5,6 +5,7 @@ import {
   Server,
   ArrowLeftRight,
   MessageCircle,
+  Mail,
   SpellCheck,
   Mic,
 } from "lucide-react";
@@ -15,7 +16,7 @@ const samples = {
   models: {
     title: "AI chat",
     icon: MessageCircle,
-    text: "Logios sends your question to the model you choose. Its reply appears here.",
+    text: "Your chosen model receives your message.",
     content: (
       <>
         <p className="self-end max-w-[90%] rounded-xl rounded-br-sm bg-fill-2 px-4 py-3">
@@ -28,10 +29,30 @@ const samples = {
       </>
     ),
   },
+  email: {
+    title: "Email AI",
+    icon: Mail,
+    text: "Your email model receives text only when you request a summary or draft.",
+    content: (
+      <>
+        <div className="rounded-xl bg-fill px-4 py-3">
+          <p className="font-medium">Change of plans</p>
+          <p className="text-t2 mt-1">
+            Hi, our train is running late. Can we meet at the station at five
+            instead of four?
+          </p>
+        </div>
+        <div className="flex items-start gap-3">
+          <Mark className="mt-1 shrink-0" />
+          <p>Meet at the station at 5 instead of 4.</p>
+        </div>
+      </>
+    ),
+  },
   writing: {
     title: "Typo Bouncer",
     icon: SpellCheck,
-    text: "Select a sentence and press ⌃ ⌘ G. Review the changes before replacing your text.",
+    text: "Select text and press ⌃ ⌘ G to review corrections.",
     content: (
       <>
         <p className="text-t2">
@@ -51,7 +72,7 @@ const samples = {
   speech: {
     title: "Dictation",
     icon: Mic,
-    text: "Press ⌃ ⇧ Space to record, then press it again. Whisper or a speech service turns your voice into text.",
+    text: "Press ⌃ ⇧ Space to start and stop dictation.",
     content: (
       <>
         <div
@@ -138,8 +159,8 @@ export function MachineMap({
         </p>
         <p className="text-t2">
           {server
-            ? "Logios runs on this Mac. Your server can keep models and services running while your Mac sleeps."
-            : "Your dashboard runs here. You can connect services you already use without installing them again."}
+            ? "Server tools keep running when your Mac sleeps."
+            : "Your dashboard and local tools run here."}
         </p>
       </div>
     </Card>

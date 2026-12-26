@@ -20,6 +20,7 @@ import type { IntegrationItem } from "./Integration";
 import { Example, MachineMap } from "./SetupExamples";
 import {
   aiTools,
+  chooseTool,
   effectiveChoices,
   groups,
   instructions,
@@ -35,6 +36,7 @@ import {
 const symbols: typeof icons = {
   ...icons,
   models: MessageCircle,
+  email: icons.mail,
   writing: SpellCheck,
 };
 
@@ -140,20 +142,12 @@ export function AgentSetup({
     aiTools.find((id) => plan.choices[id]) ?? "models",
   );
   function choose(id: string, value?: string) {
-    const choices = { ...plan.choices };
-    if (value) choices[id] = value;
-    else {
-      delete choices[id];
-      if (choices.models === id) choices.models = "chat";
-    }
-    const next = { ...plan, choices };
-    if (!prepare(next, catalog).ai) next.starter = false;
-    change(next);
+    change(chooseTool(plan, catalog, id, value));
   }
   function option(tool: Tool) {
     const { id, name, detail, methods } = tool;
     const active = !!chosen[id];
-    const compact = !aiTools.includes(id);
+
     return (
       <Choice
         key={id}
@@ -161,11 +155,8 @@ export function AgentSetup({
         name={name}
         detail={detail}
         active={active}
-        compact={compact}
-        select={() => {
-          if (!compact) show(id);
-          choose(id, active ? undefined : methods[0].value);
-        }}
+        compact
+        select={() => choose(id, active ? undefined : methods[0].value)}
       />
     );
   }
@@ -173,51 +164,74 @@ export function AgentSetup({
   if (step === "welcome")
     return (
       <>
-        <p className="text-lg text-t2">
-          Select a tool to see an example. Leave all three off if you only want
-          plugins.
-        </p>
-        <div className="grid md:grid-cols-2 gap-5">
-          <div className="grid gap-3">
+        <div className="grid md:grid-cols-[1.2fr_1fr] gap-5">
+          <div className="grid content-start gap-3">
             {catalog
               .filter((t) => aiTools.includes(t.id))
-              .map((tool) => (
-                <div className="grid gap-2 min-w-0" key={tool.id}>
-                  {option(tool)}
-                  {chosen[tool.id] && (
-                    <label className="flex items-center flex-wrap gap-2 text-sm text-t2 px-1">
-                      {tool.id === "models"
-                        ? "Chat provider"
-                        : tool.id === "writing"
-                          ? "Writing model"
-                          : "Speech recognition"}
-                      <select
-                        aria-label={tool.name + " preference"}
-                        value={chosen[tool.id]}
-                        onChange={(event) =>
-                          choose(tool.id, event.target.value)
-                        }
-                        className="min-w-0 max-w-full ml-auto rounded-md border border-line-2 bg-card text-t1 px-2 py-1.5"
-                      >
-                        {tool.methods
-                          .filter(
-                            (m) =>
-                              !["ssh", "mac"].includes(m.value) ||
-                              m.value === chosen[tool.id],
-                          )
-                          .map((m) => (
-                            <option key={m.value} value={m.value}>
-                              {m.label}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                  )}
-                </div>
-              ))}
+              .map(({ id, name, detail, methods }) => {
+                const Icon = symbols[id];
+                const value = chosen[id] ?? "";
+                return (
+                  <div
+                    key={id}
+                    className={
+                      "grid min-w-0 items-center gap-2 rounded-xl border p-3.5 sm:grid-cols-[1fr_auto] " +
+                      (value
+                        ? "border-line-2 bg-raise-3"
+                        : "border-line bg-card")
+                    }
+                  >
+                    <button
+                      className="flex items-center gap-3 text-left"
+                      aria-label={name}
+                      aria-pressed={!!value}
+                      onClick={() => {
+                        show(id);
+                        choose(id, value ? undefined : methods[0].value);
+                      }}
+                    >
+                      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+                      <span>
+                        <span className="block font-medium text-lg">
+                          {name}
+                        </span>
+                        <span className="block text-t2 text-sm">{detail}</span>
+                      </span>
+                    </button>
+                    <select
+                      aria-label={name + " preference"}
+                      value={value}
+                      onFocus={() => show(id)}
+                      onChange={(event) => {
+                        show(id);
+                        choose(id, event.target.value);
+                      }}
+                      className="min-w-0 w-full sm:w-44 rounded-md border border-line-2 bg-bg text-t1 px-2 py-2 text-sm"
+                    >
+                      <option value="">Skip</option>
+                      {methods
+                        .filter(
+                          (m) =>
+                            !["ssh", "mac"].includes(m.value) ||
+                            m.value === value,
+                        )
+                        .map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.label}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                );
+              })}
           </div>
           <Example id={sample} />
         </div>
+        {chosen.email === "hermes" && (
+          <p className="text-warn">
+            Use a trusted Hermes profile with tools disabled for email.
+          </p>
+        )}
         <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
           <Button
             variant="solid"
@@ -230,8 +244,7 @@ export function AgentSetup({
             <ArrowRight size={16} />
           </Button>
           <p className="text-t2">
-            Choose your machines and plugins next. At the end, copy your plan
-            into a coding agent you already use.
+            Pick your machines and plugins, then share the plan with your agent.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
@@ -239,9 +252,13 @@ export function AgentSetup({
             <BookOpen size={16} />
             Walk me through it
           </Button>
+          <Button variant="ghost" size="md" onClick={() => open("models")}>
+            <MessageCircle size={16} />
+            AI defaults
+          </Button>
           <Button variant="ghost" size="md" onClick={() => open()}>
             <Settings size={16} />
-            Go straight to settings
+            Settings
           </Button>
         </div>
       </>
@@ -251,10 +268,6 @@ export function AgentSetup({
     const invalid = plan.server && !validHost(plan.host);
     return (
       <>
-        <p className="text-lg text-t2">
-          Logios stays on this Mac. Add a Linux server if you want to run some
-          tools there.
-        </p>
         <div className="grid md:grid-cols-2 gap-5">
           <div className="grid gap-3">
             <Choice
@@ -297,7 +310,7 @@ export function AgentSetup({
                 >
                   {plan.host && invalid
                     ? "Enter an SSH alias or user@host without a port, spaces or password."
-                    : "Use an SSH alias or user@host. Only the plan for a server install includes this address."}
+                    : "SSH alias or user@host. No passwords."}
                 </span>
               </label>
             )}
@@ -320,11 +333,11 @@ export function AgentSetup({
     const total = plugins.filter((t) => chosen[t.id]).length;
     return (
       <>
-        <p className="text-lg text-t2">
-          {plan.choices.models
-            ? "For chat, pick an AI provider or let your agent help you choose. All other plugins are optional."
-            : "Select the services you want to see in Logios. You can change them later in Settings."}
-        </p>
+        {chosen.email && (
+          <p className="text-t2">
+            Deselecting Mail also removes Email AI from this plan.
+          </p>
+        )}
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-4">
           {[
             ...groups,
@@ -351,7 +364,7 @@ export function AgentSetup({
         <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 py-3 bg-bg border-t border-line">
           <span className="text-t2" role="status">
             {selected.length
-              ? selected.length + " selected across all steps"
+              ? total + (total === 1 ? " plugin" : " plugins")
               : "Select a plugin or go back to choose an AI tool."}
           </span>
           <Next
@@ -371,13 +384,6 @@ export function AgentSetup({
   if (step === "configure")
     return (
       <>
-        <p className="text-lg text-t2 [overflow-wrap:anywhere]">
-          {selected.some((t) => t.methods.some((m) => m.value === "mac"))
-            ? "Use what you already have or ask your agent to install a service on this Mac" +
-              (plan.server ? " or " + plan.host : "") +
-              "."
-            : "Review your preferences. You’ll enter any account details privately in Settings."}
-        </p>
         <Card flush className="divide-y divide-line">
           {selected.map(({ id, name, method, methods }) => {
             const Icon = symbols[id] ?? Plug;
@@ -415,19 +421,20 @@ export function AgentSetup({
             );
           })}
         </Card>
+        {chosen.email && (
+          <p className={chosen.email === "hermes" ? "text-warn" : "text-t2"}>
+            {chosen.email === "hermes"
+              ? "Use a trusted Hermes profile with tools disabled for email."
+              : "The selected AI receives email text when you request a summary or draft."}
+          </p>
+        )}
         {plan.server && !remote && (
-          <span className="text-t2">
-            Your plan doesn’t use the Linux server yet.{" "}
-            {selected.some((t) => t.methods.some((m) => m.value === "ssh"))
-              ? "Choose it in a tool’s menu to include it in the plan."
-              : "Go back and select an installable plugin such as Ollama to use the server."}
+          <span className="text-t2 [overflow-wrap:anywhere]">
+            No installs planned on {plan.host}.
           </span>
         )}
         {targets.length > 0 && (
-          <p className="text-t2">
-            Each machine with a new installation needs Docker and gets its own
-            dashboard. Data stays separate.
-          </p>
+          <p className="text-t2">Each Docker host has a separate dashboard.</p>
         )}
         {ai && (
           <label className="flex items-start gap-3">
@@ -468,7 +475,7 @@ function Review({
   prepared: ReturnType<typeof prepare>;
   open: (id?: string) => void;
 }) {
-  const { selected, valid, ai, remote, targets } = prepared;
+  const { selected, valid, ai, remote } = prepared;
   const [copy, setCopy] = useState<"idle" | "manual" | "copied">("idle");
   const field = useRef<HTMLTextAreaElement>(null);
   const preview = useRef<HTMLDetailsElement>(null);
@@ -484,6 +491,10 @@ function Review({
       setCopy("manual");
     }
   }
+  const linked = [plan.choices.models, plan.choices.email];
+  const connections = selected.filter(
+    (t) => !["mac", "ssh", "local", "apple"].includes(t.method.value),
+  );
   const sections = [
     {
       label: "This Mac",
@@ -498,18 +509,17 @@ function Review({
       rows: selected.filter((t) => t.method.value === "ssh"),
     },
     {
-      label: "Connections and preferences",
+      label: "Connections",
       Icon: Cable,
-      rows: selected.filter(
-        (t) => !["mac", "ssh", "local", "apple"].includes(t.method.value),
+      rows: connections.filter(
+        (t) => t.method.value !== "existing" || !linked.includes(t.id),
       ),
     },
   ];
   return (
     <>
       <p className="text-lg text-t2">
-        Keep Logios open. Copy the plan into a coding agent with terminal access
-        to your Mac, then approve the changes you want.
+        Keep Logios open and paste the plan into your coding agent.
       </p>
       <div className="grid gap-4">
         {sections
@@ -530,7 +540,11 @@ function Review({
                     <span className="text-t2">
                       {method.value === "mac" || method.value === "ssh"
                         ? "Install with Docker"
-                        : method.label}
+                        : method.label +
+                          (["models", "email"].includes(id) &&
+                          connections.some((t) => t.id === method.value)
+                            ? " · Existing"
+                            : "")}
                     </span>
                   </div>
                 ))}
@@ -538,14 +552,17 @@ function Review({
             </section>
           ))}
       </div>
-      {!!targets.length && (
+      {ai && (
         <p className="text-t2">
-          Each Docker installation includes a separate dashboard.{" "}
-          {ai &&
-            "Ollama and Hermes install together " +
-              (plan.starter
-                ? "with both Qwen starter models."
-                : "without starter models.")}
+          {"Ollama and Hermes install together " +
+            (plan.starter
+              ? "with both Qwen starter models."
+              : "without starter models.")}
+        </p>
+      )}
+      {plan.choices.email === "hermes" && (
+        <p className="text-warn">
+          For email, disable tools on the Hermes profile.
         </p>
       )}
       <details ref={preview}>
@@ -597,10 +614,19 @@ function Review({
           variant="ghost"
           className="h-10"
           onClick={() =>
-            open(selected.length === 1 ? selected[0].id : undefined)
+            open(
+              plan.choices.models || plan.choices.email
+                ? "models"
+                : selected.length === 1
+                  ? selected[0].id
+                  : undefined,
+            )
           }
         >
-          Open settings <ArrowRight size={16} />
+          {plan.choices.models || plan.choices.email
+            ? "Open AI defaults"
+            : "Open settings"}{" "}
+          <ArrowRight size={16} />
         </Button>
       </div>
     </>

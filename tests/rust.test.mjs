@@ -250,3 +250,51 @@ native("Owner-selected proofreading, dictation and n8n use the configured provid
   assert.deepEqual(await run("dictate", url + payload), {text:"Hello."});
   assert.deepEqual(sent, ["local-model", "other-model", "dictation"]);
 });
+
+native("Rust keeps mail separate from Hermes chat, including on failure", async (t) => {
+  const calls = [];
+  let offline = false;
+  const provider = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/api/tags")
+      return res.end(JSON.stringify({ models: [{ name: "mail-local" }] }));
+    if (req.url.endsWith("/models")) {
+      const id = req.url.startsWith("/p/") ? "chat-model" : "mail-api";
+      return res.end(JSON.stringify({ data: [{ id }] }));
+    }
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { model } = JSON.parse(body);
+    calls.push([model, !!req.headers["x-hermes-session-id"]]);
+    if (offline) res.statusCode = 503;
+    res.end(JSON.stringify({ choices: [{ message: { content: "LOGIOS" } }] }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => provider.close());
+  await once(provider, "listening");
+  const url = "http://127.0.0.1:" + provider.address().port;
+  const { api } = await board(t, {
+    plugins: {
+      hermes: { url: url + "/p/chat" },
+      ollama: { url },
+      compatible: { url: url + "/v1" },
+    },
+  });
+  async function setMail(mail) {
+    const routes = { chat: "hermes", vision: "off", mail };
+    assert.equal((await api("models", routes, "PUT")).status, 200);
+    assert.deepEqual((await (await api("chat/models")).json()).routes, routes);
+  }
+  const draft = () => api("mail/drafts/demo/write", { current: "Sample text" });
+  await setMail("local:mail-local");
+  assert.equal((await api("models/test", { id: "hermes" })).status, 200);
+  assert.equal((await draft()).status, 200);
+  await setMail("compatible:mail-api");
+  assert.equal((await draft()).status, 200);
+  offline = true;
+  assert.equal((await draft()).ok, false);
+  await setMail("off");
+  assert.equal((await draft()).ok, false);
+  assert.deepEqual(calls, [
+    ["chat-model", true], ["mail-local", false], ["mail-api", false], ["mail-api", false],
+  ]);
+});
