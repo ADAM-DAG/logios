@@ -161,109 +161,6 @@ export function AgentSetup({
     );
   }
 
-  if (step === "welcome")
-    return (
-      <>
-        <div className="grid md:grid-cols-[1.2fr_1fr] gap-5">
-          <div className="grid content-start gap-3">
-            {catalog
-              .filter((t) => aiTools.includes(t.id))
-              .map(({ id, name, detail, methods }) => {
-                const Icon = symbols[id];
-                const value = chosen[id] ?? "";
-                return (
-                  <div
-                    key={id}
-                    className={
-                      "grid min-w-0 items-center gap-2 rounded-xl border p-3.5 sm:grid-cols-[1fr_auto] " +
-                      (value
-                        ? "border-line-2 bg-raise-3"
-                        : "border-line bg-card")
-                    }
-                  >
-                    <button
-                      className="flex items-center gap-3 text-left"
-                      aria-label={name}
-                      aria-pressed={!!value}
-                      onClick={() => {
-                        show(id);
-                        choose(id, value ? undefined : methods[0].value);
-                      }}
-                    >
-                      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
-                      <span>
-                        <span className="block font-medium text-lg">
-                          {name}
-                        </span>
-                        <span className="block text-t2 text-sm">{detail}</span>
-                      </span>
-                    </button>
-                    <select
-                      aria-label={name + " preference"}
-                      value={value}
-                      onFocus={() => show(id)}
-                      onChange={(event) => {
-                        show(id);
-                        choose(id, event.target.value);
-                      }}
-                      className="min-w-0 w-full sm:w-44 rounded-md border border-line-2 bg-bg text-t1 px-2 py-2 text-sm"
-                    >
-                      <option value="">Skip</option>
-                      {methods
-                        .filter(
-                          (m) =>
-                            !["ssh", "mac"].includes(m.value) ||
-                            m.value === value,
-                        )
-                        .map((m) => (
-                          <option key={m.value} value={m.value}>
-                            {m.label}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                );
-              })}
-          </div>
-          <Example id={sample} />
-        </div>
-        {chosen.email === "hermes" && (
-          <p className="text-warn">
-            Use a trusted Hermes profile with tools disabled for email.
-          </p>
-        )}
-        <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
-          <Button
-            variant="solid"
-            size="md"
-            className="h-12 text-base"
-            onClick={() => go("machines")}
-          >
-            <Bot size={19} />
-            Set up with my AI agent
-            <ArrowRight size={16} />
-          </Button>
-          <p className="text-t2">
-            Pick your machines and plugins, then share the plan with your agent.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
-          <Button variant="ghost" size="md" onClick={tutorial}>
-            <BookOpen size={16} />
-            Walk me through it
-          </Button>
-          <Button variant="ghost" size="md" onClick={() => open("models")}>
-            <MessageCircle size={16} />
-            AI defaults
-          </Button>
-          <Button variant="ghost" size="md" onClick={() => open()}>
-            <Settings size={16} />
-            Settings
-          </Button>
-        </div>
-      </>
-    );
-
   if (step === "machines") {
     const invalid = plan.server && !validHost(plan.host);
     return (
@@ -273,14 +170,14 @@ export function AgentSetup({
             <Choice
               icon={Laptop}
               name="This Mac"
-              detail="Run tools here or connect to existing services."
+              detail="Run tools locally or connect services you already use."
               active={!plan.server}
               select={() => change(withoutServer(plan, catalog))}
             />
             <Choice
               icon={Server}
               name="Mac + Linux server"
-              detail="Choose which tools to install on each machine."
+              detail="Run dictation, AI models or plugins on your server."
               active={plan.server}
               select={() => change({ ...plan, server: true })}
             />
@@ -317,16 +214,123 @@ export function AgentSetup({
           </div>
           <MachineMap server={plan.server} host={invalid ? "" : plan.host} />
         </div>
-        <div className="flex justify-end">
-          <Next
-            label="Choose plugins"
+        <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
+          <Button
+            variant="solid"
+            size="md"
+            className="h-12 text-base"
             disabled={invalid}
-            onClick={() => go("plugins")}
-          />
+            onClick={() => go("ai")}
+          >
+            <Bot size={19} />
+            Set up with my AI agent
+            <ArrowRight size={16} />
+          </Button>
+          <p className="text-t2">
+            Choose tools, then review what your agent will set up.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
+          <Button variant="ghost" size="md" onClick={tutorial}>
+            <BookOpen size={16} />
+            Walk me through it
+          </Button>
+          <Button variant="ghost" size="md" onClick={() => open("models")}>
+            <MessageCircle size={16} />
+            AI defaults
+          </Button>
+          <Button variant="ghost" size="md" onClick={() => open()}>
+            <Settings size={16} />
+            Settings
+          </Button>
         </div>
       </>
     );
   }
+
+  if (step === "ai")
+    return (
+      <>
+        <div className="grid md:grid-cols-[1.2fr_1fr] gap-5">
+          <div className="grid content-start gap-3">
+            {catalog
+              .filter((t) => aiTools.includes(t.id))
+              .map(({ id, name, detail, methods }) => {
+                const Icon = symbols[id];
+                const value = chosen[id] ?? "";
+                return (
+                  <div
+                    key={id}
+                    className={
+                      "grid min-w-0 items-center gap-2 rounded-xl border p-3.5 sm:grid-cols-[1fr_auto] " +
+                      (value
+                        ? "border-line-2 bg-raise-3"
+                        : "border-line bg-card")
+                    }
+                  >
+                    <button
+                      className="flex items-center gap-3 text-left"
+                      aria-label={name}
+                      aria-pressed={!!value}
+                      onClick={() => {
+                        show(id);
+                        choose(id, value ? undefined : methods[0].value);
+                      }}
+                    >
+                      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+                      <span>
+                        <span className="block font-medium text-lg">
+                          {name}
+                        </span>
+                        <span className="block text-t2 text-sm">
+                          {id === "speech" && plan.server
+                            ? "Transcribe on your Mac or server."
+                            : detail}
+                        </span>
+                      </span>
+                    </button>
+                    <select
+                      aria-label={name + " preference"}
+                      value={value}
+                      onFocus={() => show(id)}
+                      onChange={(event) => {
+                        show(id);
+                        choose(id, event.target.value);
+                      }}
+                      className="min-w-0 w-full sm:w-44 rounded-md border border-line-2 bg-bg text-t1 px-2 py-2 text-sm"
+                    >
+                      <option value="">Skip</option>
+                      {methods
+                        .filter((m) =>
+                          m.value === "ssh"
+                            ? plan.server
+                            : m.value !== "mac" || m.value === value,
+                        )
+                        .map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {m.value === "ssh" ? "Install on Linux" : m.label}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                );
+              })}
+          </div>
+          <Example id={sample} speech={chosen.speech} host={plan.host} />
+        </div>
+        {chosen.email === "hermes" && (
+          <p className="text-warn">
+            Use a trusted Hermes profile with tools disabled for email.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <span className="text-t2 min-w-0 [overflow-wrap:anywhere]">
+            {plan.server ? "This Mac + " + plan.host : "This Mac"}
+          </span>
+          <Next label="Choose plugins" onClick={() => go("plugins")} />
+        </div>
+      </>
+    );
 
   if (step === "plugins") {
     const plugins = catalog.filter((t) => !aiTools.includes(t.id));

@@ -54,7 +54,9 @@ try {
         .evaluate((node) => node.scrollWidth <= node.clientWidth),
     );
   await page.goto(link.href);
-  await heading("What would you like AI to help with?");
+  await heading("Where will your tools run?");
+  assert.equal(await button("This Mac").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByLabel("Dictation preference").count(), 0);
   assert.equal(
     await page.getByText("Your services", { exact: true }).isVisible(),
     false,
@@ -62,6 +64,9 @@ try {
   await shot("welcome");
   // A dashboard without AI can still use any plugin.
   await click("Set up with my AI agent");
+  await heading("What would you like AI to help with?");
+  const dictation = page.getByLabel("Dictation preference");
+  assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
   await click("Choose plugins");
   assert(await button("Set up tools").isDisabled());
   await click("GitHub");
@@ -88,7 +93,6 @@ try {
   await shot("plan-setup");
   await page.getByLabel("Email AI preference").selectOption("ollama");
   await shot("email");
-  await click("Set up with my AI agent");
   await click("Choose plugins");
   for (const name of ["Hermes", "Ollama", "Mail"])
     assert.equal(await button(name).getAttribute("aria-pressed"), "true");
@@ -109,7 +113,7 @@ try {
   assert.equal(await page.getByLabel("Email AI preference").inputValue(), "");
   await page.getByLabel("AI chat preference").selectOption("ollama");
   await shot("chat");
-  await click("Set up with my AI agent");
+  await click("Back");
   await heading("Where will your tools run?");
   await shot("mac");
   await click("Mac + Linux server");
@@ -129,10 +133,18 @@ try {
     "x".repeat(256),
   ]) {
     await host.fill(bad);
-    assert(await button("Choose plugins").isDisabled());
+    assert(await button("Set up with my AI agent").isDisabled());
   }
   await host.fill("dev@home-server");
   await shot("machines");
+  await click("Set up with my AI agent");
+  assert.equal(
+    await page.getByLabel("AI chat preference").inputValue(),
+    "ollama",
+  );
+  await dictation.selectOption("ssh");
+  await page.getByText(/Audio goes to dev@home-server/).waitFor();
+  await shot("dictation-server");
   await click("Choose plugins");
   await heading("Choose your plugins");
   assert.equal(await picker.count(), 14);
@@ -140,6 +152,12 @@ try {
   for (const name of ["Uptime Kuma", "Custom plugin"]) await click(name);
   await shot("plugins");
   await click("Set up tools");
+  assert.equal(
+    await page
+      .getByRole("combobox", { name: "Dictation", exact: true })
+      .inputValue(),
+    "ssh",
+  );
   await pick("AI chat", "ollama");
   await pick("Ollama", "ssh");
   await pick("Uptime Kuma", "mac");
@@ -161,7 +179,7 @@ try {
   );
   assert(
     prompt.includes(
-      "agent plan --ssh dev@home-server --services ai --starter-models",
+      "agent plan --ssh dev@home-server --services voice,ai --starter-models",
     ),
   );
   assert(prompt.includes("agent plan --services kuma"));
@@ -190,8 +208,14 @@ try {
   await click("Back");
   await click("Back");
   await click("Back");
+  assert.equal(await dictation.inputValue(), "ssh");
+  await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
   await click("This Mac");
+  await click("Set up with my AI agent");
+  assert.equal(await dictation.inputValue(), "existing");
+  assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
+  await dictation.selectOption("");
   await click("Choose plugins");
   await click("Set up tools");
   assert.equal(
@@ -258,9 +282,8 @@ try {
   await click(/Custom plugin/);
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
   await click("Use my AI agent");
-  await heading("What would you like AI to help with?");
-  assert.equal(await picker.count(), 4);
-  assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
+  await heading("Where will your tools run?");
+  assert.equal(await picker.count(), 2);
   await page.evaluate(() => {
     window.denyClipboard = false;
   });
@@ -268,10 +291,17 @@ try {
     await page.setViewportSize({ width, height: 700 });
     await fits();
     await shot("welcome-" + width);
-    await click("Set up with my AI agent");
+    const startButton = await button("Set up with my AI agent").boundingBox();
+    assert(startButton && startButton.y + startButton.height <= 700);
     await click("Mac + Linux server");
     await host.fill("a".repeat(255));
     await fits();
+    await click("Set up with my AI agent");
+    assert.equal(await picker.count(), 4);
+    assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
+    await dictation.selectOption("ssh");
+    await fits();
+    await dictation.selectOption("");
     await click("Choose plugins");
     await click("Gitea");
     await fits();
@@ -284,8 +314,8 @@ try {
     await click("Back");
     await click("Gitea");
     await click("Back");
-    await click("This Mac");
     await click("Back");
+    await click("This Mac");
     await click(/Walk me through it/);
     await fits();
     await click("Skip this step");
@@ -302,7 +332,7 @@ try {
   await page.getByLabel("Quick note text").waitFor();
   await page.getByLabel("Services", { exact: true }).click();
   await click("Use my AI agent");
-  await heading("What would you like AI to help with?");
+  await heading("Where will your tools run?");
   await click("AI defaults");
   await page.locator("#setting-models[open]").waitFor();
   await page.getByText("Your services", { exact: true }).waitFor();

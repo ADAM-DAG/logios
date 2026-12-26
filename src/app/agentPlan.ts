@@ -2,8 +2,8 @@ import type { AI } from "./Models";
 import type { IntegrationItem } from "./Integration";
 
 export const agentSteps = [
-  "welcome",
   "machines",
+  "ai",
   "plugins",
   "configure",
   "review",

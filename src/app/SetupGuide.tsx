@@ -124,7 +124,7 @@ export function SetupGuide({
             variant="solid"
             className="h-10 px-4"
             aria-expanded={macApp ? undefined : agent}
-            onClick={() => (macApp ? startTour("welcome") : setAgent(!agent))}
+            onClick={() => (macApp ? startTour("machines") : setAgent(!agent))}
           >
             <Bot size={18} />
             {agent ? "Set up manually" : "Use my AI agent"}

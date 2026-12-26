@@ -96,7 +96,15 @@ const samples = {
   },
 };
 
-export function Example({ id }: { id: string }) {
+export function Example({
+  id,
+  speech,
+  host,
+}: {
+  id: string;
+  speech?: string;
+  host: string;
+}) {
   const {
     title,
     icon: Icon,
@@ -121,8 +129,21 @@ export function Example({ id }: { id: string }) {
         <div className="flex flex-1 flex-col justify-center gap-5 p-5 sm:px-7 text-lg">
           {content}
         </div>
-        <p className="border-t border-line bg-raise px-5 py-4 text-t2">
-          {text}
+        <p
+          aria-live="polite"
+          className="border-t border-line bg-raise px-5 py-4 text-t2 [overflow-wrap:anywhere]"
+        >
+          {id !== "speech"
+            ? text
+            : speech === "ssh"
+              ? "Record on this Mac. Audio goes to " +
+                host +
+                " for transcription."
+              : speech === "existing"
+                ? "Record on this Mac. Your connected speech service transcribes the audio."
+                : speech === "local" || speech === "mac"
+                  ? "Whisper transcribes your audio on this Mac."
+                  : text}
         </p>
       </motion.div>
     </Card>
@@ -137,7 +158,7 @@ export function MachineMap({
   host: string;
 }) {
   return (
-    <Card className="flex flex-col justify-center gap-5 text-center">
+    <Card className="hidden md:flex flex-col justify-center gap-5 text-center">
       <div className="flex items-center justify-center gap-4 py-3" aria-hidden>
         <div className="relative">
           <Laptop size={90} strokeWidth={1} />
@@ -159,8 +180,8 @@ export function MachineMap({
         </p>
         <p className="text-t2">
           {server
-            ? "Server tools keep running when your Mac sleeps."
-            : "Your dashboard and local tools run here."}
+            ? "Record on your Mac and let the server transcribe."
+            : "Use local models for chat and dictation."}
         </p>
       </div>
     </Card>

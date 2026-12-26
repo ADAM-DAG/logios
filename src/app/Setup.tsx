@@ -418,7 +418,7 @@ export function Setup() {
         startLiveSync();
         return;
       }
-      setTour(macApp && !settings && !data.ready ? "welcome" : null);
+      setTour(macApp && !settings && !data.ready ? "machines" : null);
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);

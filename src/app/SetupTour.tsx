@@ -19,7 +19,7 @@ import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
-export type TourStart = "welcome" | "note";
+export type TourStart = "machines" | "note";
 type Step = AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
@@ -48,9 +48,16 @@ const topics = [
     icon: Plug,
   },
 ];
+const stepLabels: Record<AgentStep, string> = {
+  machines: "Machines",
+  ai: "AI tools",
+  plugins: "Plugins",
+  configure: "Details",
+  review: "Review",
+};
 const titles = {
-  welcome: "What would you like AI to help with?",
   machines: "Where will your tools run?",
+  ai: "What would you like AI to help with?",
   plugins: "Choose your plugins",
   configure: "Choose how each tool runs",
   review: "Review your setup",
@@ -122,7 +129,7 @@ export function SetupTour({
           }
         >
           <header className="flex items-center justify-between gap-3">
-            {step === "welcome" ? (
+            {step === "machines" ? (
               <div className="flex items-center gap-2 font-semibold text-lg">
                 <Mark size={22} />
                 <Wordmark />
@@ -133,7 +140,7 @@ export function SetupTour({
                 size="md"
                 disabled={blocked}
                 onClick={() =>
-                  setStep(lesson > 0 ? steps[lesson - 1] : "welcome")
+                  setStep(lesson > 0 ? steps[lesson - 1] : "machines")
                 }
               >
                 <ArrowLeft size={16} /> Back
@@ -144,36 +151,34 @@ export function SetupTour({
                 aria-label="Setup progress"
                 className="hidden md:flex items-center gap-2"
               >
-                {["AI tools", "Machines", "Plugins", "Details", "Review"].map(
-                  (label, i) => (
-                    <div key={label} className="flex items-center gap-2">
-                      {i > 0 && <span className="w-4 border-t border-line-2" />}
-                      <button
-                        disabled={i >= lesson}
-                        aria-current={i === lesson ? "step" : undefined}
-                        onClick={() => setStep(agentSteps[i])}
+                {agentSteps.map((id, i) => (
+                  <div key={id} className="flex items-center gap-2">
+                    {i > 0 && <span className="w-4 border-t border-line-2" />}
+                    <button
+                      disabled={i >= lesson}
+                      aria-current={i === lesson ? "step" : undefined}
+                      onClick={() => setStep(id)}
+                      className={
+                        "inline-flex gap-1.5 items-center text-sm py-1 " +
+                        (i === lesson
+                          ? "font-medium text-t1"
+                          : "text-t2 enabled:hover:text-t1")
+                      }
+                    >
+                      <span
                         className={
-                          "inline-flex gap-1.5 items-center text-sm py-1 " +
+                          "flex items-center justify-center size-5 rounded-full text-xs " +
                           (i === lesson
-                            ? "font-medium text-t1"
-                            : "text-t2 enabled:hover:text-t1")
+                            ? "bg-white text-black"
+                            : "border border-line-2")
                         }
                       >
-                        <span
-                          className={
-                            "flex items-center justify-center size-5 rounded-full text-xs " +
-                            (i === lesson
-                              ? "bg-white text-black"
-                              : "border border-line-2")
-                          }
-                        >
-                          {i < lesson ? <Check size={12} /> : i + 1}
-                        </span>
-                        {label}
-                      </button>
-                    </div>
-                  ),
-                )}
+                        {i < lesson ? <Check size={12} /> : i + 1}
+                      </span>
+                      {stepLabels[id]}
+                    </button>
+                  </div>
+                ))}
               </nav>
             )}
             {step !== "connect" && (
