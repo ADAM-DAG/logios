@@ -1,3 +1,4 @@
+import { ConnectionGuide } from "./ConnectionHelp";
 import { Tooltip } from "radix-ui";
 import { useState, useRef, useLayoutEffect } from "react";
 import { motion } from "motion/react";
@@ -71,14 +72,7 @@ function Installer({ remote }: { remote: boolean }) {
           )}
         </>
       )}
-      <details open={!bridge} className="text-sm text-t2">
-        <summary className="cursor-pointer">Extract by hand</summary>
-        <p className="mt-2">
-          In Finder, right-click Logios.app → Show Package Contents → Contents →
-          Resources. Copy Logios-Setup.zip to a private folder and double-click
-          the copy.
-        </p>
-      </details>
+      <ConnectionGuide topic="installer" label="Extract by hand" />
       <div className="border-t border-line pt-4 grid gap-2">
         <h4 className="flex items-center gap-2 font-medium">
           <Terminal size={16} />

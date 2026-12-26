@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   tools,
   currentPlan,
+  loginAddress,
+  validHost,
   chooseTool,
   withoutServer,
   prepare,
@@ -198,4 +200,13 @@ test("Manual steps keep stack ports separate and target each command explicitly"
   assert.equal(linux.connect, "python3 logios.py connect --ssh sam@laptop");
   assert.deepEqual(commands({ ...plan, host: "" }), []);
   assert.deepEqual(commands({ ...plan, choices: { gitea: "existing" } }), []);
+});
+
+test("simple Terminal logins preserve aliases and reject extra arguments", () => {
+  assert.equal(loginAddress("ssh workshop"), "workshop");
+  assert.equal(loginAddress("  ssh sam@100.101.102.103  "), "sam@100.101.102.103");
+  assert.equal(loginAddress("sam@workshop.tailnet.ts.net"), "sam@workshop.tailnet.ts.net");
+  for (const raw of ["ssh -p 2222 workshop", "ssh name@host ls", "ssh name@host; id", "ssh user:password@srv", "ssh server\nother"]) {
+    assert(!validHost(loginAddress(raw)));
+  }
 });

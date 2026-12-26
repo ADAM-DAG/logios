@@ -46,7 +46,9 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     busy = true
     defer { busy = false }
     var output: URL?
+    #if !LOGIOS_TEST
     let cancelled = ["error": "Cancelled."]
+    #endif
     switch action {
     case "installer":
       #if LOGIOS_TEST
@@ -108,6 +110,11 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       value = networks.titleOfSelectedItem ?? first
       #endif
     case "check", "pair":
+      #if LOGIOS_TEST
+      // Never open a confirmation or contact a real SSH server in WebKit tests.
+      guard action == "check", value == "workshop" else { throw AppFailure.generationFailed }
+      return ["host": value, "issue": "trust"]
+      #else
       let alert = NSAlert()
       if action == "check" {
         guard value.count <= 255,
@@ -123,6 +130,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       alert.addButton(withTitle: "Continue")
       alert.addButton(withTitle: "Cancel")
       guard alert.runModal() == .alertFirstButtonReturn else { return cancelled }
+      #endif
     default: throw AppFailure.generationFailed
     }
     guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }

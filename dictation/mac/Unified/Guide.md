@@ -7,7 +7,7 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 ## Set up manually
 
 1. Choose **This Mac** to use the dashboard, local tools or any existing service you can reach. Choose **Mac + Linux server** to prepare a second machine. You don’t need an AI account, a coding agent, Node.js or npm. **Skip setup** opens Home immediately.
-2. Choose **Set up manually**. Leave AI tools on **Skip** for a plugins-only setup. Select the plugins you want. To use only notes, choose **Skip setup**. **Walk me through it** is a short tour of notes, shortcuts and connections.
+2. Choose **Set up manually** on this Mac or **Choose tools** after checking Linux. Leave AI tools on **Skip** for a plugins-only setup. Select the plugins you want. To use only notes, choose **Skip setup**. **Walk me through it** is a short tour of notes, shortcuts and connections.
 3. In **Details**, use **Use existing service** for anything already running. A connection does not import data, move an app or install a second copy. Review each destination. Selecting an install here only prepares instructions.
 4. Choose **Review plan**. Open each existing connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. After restarting, **Settings → Setup planner** starts a fresh plan. Saved connections remain. **Settings → Setup tour** reopens the short tutorial.
 
@@ -20,9 +20,18 @@ Choose **Mac + Linux server**. Start with **Set up a spare computer** for an Ubu
 ### Over Tailscale
 
 1. Choose **Use Tailscale**. [Connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Leave public access off.
-2. On Linux, run `echo "$(whoami)@$(tailscale ip -4)"`. Enter that result on the Mac. You can also use your Linux username and MagicDNS name, such as `sam@workshop`.
-3. First connect in Mac Terminal with `ssh sam@workshop` using your own destination. Use existing key access over the tailnet or [authorized Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh). Verify the correct server identity before accepting, complete any private sign-in, then type `exit`.
-4. Choose **Check connection and hardware**. If the check fails, try the Tailscale IP, ensure both devices are online and check Python 3.9+ and noninteractive SSH access. The network connection does not install Docker or expose any dashboard. For a service you already run, choose **Use existing service** and enter its reachable private URL in Settings.
+2. Paste the login you already use in Mac Terminal, such as `ssh workshop`. Logios keeps the saved name so your SSH settings supply the right username, key and port. You can also enter `sam@workshop` or `sam@100.101.102.103` with your own details. Choose **Find my Tailscale address** for help.
+3. Choose **Check connection and hardware**. Approve the correct target on your Mac. When connected, choose **Choose tools**.
+
+Already have private service URLs? **Use existing services** skips the Linux check and changes planned Linux installs to connections. Choose your tools, then enter their addresses in Settings. No SSH login is required for those connections.
+
+### If the check stops
+
+- **First connection** — Compare the OpenSSH key type and fingerprint in person before accepting the server on your Mac. [Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh) uses a separate identity. Confirm that identity independently. Stop on any unexpected change.
+- **Login rejected** — Use the saved SSH name that works in Terminal. Complete any private Tailscale sign-in there. Logios needs noninteractive access. A password-only login needs a key, local pairing or authorized Tailscale SSH.
+- **Python** — The Linux account needs `python3` version 3.9 or later in its SSH environment. The command in Logios checks this without installing anything.
+
+Use **Try again** after a fix. **Plan without checking** lets you review choices when the server is offline. Verify access before installing.
 
 ### USB and local pairing
 

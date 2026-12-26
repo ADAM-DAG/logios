@@ -6,6 +6,7 @@ import { Button, Mark } from "@/ui";
 export function SetupArt({
   scene,
   connected = false,
+  device,
 }: {
   scene:
     | "ssh"
@@ -16,6 +17,7 @@ export function SetupArt({
     | "status"
     | "connect";
   connected?: boolean;
+  device?: "mac" | "linux";
 }) {
   const network = scene === "ssh" || scene === "tailscale";
   return (
@@ -29,7 +31,7 @@ export function SetupArt({
       strokeLinecap="round"
       aria-hidden
     >
-      <g transform="translate(9 26)">
+      <g transform="translate(9 26)" opacity={device === "linux" ? 0.3 : 1}>
         <rect x="9" width="108" height="71" rx="6" fill="var(--color-bg)" />
         <path d="M9 71 1 79q0 4 6 4h112q6 0 6-4l-8-8M51 75h24" />
         {network || scene === "connect" ? (
@@ -66,7 +68,7 @@ export function SetupArt({
         <path d="M164 62h16m-6-6 6 6-6 6" className="text-t2" />
       )}
       {network || scene === "connect" ? (
-        <g transform="translate(216 22)">
+        <g transform="translate(216 22)" opacity={device === "mac" ? 0.3 : 1}>
           {[0, 1, 2].map((i) => (
             <g key={i} transform={"translate(0 " + i * 28 + ")"}>
               <rect width="84" height="23" rx="5" fill="var(--color-bg)" />

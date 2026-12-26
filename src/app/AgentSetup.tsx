@@ -30,7 +30,6 @@ import {
   setupCommands,
   prepare,
   tools,
-  validHost,
   withoutServer,
   type AgentStep,
   type Plan,
@@ -142,7 +141,6 @@ export function AgentSetup({
   open: (id?: string) => void;
   tutorial: () => void;
 }) {
-  const [canPlan, setCanPlan] = useState(true);
   const catalog = tools(items);
   const prepared = prepare(plan, catalog);
   const chosen = effectiveChoices(plan);
@@ -172,7 +170,6 @@ export function AgentSetup({
 
   if (step === "machines") {
     const guided = plan.server && serverStage !== "choose";
-    const invalid = plan.server && (!canPlan || !validHost(plan.host));
     return (
       <>
         <div
@@ -190,7 +187,6 @@ export function AgentSetup({
                 detail="Run tools locally or connect services you already use."
                 active={!plan.server}
                 select={() => {
-                  setCanPlan(true);
                   setServerStage("choose");
                   change(withoutServer(plan, catalog));
                 }}
@@ -210,21 +206,23 @@ export function AgentSetup({
               setStage={setServerStage}
               host={plan.host}
               update={(host) => change({ ...plan, host })}
-              ready={setCanPlan}
+              planTools={() => go("ai")}
+              useExisting={() => {
+                setServerStage("choose");
+                change(withoutServer(plan, catalog));
+                go("ai");
+              }}
             />
           ) : (
             <MachineMap server={false} host="" />
           )}
         </div>
-        {(!plan.server ||
-          (canPlan &&
-            (serverStage === "ssh" || serverStage === "tailscale"))) && (
+        {!plan.server && (
           <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
             <Button
               variant="solid"
               size="md"
               className="h-12 text-base"
-              disabled={invalid}
               onClick={() => go("ai")}
             >
               <SlidersHorizontal size={19} />
@@ -232,9 +230,8 @@ export function AgentSetup({
               <ArrowRight size={16} />
             </Button>
             <p className="text-t2">
-              {plan.server
-                ? "Choose where each tool runs. Nothing installs yet."
-                : "Choose tools and review each step. No account or AI agent required."}
+              Choose tools and review each step. No account or AI agent
+              required.
             </p>
           </div>
         )}

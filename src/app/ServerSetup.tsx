@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
+  ArrowRight,
   Bot,
   Check,
   ChevronRight,
@@ -27,7 +28,8 @@ import {
   type ServerStage as Stage,
 } from "./ServerGuide";
 import { SetupArt, Command } from "./SetupArt";
-import { validHost } from "./agentPlan";
+import { ConnectionGuide, ConnectionIssue, type Issue } from "./ConnectionHelp";
+import { loginAddress, validHost } from "./agentPlan";
 
 type Inventory = {
   arch: string;
@@ -46,6 +48,8 @@ type Inventory = {
 type Response = {
   host?: string;
   inventory?: Inventory;
+  issue?: Issue;
+  paired?: boolean;
   error?: string;
   key?: string;
 };
@@ -286,20 +290,21 @@ export function ServerSetup({
   setStage,
   host,
   update,
-  ready,
+  planTools,
+  useExisting,
 }: {
   host: string;
   stage: Stage;
   setStage: (next: Stage) => void;
   update: (host: string) => void;
-  ready: (ok: boolean) => void;
+  planTools: () => void;
+  useExisting: () => void;
 }) {
   const tail = stage === "tailscale";
   const ssh = stage === "ssh" || tail;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    ready(!!host);
     return () => {
       mounted.current = false;
     };
@@ -307,6 +312,10 @@ export function ServerSetup({
   const [fromUsb, setFromUsb] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [problem, setProblem] = useState<{ issue: Issue; paired: boolean }>();
+  const blocked =
+    problem &&
+    ["changed", "trust", "pairing", "platform"].includes(problem.issue);
   const [code, setCode] = useState("");
   const [id, setId] = useState("");
   const [report, setReport] = useState<Inventory>();
@@ -318,19 +327,17 @@ export function ServerSetup({
   function go(next: Stage) {
     if (stage === "choose") setFromUsb(next === "usb");
     setError("");
+    setProblem(undefined);
     setCode("");
     setReport(undefined);
     setStage(next);
-    ready(next === "ssh" || next === "tailscale");
     if (next !== "ssh") update("");
   }
   async function run(action: "export" | "pair" | "check", value = "") {
     if (!bridge) return;
-    let found = false;
     setBusy(true);
     setError("");
-    setReport(undefined);
-    ready(false);
+
     try {
       const result = await bridge.postMessage({ action, value });
       if (!mounted.current) return;
@@ -339,7 +346,11 @@ export function ServerSetup({
         go("code");
       }
       if (result.host && validHost(result.host)) {
-        found = true;
+        setProblem(
+          result.issue
+            ? { issue: result.issue, paired: !!result.paired }
+            : undefined,
+        );
         update(result.host);
         if (!tail) setStage("ssh");
         setCode("");
@@ -347,13 +358,17 @@ export function ServerSetup({
       }
       setError(result.error ?? "");
     } catch {
-      setError(
-        "Couldn’t complete this step. Check network and file permissions or use existing SSH access.",
-      );
+      if (action === "check") {
+        setReport(undefined);
+        setProblem({ issue: "local", paired: false });
+      } else {
+        setError(
+          "Couldn’t complete this step. Check the network and file permissions.",
+        );
+      }
     } finally {
       if (mounted.current) {
         setBusy(false);
-        ready(action === "check" || !!found);
       }
     }
   }
@@ -388,6 +403,9 @@ export function ServerSetup({
           ? "linux"
           : "choose";
   const valid = validHost(host);
+  const check = () => {
+    if (!busy && valid) void run("check", host);
+  };
   return (
     <>
       {ssh && (
@@ -397,14 +415,25 @@ export function ServerSetup({
             <div className="flex gap-2 justify-center items-center font-medium">
               <span
                 className={
-                  "size-2 rounded-full " + (report ? "bg-ok" : "bg-t3")
+                  "size-2 rounded-full " +
+                  (busy
+                    ? "bg-t2"
+                    : report
+                      ? "bg-ok"
+                      : problem
+                        ? "bg-warn"
+                        : "bg-t3")
                 }
               />
-              {report
-                ? "Connected over SSH"
-                : tail
-                  ? "This Mac to your tailnet"
-                  : "This Mac to Linux"}
+              {busy
+                ? "Checking this computer…"
+                : report
+                  ? "Connected over SSH"
+                  : problem
+                    ? "Connection needs attention"
+                    : tail
+                      ? "This Mac to Tailscale"
+                      : "This Mac to Linux"}
             </div>
           </Card>
           <div className="flex justify-between">
@@ -416,11 +445,26 @@ export function ServerSetup({
               <ArrowLeft size={14} /> Change method
             </Button>
             {bridge && report && (
-              <Button disabled={busy} onClick={() => run("check", host)}>
+              <Button disabled={busy} onClick={check}>
                 Check again
               </Button>
             )}
           </div>
+          {!report && !busy && (
+            <div className="grid gap-1 border-t border-line pt-3">
+              <p className="text-sm text-t2">
+                Already running your tools? Connect with their private URLs. You
+                can skip SSH.
+              </p>
+              <Button
+                className="justify-self-start"
+                size="md"
+                onClick={useExisting}
+              >
+                Use existing services <ArrowRight size={15} />
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {!ssh && (
@@ -454,25 +498,6 @@ export function ServerSetup({
           animate="show"
           className="grid min-w-0 gap-4 md:col-start-2 md:row-span-2 md:row-start-1 content-start"
         >
-          {tail && !report && (
-            <ol>
-              <Action number={1} title="Connect both devices">
-                Sign in to the same tailnet on your Mac and Linux computer.
-                <a
-                  className="text-t1 underline underline-offset-4"
-                  target="_blank"
-                  rel="noreferrer"
-                  href="https://tailscale.com/docs/how-to/quickstart"
-                >
-                  Set up Tailscale ↗
-                </a>
-              </Action>
-              <Action number={2} title="Find the Linux address">
-                Run on Linux. Enter the result on this Mac.
-                <Command value={'echo "$(whoami)@$(tailscale ip -4)"'} />
-              </Action>
-            </ol>
-          )}
           {(stage === "usb" || stage === "install") && (
             <UbuntuGuide stage={stage} go={go} />
           )}
@@ -514,28 +539,7 @@ export function ServerSetup({
                   Open the Logios Mac app to pair by code.
                 </p>
               )}
-              <details className="text-sm text-t2">
-                <summary className="cursor-pointer">
-                  Set up SSH manually on Ubuntu
-                </summary>
-                <p className="mt-2">
-                  Run each line on the laptop. The last two show your username
-                  and addresses.
-                </p>
-                <pre className="my-2 whitespace-pre-wrap break-words text-t1">
-                  {
-                    "sudo apt install openssh-server\nsudo systemctl enable --now ssh\nwhoami\nhostname -I"
-                  }
-                </pre>
-                <a
-                  className="underline"
-                  target="_blank"
-                  rel="noreferrer"
-                  href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/"
-                >
-                  Set up SSH keys
-                </a>
-              </details>
+              <ConnectionGuide topic="ubuntu" label="Set up SSH on Ubuntu" />
               <Button
                 variant="ghost"
                 size="md"
@@ -562,35 +566,11 @@ export function ServerSetup({
                     Transfer logios-pair.py to Linux. Open Terminal in its
                     folder and run this command without sudo.
                   </p>
-                  <code className="bg-card rounded-md px-3 py-2 text-t1 select-all">
-                    python3 -I logios-pair.py
-                  </code>
-                  <details className="text-sm text-t2">
-                    <summary className="cursor-pointer">
-                      Using a USB drive without a desktop?
-                    </summary>
-                    <p className="mt-2">
-                      Save the helper at the top of a writable USB drive. On
-                      Linux, run{" "}
-                      <code>lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS</code> to
-                      identify its partition. If unsure, stop and verify the
-                      drive name and size.
-                    </p>
-                    <p className="mt-2">
-                      If mounted, use <code>cd</code> followed by its mount
-                      point. Otherwise replace sdb1 below with the USB partition
-                      you identified.
-                    </p>
-                    <pre className="my-2 whitespace-pre-wrap break-words text-t1">
-                      {
-                        "mkdir ~/logios-usb\nsudo mount -o ro,nosuid,nodev /dev/sdb1 ~/logios-usb\ncd ~/logios-usb"
-                      }
-                    </pre>
-                    <p>
-                      After pairing, run <code>cd ~</code> and{" "}
-                      <code>sudo umount ~/logios-usb</code> before removing it.
-                    </p>
-                  </details>
+                  <Command value="python3 -I logios-pair.py" />
+                  <ConnectionGuide
+                    topic="usb"
+                    label="Using a USB drive without a desktop?"
+                  />
                 </Action>
                 <Action number={2} title="Match the Mac key ID">
                   <p>
@@ -634,8 +614,23 @@ export function ServerSetup({
           )}
           {ssh && (
             <>
-              <label className="grid gap-1.5">
-                {tail ? "Linux user and Tailscale address" : "Server address"}
+              {!report && !problem && (
+                <div className="grid gap-2">
+                  <h2 className="text-xl font-medium tracking-tight">
+                    How do you sign in to Linux?
+                  </h2>
+                  <p className="text-t2 leading-relaxed">
+                    {tail &&
+                      "Keep both devices online in the same Tailscale network. "}
+                    If you use Terminal, paste your usual login, like{" "}
+                    <code className="text-t1">ssh workshop</code>.
+                  </p>
+                </div>
+              )}
+              <label className="grid gap-2">
+                {tail
+                  ? "Tailscale address or saved SSH name"
+                  : "Linux address or saved SSH name"}
                 <input
                   value={host}
                   disabled={busy}
@@ -643,107 +638,97 @@ export function ServerSetup({
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
+                  autoComplete="off"
                   aria-invalid={!!host && !valid}
-                  aria-describedby="host-hint"
+                  aria-describedby={
+                    !report && !problem ? "host-hint" : undefined
+                  }
                   placeholder={
                     tail ? "sam@100.101.102.103" : "sam@192.168.1.42"
                   }
-                  className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-2.5"
+                  className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-3"
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.nativeEvent.isComposing &&
+                      bridge
+                    )
+                      check();
+                  }}
                   onChange={(e) => {
                     setReport(undefined);
                     setError("");
-                    update(e.target.value.trim());
+                    setProblem(undefined);
+                    update(loginAddress(e.target.value));
                   }}
                 />
-                <span
-                  id="host-hint"
-                  className={
-                    "text-sm " + (host && !valid ? "text-warn" : "text-t2")
-                  }
-                >
-                  {host && !valid
-                    ? "Enter an SSH alias or user@host without a port, spaces or password."
-                    : tail
-                      ? "Use user@100.x.x.x or user@name with MagicDNS."
-                      : "SSH alias or user@host. No passwords."}
-                </span>
+                {!report && !problem && (
+                  <span
+                    id="host-hint"
+                    className={
+                      "text-sm " + (host && !valid ? "text-warn" : "text-t2")
+                    }
+                  >
+                    {host && !valid
+                      ? "Use a saved name or user@host. Leave out passwords, ports and extra commands."
+                      : tail
+                        ? "Use your Linux username with a Tailscale IP or MagicDNS name."
+                        : "Use your Linux username and private address. No passwords."}
+                  </span>
+                )}
               </label>
-              {!report && (
-                <details className="text-sm text-t2">
-                  <summary className="cursor-pointer">
-                    {tail
-                      ? "Check SSH over Tailscale"
-                      : "First time using SSH?"}
-                  </summary>
-                  <div className="grid gap-2 mt-3">
-                    {tail ? (
-                      <p>
-                        Use your existing SSH key over Tailscale. Both devices
-                        must be online and your tailnet must allow SSH on port
-                        22. No router changes or USB pairing needed.
-                      </p>
-                    ) : (
-                      <p>
-                        On Linux, use <code>whoami</code> and{" "}
-                        <code>hostname -I</code> to find your username and
-                        private address.
-                      </p>
-                    )}
-                    {tail && (
-                      <p>
-                        Using{" "}
-                        <a
-                          className="underline"
-                          target="_blank"
-                          rel="noreferrer"
-                          href="https://tailscale.com/docs/features/tailscale-ssh"
-                        >
-                          Tailscale SSH
-                        </a>{" "}
-                        instead? Check your tailnet’s access rules and complete
-                        any sign-in in Terminal. Verify the Tailscale SSH
-                        identity separately from OpenSSH.
-                      </p>
-                    )}
-                    <p>
-                      For OpenSSH, verify the host fingerprint on Linux first.
-                      For ED25519, run
-                    </p>
-                    <Command value="ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" />
-                    {valid && (
-                      <>
-                        <p>
-                          In Mac Terminal, check the fingerprint before
-                          accepting. Stop on a mismatch. After a successful
-                          login, type exit.
-                        </p>
-                        <Command value={"ssh " + host} />
-                      </>
-                    )}
-                    <p>
-                      Logios needs noninteractive access.{" "}
-                      {tail
-                        ? "If the name fails, try your Tailscale IP."
-                        : "For a paired machine, use its exact user@address in Logios. To pair on your home network, choose Change method → I already have Linux."}
-                    </p>
-                  </div>
-                </details>
-              )}
-              {tail && !report && (
-                <p className="text-sm text-t2">
-                  Use an existing SSH key or authorized Tailscale SSH.
-                </p>
+              {problem && (
+                <ConnectionIssue
+                  key={problem.issue}
+                  issue={problem.issue}
+                  paired={problem.paired}
+                  host={host}
+                  tail={tail}
+                />
               )}
               {report && <Findings data={report} />}
               {bridge && !report && (
                 <Button
+                  variant="solid"
                   size="md"
-                  className="h-10"
+                  className="h-11"
                   disabled={!valid || busy}
-                  onClick={() => run("check", host)}
+                  onClick={check}
                 >
-                  {busy ? "Checking…" : "Check connection and hardware"}
+                  {busy
+                    ? "Checking…"
+                    : problem
+                      ? "Try again"
+                      : "Check connection and hardware"}{" "}
+                  <ArrowRight size={16} />
                 </Button>
+              )}
+              {!report && !problem && (
+                <ConnectionGuide
+                  topic={tail ? "tailscale" : "address"}
+                  label={
+                    tail ? "Find my Tailscale address" : "Find my Linux address"
+                  }
+                />
+              )}
+              {report ? (
+                <Button
+                  variant="solid"
+                  size="md"
+                  className="h-11"
+                  disabled={busy}
+                  onClick={planTools}
+                >
+                  Choose tools <ArrowRight size={16} />
+                </Button>
+              ) : (
+                !blocked &&
+                valid &&
+                !busy && (
+                  <Button variant="ghost" size="md" onClick={planTools}>
+                    Plan without checking <ArrowRight size={15} />
+                  </Button>
+                )
               )}
             </>
           )}

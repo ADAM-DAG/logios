@@ -30,6 +30,7 @@ class SetupTests(unittest.TestCase):
              patch("subprocess.check_output",side_effect=FileNotFoundError), redirect_stdout(output):
             exec(compile(source, str(probe), "exec"), {})
         report = json.loads(output.getvalue())
+        self.assertEqual(report["logiosInventory"], 1)
         self.assertTrue(report["linux"])
         self.assertEqual(report["available"], 4096)
         self.assertFalse(report["docker"])

@@ -171,6 +171,12 @@ try {
       messageHandlers: {
         linuxSetup: {
           postMessage: async ({ action, value }) => {
+            if (action === "check" && window.failure)
+              return {
+                host: value,
+                issue: window.failure,
+                paired: !!window.paired,
+              };
             if (action === "installer") return { saved: "yes" };
             if (action === "export") return { key: "fixture-mac" };
             if (action === "pair" && value !== "034567")
@@ -197,7 +203,70 @@ try {
   });
   await click("Use Tailscale");
   await heading("Connect over Tailscale");
-  await page.getByLabel("SSH host").fill("sam@100.101.102.103");
+  const address = page.getByLabel("SSH host");
+  await click("Find my Tailscale address");
+  await click("Next");
+  await page.getByText(/tailscale ip -4/).waitFor();
+  await shot("tail-guide");
+  await click("Next");
+  await click("Return to setup");
+  await address.fill("ssh workshop");
+  assert.equal(await address.inputValue(), "workshop");
+  const failAs = (issue) =>
+    page.evaluate((value) => {
+      window.failure = value;
+    }, issue);
+  for (const [issue, message] of [
+    ["auth", "SSH rejected the login"],
+    ["changed", "The server identity changed"],
+    ["trust", "Verify this computer first"],
+    ["approval", "Tailscale needs your approval"],
+    ["dns", "Your Mac can’t find that name"],
+    ["refused", "The computer refused SSH"],
+    ["python", "SSH worked. Python didn’t start."],
+    ["report", "Couldn’t read the hardware report"],
+    ["platform", "This computer isn’t running Linux"],
+  ]) {
+    await failAs(issue);
+    await click(
+      issue === "auth" ? "Check connection and hardware" : "Try again",
+    );
+    await heading(message);
+    if (issue === "changed") {
+      assert.equal(await button("Plan without checking").count(), 0);
+      assert.equal(
+        await page.locator("main[aria-label='Logios setup'] code").count(),
+        0,
+      );
+    }
+    await shot("issue-" + issue);
+    if (issue === "trust") {
+      await click("Compare on Mac");
+      await page.getByText(/Only type yes/).waitFor();
+      await shot("compare");
+      await click("Linux fingerprint");
+    }
+  }
+  await failAs("auth");
+  await page.evaluate(() => {
+    window.paired = true;
+  });
+  await click("Try again");
+  await page.getByText(/pairing helper’s key/).waitFor();
+  assert.equal(
+    await page.locator("main[aria-label='Logios setup'] code").count(),
+    0,
+  );
+  await page.evaluate(() => {
+    window.paired = false;
+  });
+  await failAs(null);
+  await click("Try again");
+  await page.getByText(/Connected over SSH/).waitFor();
+  await click("Choose tools");
+  await heading("What would you like AI to help with?");
+  await click("Back");
+  await address.fill("sam@100.101.102.103");
   await click("Check connection and hardware");
   await page.getByText(/Connected over SSH/).waitFor();
   await page.getByLabel("SSH host").fill("sam@workshop.tailnet.ts.net");
@@ -206,8 +275,17 @@ try {
   await page.getByText(/Connected over SSH/).waitFor();
   await click("Change method");
   await click("I already have Linux");
+  await click("Set up SSH on Ubuntu");
+  await page.getByText("systemctl is-active ssh").waitFor();
+  await shot("ubuntu-ssh");
+  await click("Next");
+  await click("Previous");
+  await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
   await click("Save pairing helper");
   const code = page.getByLabel("Code from the laptop");
+  await click("Using a USB drive without a desktop?");
+  await page.getByText(/lsblk/).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
   await code.fill("123456");
   await click("Pair and check");
   await page.getByText("No match.").waitFor();
@@ -244,11 +322,11 @@ try {
     "x".repeat(256),
   ]) {
     await host.fill(bad);
-    assert(await button("Set up manually").isDisabled());
+    assert(await button("Check connection and hardware").isDisabled());
   }
   await host.fill("dev@home-server");
   await shot("machines");
-  await click("Set up manually");
+  await click("Plan without checking");
   assert.equal(
     await page.getByLabel("AI chat preference").inputValue(),
     "ollama",
@@ -282,6 +360,11 @@ try {
   await heading("Review your setup");
   await shot("review");
   await click("Docker setup · dev@home-server");
+  await click("Extract by hand");
+  await heading("Open the app folder");
+  await click("Next");
+  await click("Next");
+  await click("Return to setup");
   await click("Save installer folder");
   await page.getByText(/Installer saved/).waitFor();
   await shot("folder");
@@ -345,9 +428,7 @@ try {
   assert.equal(await dictation.inputValue(), "ssh");
   await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
-  await click("Change method");
-  await click("This Mac");
-  await click("Set up manually");
+  await click("Use existing services");
   assert.equal(await dictation.inputValue(), "existing");
   assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
   await dictation.selectOption("");
@@ -451,7 +532,14 @@ try {
     await click("I already have SSH access");
     await host.fill("a".repeat(255));
     await fits();
-    await click("Set up manually");
+    await failAs("trust");
+    await click("Check connection and hardware");
+    await heading("Verify this computer first");
+    await click("Compare on Mac");
+    await fits();
+    await failAs(null);
+    await host.fill("workshop");
+    await click("Plan without checking");
     assert.equal(await picker.count(), 4);
     assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
     await dictation.selectOption("ssh");

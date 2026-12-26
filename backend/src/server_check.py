@@ -6,13 +6,20 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
+
+# Leave time for SSH and the report, even if several optional tools hang.
+deadline = time.monotonic() + 10
 
 
 def run(*args):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return ""
     try:
-        return subprocess.check_output(args, timeout=4, stderr=subprocess.DEVNULL,
+        return subprocess.check_output(args, timeout=min(remaining, 4), stderr=subprocess.DEVNULL,
                                        universal_newlines=True).strip()
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return ""
 
 
@@ -41,7 +48,9 @@ lid = bool(glob.glob("/proc/acpi/button/lid/*"))
 policy = run("systemd-analyze", "cat-config", "systemd/logind.conf") if lid else ""
 actions = [line.split("=", 1)[1] for line in policy.splitlines()
            if line.startswith("HandleLidSwitch=")]
-print(json.dumps(dict(linux=sys.platform == "linux", python=sys.version_info >= (3, 9),
+# Start a fresh line even if a login script printed a prompt without a newline.
+print()
+print(json.dumps(dict(logiosInventory=1, linux=sys.platform == "linux", python=sys.version_info >= (3, 9),
     arch=platform.machine(), cores=os.cpu_count(), memory=memory.get("MemTotal"),
     available=memory.get("MemAvailable"), gpu=", ".join(gpus)[:120],
     disk=shutil.disk_usage(disk).free // (1024 ** 3), dockerDisk=disk != ".",

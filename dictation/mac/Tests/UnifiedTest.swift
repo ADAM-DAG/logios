@@ -66,7 +66,26 @@ struct UnifiedTest {
     try await click("Mac + Linux server")
     try await click("Use Tailscale")
     try await wait(dashboard, for: "document.body.innerText.includes('Connect over Tailscale')")
+    try await click("Find my Tailscale address")
+    try await panelButton("Next")
+    try await wait(dashboard, for: "document.body.innerText.includes('Get your login address')")
+    try await snapshot("tail-guide")
+    try await panelButton("Next")
+    try await panelButton("Return to setup")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const hostField = document.querySelector('input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(hostField, 'ssh workshop');
+      hostField.dispatchEvent(new Event('input',{bubbles:true}));
+      """)
+    try await wait(dashboard, for: "hostField.value === 'workshop'")
     try await snapshot("tailscale")
+    try await click("Check connection and hardware")
+    try await wait(dashboard, for: "document.body.innerText.includes('Verify this computer first')")
+    try await snapshot("first-login")
+    try await click("Compare on Mac")
+    try await wait(dashboard, for: "document.body.innerText.includes('Only type yes')")
+    try await snapshot("compare")
     try await click("Change method")
     try await click("I already have Linux")
     try await click("Save pairing helper")

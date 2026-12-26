@@ -162,6 +162,13 @@ export function withoutServer(plan: Plan, catalog: Tool[]): Plan {
   return { ...next, starter: plan.starter && prepare(next, catalog).ai };
 }
 
+// Accept a pasted login, never flags, credentials, or remote commands.
+export function loginAddress(input: string) {
+  const clean = input.trim();
+  const address = clean.replace(/^ssh[ \t]+/, "");
+  return validHost(address) && clean !== "ssh" ? address : input;
+}
+
 // Match installer.remote.validate_host. No URLs, shell options or credentials.
 export function validHost(host: string) {
   return (
