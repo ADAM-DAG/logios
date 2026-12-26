@@ -19,6 +19,10 @@ struct Companion: Sendable {
     child.executableURL = executable
     child.arguments = [command]
     child.environment = ["LOGIOS_HOME": home.path, "PATH": "/usr/bin:/bin"]
+    // Local agent access for user-approved SSH aliases. ForwardAgent stays disabled.
+    if command == "server-setup", let socket = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"] {
+      child.environment?["SSH_AUTH_SOCK"] = socket
+    }
     if command == "companion", let reports = ProcessInfo.processInfo.environment["LOGIOS_T3_DIR"] {
       child.environment?["LOGIOS_T3_DIR"] = reports
     }

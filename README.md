@@ -140,6 +140,8 @@ To choose alternate local Docker ports before the first installation, open **Sys
 
 ## On a remote Linux server
 
+In the unified Mac beta, choose **Mac + Linux server** to start with a spare computer, an existing Linux installation or a working SSH login. [The Mac guide](dictation/mac/Unified/Guide.md) covers USB setup, temporary pairing, hardware checks, optional agent tasks and revoking access. The new pairing flow has been tested with a simulated Linux console. It still needs a physical laptop test. The command-line path below assumes working SSH.
+
 Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
 
 Open the launcher, select **Set up manually → SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.

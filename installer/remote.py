@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -95,7 +96,24 @@ def ssh_base(host, agent):
         "-o",
         "ForwardAgent=no",
     ]
-    if agent:
+    # Pinned by the Mac's one-time pairing assistant. Never let an SSH
+    # config alias redirect a paired address or silently trust a new key.
+    profile = Path.home() / ".local/share/logios-rust"
+    pin = profile / ("linux-" + hashlib.sha256(host.encode()).hexdigest())
+    paired = pin.exists()
+    if paired:
+        identity = pin.with_suffix(".id").read_text()
+        if not re.fullmatch("[a-f0-9]{64}", identity) or any(
+            c in str(pin) for c in '"\\\n\r$'
+        ):
+            raise RuntimeError("Invalid Logios pairing. Pair this machine again.")
+        known = str(pin).replace("%", "%%")
+        cmd.extend([
+            "-F", "/dev/null", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+            "-o", "GlobalKnownHostsFile=/dev/null", "-o", f'UserKnownHostsFile="{known}"',
+            "-i", str(profile / ("linux-" + identity)),
+        ])
+    if agent or paired:
         cmd += ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"]
     return cmd
 

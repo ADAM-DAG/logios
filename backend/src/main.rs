@@ -34,6 +34,7 @@ mod mail;
 mod overview;
 mod push;
 mod services;
+mod server_setup;
 mod store;
 mod telemetry;
 mod widgets;
@@ -415,6 +416,7 @@ async fn execute(cmd: String) -> Result<()> {
     }
     let disk = Store::open()?;
     match cmd.as_str() {
+        "server-setup" => return server_setup::run(&disk).await,
         "provision" => return cli::provision(&disk),
         "import-mail" => return import::run(&disk),
         "dictate" | "speech-provider" | "companion" | "writing-models" | "proofread" | "serve"

@@ -117,6 +117,66 @@ try {
   await heading("Where will your tools run?");
   await shot("mac");
   await click("Mac + Linux server");
+  await shot("server-choices");
+  await click("Set up a spare computer");
+  await shot("usb");
+  await click("Copy task for my agent");
+  await button("Task copied").waitFor();
+  assert.match(await page.evaluate(() => window.copied), /signed checksums/);
+  await click("My USB is ready");
+  await page.getByText(/entire disk erases/).waitFor();
+  await click("Linux is installed");
+  await click("Change method");
+  await page.evaluate(() => {
+    window.webkit = {
+      messageHandlers: {
+        linuxSetup: {
+          postMessage: async ({ action, value }) => {
+            if (action === "export") return { key: "fixture-mac" };
+            if (action === "pair" && value !== "034567")
+              return { error: "No match." };
+            return {
+              host: "sam@192.168.1.42",
+              inventory: {
+                memory: 8192,
+                available: 4096,
+                disk: 100,
+                arch: "x86_64",
+                cores: 4,
+                python: true,
+                gpu: "",
+                compose: false,
+                docker: "",
+                battery: true,
+              },
+            };
+          },
+        },
+      },
+    };
+  });
+  await click("I already have Linux");
+  await click("Save pairing helper");
+  const code = page.getByLabel("Code from the laptop");
+  await code.fill("123456");
+  await click("Pair and check");
+  await page.getByText("No match.").waitFor();
+  await code.fill("034567");
+  await shot("pair");
+  await click("Pair and check");
+  await page.getByText(/Keep AI models/).waitFor();
+  await click("Check again");
+  await page.getByText(/Connected over SSH/).waitFor();
+  await shot("checked");
+  await click("Copy task for my agent");
+  await button("Task copied").waitFor();
+  const task = await page.evaluate(() => window.copied);
+  assert.match(task, /--ssh sam@192.168.1.42/);
+  assert.doesNotMatch(task, /fixture-mac|034567/);
+  await page.getByLabel("SSH host").fill("changed");
+  assert.equal(await page.getByText(/Connected over SSH/).count(), 0);
+  await click("Change method");
+  await click("I already have SSH access");
   const pick = (name, value) =>
     page.getByRole("combobox", { name, exact: true }).selectOption(value);
   const picker = page.locator(
@@ -294,6 +354,10 @@ try {
     const startButton = await button("Set up with my AI agent").boundingBox();
     assert(startButton && startButton.y + startButton.height <= 700);
     await click("Mac + Linux server");
+    await click("I already have Linux");
+    await fits();
+    await shot("linux-" + width);
+    await click("Enter an SSH address instead");
     await host.fill("a".repeat(255));
     await fits();
     await click("Set up with my AI agent");

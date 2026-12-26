@@ -53,6 +53,13 @@ struct UnifiedTest {
     }
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    try await click("Mac + Linux server")
+    try await click("I already have Linux")
+    try await click("Save pairing helper")
+    try await wait(dashboard, for: "document.body.innerText.includes('Code from the laptop')")
+    let script = try String(contentsOf: helper.home.appendingPathComponent("logios-pair.py"), encoding: .utf8)
+    precondition(script.contains("ssh-ed25519") && !script.contains("PRIVATE KEY"))
+    try await click("This Mac")
     try await click("Set up with my AI agent")
     try await wait(dashboard, for: "document.body.innerText.includes('What would you like AI to help with?')")
     try await wait(dashboard, for: "!!document.querySelector('option[value=chatgpt]')")

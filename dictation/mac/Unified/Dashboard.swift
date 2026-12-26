@@ -56,6 +56,8 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       config.applicationNameForUserAgent = "LogiosMac/1"
+      config.userContentController.addScriptMessageHandler(
+        ServerSetup(dashboard: self), contentWorld: .page, name: "linuxSetup")
       let view = WKWebView(frame: .zero, configuration: config)
       view.navigationDelegate = self
       view.uiDelegate = self
@@ -126,6 +128,14 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
   static func isDashboard(_ url: URL, port: Int?) -> Bool {
     port != nil && url.port == port && url.host == "127.0.0.1" && url.scheme == "http"
       && url.user == nil && url.password == nil
+  }
+
+  func acceptsSetup(_ message: WKScriptMessage) -> Bool {
+    guard !stopping, child?.isRunning == true, message.webView === web,
+      message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+      let current = web?.url
+    else { return false }
+    return Self.isDashboard(url, port: port) && Self.isDashboard(current, port: port)
   }
 
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async

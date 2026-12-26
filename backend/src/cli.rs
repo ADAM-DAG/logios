@@ -1,7 +1,7 @@
 use super::*;
 use services::{card, custom, managed};
 
-fn input() -> Result<Vec<u8>> {
+pub(super) fn input() -> Result<Vec<u8>> {
     let mut data = vec![];
     std::io::stdin()
         .take(1024 * 1024 + 1)

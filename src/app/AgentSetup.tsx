@@ -17,6 +17,7 @@ import {
 import { Button, Card } from "@/ui";
 import { icons } from "@/lib/services";
 import type { IntegrationItem } from "./Integration";
+import { ServerSetup } from "./ServerSetup";
 import { Example, MachineMap } from "./SetupExamples";
 import {
   aiTools,
@@ -134,6 +135,7 @@ export function AgentSetup({
   open: (id?: string) => void;
   tutorial: () => void;
 }) {
+  const [canPlan, setCanPlan] = useState(true);
   const catalog = tools(items);
   const prepared = prepare(plan, catalog);
   const chosen = effectiveChoices(plan);
@@ -162,17 +164,20 @@ export function AgentSetup({
   }
 
   if (step === "machines") {
-    const invalid = plan.server && !validHost(plan.host);
+    const invalid = plan.server && (!canPlan || !validHost(plan.host));
     return (
       <>
-        <div className="grid md:grid-cols-2 gap-5">
-          <div className="grid gap-3">
+        <div className="grid md:grid-cols-2 gap-5 md:content-start">
+          <div className="grid content-start gap-3">
             <Choice
               icon={Laptop}
               name="This Mac"
               detail="Run tools locally or connect services you already use."
               active={!plan.server}
-              select={() => change(withoutServer(plan, catalog))}
+              select={() => {
+                setCanPlan(true);
+                change(withoutServer(plan, catalog));
+              }}
             />
             <Choice
               icon={Server}
@@ -181,55 +186,35 @@ export function AgentSetup({
               active={plan.server}
               select={() => change({ ...plan, server: true })}
             />
-            {plan.server && (
-              <label className="grid gap-1.5 pt-1">
-                <span className="font-medium">Server address</span>
-                <input
-                  value={plan.host}
-                  aria-label="SSH host"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  aria-invalid={!!plan.host && invalid}
-                  aria-describedby="host-hint"
-                  placeholder="user@home-server"
-                  className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-2.5"
-                  onChange={(e) =>
-                    change({ ...plan, host: e.target.value.trim() })
-                  }
-                />
-                <span
-                  id="host-hint"
-                  className={
-                    "text-sm " +
-                    (plan.host && invalid ? "text-warn" : "text-t2")
-                  }
-                >
-                  {plan.host && invalid
-                    ? "Enter an SSH alias or user@host without a port, spaces or password."
-                    : "SSH alias or user@host. No passwords."}
-                </span>
-              </label>
-            )}
           </div>
-          <MachineMap server={plan.server} host={invalid ? "" : plan.host} />
+          {plan.server ? (
+            <ServerSetup
+              host={plan.host}
+              update={(host) => change({ ...plan, host })}
+              ready={setCanPlan}
+            />
+          ) : (
+            <MachineMap server={false} host="" />
+          )}
         </div>
-        <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
-          <Button
-            variant="solid"
-            size="md"
-            className="h-12 text-base"
-            disabled={invalid}
-            onClick={() => go("ai")}
-          >
-            <Bot size={19} />
-            Set up with my AI agent
-            <ArrowRight size={16} />
-          </Button>
-          <p className="text-t2">
-            Choose tools, then review what your agent will set up.
-          </p>
-        </div>
+        {(!plan.server || canPlan) && (
+          <div className="grid sm:grid-cols-2 sm:items-center gap-4 pt-2">
+            <Button
+              variant="solid"
+              size="md"
+              className="h-12 text-base"
+              disabled={invalid}
+              onClick={() => go("ai")}
+            >
+              <Bot size={19} />
+              Set up with my AI agent
+              <ArrowRight size={16} />
+            </Button>
+            <p className="text-t2">
+              Choose tools, then review what your agent will set up.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
           <Button variant="ghost" size="md" onClick={tutorial}>
             <BookOpen size={16} />
