@@ -30,7 +30,7 @@ try {
   const page = await browser.newPage({
     userAgent: "Mozilla/5.0 LogiosMac/1",
     viewport: { width: 1100, height: 760 },
-    reducedMotion: "reduce",
+    reducedMotion: "no-preference",
   });
   page.setDefaultTimeout(5000);
   // Do not touch the user's clipboard. Test both outcomes of the copy action.
@@ -88,7 +88,42 @@ try {
     if (overflow.length) await page.screenshot({ path: "build/overflow.png" });
     assert.deepEqual(overflow, []);
   };
+  // Sample the real CSS animation rather than relying on a particular frame rate.
+  await page.addInitScript(() => {
+    window.welcomeMotion = new Set();
+    document.addEventListener("animationstart", (event) => {
+      if (event.target.closest(".welcome-mark, .welcome-title"))
+        window.welcomeMotion.add(event.animationName);
+    });
+  });
   await page.goto(link.href);
+  await heading("Welcome to Logios");
+  await page.waitForFunction(() => !document.querySelector("[data-intro]"));
+  assert.deepEqual(
+    await page.evaluate(() => [...window.welcomeMotion].sort()),
+    ["reveal-cell", "settle-mark", "welcome-in"],
+  );
+  await page.setViewportSize({ width: 390, height: 420 });
+  await click("ChatGPT");
+  const signIn = page.getByRole("link", { name: "Continue with ChatGPT" });
+  await signIn.waitFor();
+  const bounds = await signIn.boundingBox();
+  assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 420);
+  await click("Cancel");
+  await click("Back");
+  await heading("Welcome to Logios");
+  assert.equal(await page.locator("[data-intro]").count(), 0);
+
+  await page.reload();
+  await page.locator("[data-intro]").waitFor({ state: "attached" });
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("[data-intro]").count(), 0);
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await heading("Welcome to Logios");
+  assert.equal(await page.evaluate(() => window.welcomeMotion.size), 0);
+  assert.equal(await page.locator("[data-intro]").count(), 0);
   const pick = (name, value) =>
     page.getByRole("combobox", { name, exact: true }).selectOption(value);
   const picker = page.locator(
@@ -843,6 +878,7 @@ try {
   await page.getByAltText("My first <note> & reminder").waitFor();
   await page.reload();
   await page.getByLabel("Quick note text").waitFor();
+  assert.equal(await page.locator(".welcome-mark").count(), 0);
   await page.getByLabel("Services", { exact: true }).click();
   await click("Setup planner");
   await heading("Welcome to Logios");

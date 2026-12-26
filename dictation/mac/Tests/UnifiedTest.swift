@@ -78,6 +78,7 @@ struct UnifiedTest {
       else { throw AppFailure.generationFailed }
       try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("webkit-" + name + ".png"))
     }
+    try await wait(dashboard, for: "document.querySelector('.welcome-mark') && !document.querySelector('[data-intro]')")
     try await snapshot("start")
     try await click("ChatGPT")
     try await wait(dashboard, for: "document.body.innerText.includes('Continue with ChatGPT')")

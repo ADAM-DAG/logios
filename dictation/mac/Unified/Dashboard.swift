@@ -67,6 +67,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       config.userContentController.addScriptMessageHandler(
         ServerSetup(dashboard: self), contentWorld: .page, name: "linuxSetup")
       let view = WKWebView(frame: .zero, configuration: config)
+      view.underPageBackgroundColor = .black
       view.navigationDelegate = self
       view.uiDelegate = self
       view.allowsBackForwardNavigationGestures = true
@@ -75,6 +76,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
         contentRect: frame,
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
         backing: .buffered, defer: false)
+      panel.backgroundColor = .black
       panel.title = "Logios"
       panel.appearance = NSAppearance(named: .darkAqua)
       panel.minSize = NSSize(width: 390, height: 420)

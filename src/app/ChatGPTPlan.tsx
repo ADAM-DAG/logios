@@ -162,8 +162,8 @@ export function ChatGPTPlan({
       ) : link ? (
         <>
           <p className="text-t2">
-            Allow plan usage in your browser, then return here. Your models stay
-            the same until you save.
+            Approve access to your plan in your browser, then return to Logios.
+            Your models stay the same until you save.
           </p>
           <div className="flex flex-wrap gap-3 items-center">
             <a

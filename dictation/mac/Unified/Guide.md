@@ -6,6 +6,8 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 
 ## Start here
 
+The Logios mark appears on first setup. Click or press a key to skip the animation. With Reduce Motion on, the choices appear immediately.
+
 1. Choose **This Mac** or **Linux server** for new services. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
 2. Choose [ChatGPT, Hermes, Ollama or another provider](#set-up-with-ai), or **Set up manually**. All tools are available without an AI account.
 3. Pick your tools. **Email AI** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.

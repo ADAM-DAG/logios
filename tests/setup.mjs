@@ -95,6 +95,11 @@ try {
   );
   assert.ok(await page.locator("#handoff").isHidden());
   if (!docker) {
+    await page.getByRole("heading", { name: "Welcome to Logios" }).waitFor();
+    await page.waitForFunction(
+      () => !document.body.classList.contains("introducing"),
+    );
+    assert.ok(await page.locator("#welcome-mark").isVisible());
     mkdirSync("build", { recursive: true });
     await page.screenshot({
       path: "build/welcome.png",

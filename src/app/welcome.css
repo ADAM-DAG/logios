@@ -1,0 +1,75 @@
+/* Avoid flashing a loading message on a normal local launch. */
+.setup-connecting {
+  animation: connecting 0.15s 0.55s backwards;
+}
+@keyframes connecting {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-intro] .welcome-mark {
+    animation: settle-mark 0.58s cubic-bezier(0.65, 0, 0.16, 1) 0.47s backwards;
+  }
+  [data-intro] .welcome-mark rect {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: reveal-cell 0.32s var(--ease-out) var(--cell-delay) backwards;
+  }
+  [data-intro]
+    :is(
+      .welcome-title,
+      .welcome-target,
+      .welcome-assistants,
+      .welcome-actions,
+      .welcome-utilities
+    ) {
+    animation: welcome-in 0.42s var(--ease-out) 0.835s backwards;
+  }
+  [data-intro] .welcome-target {
+    animation-delay: 0.89s;
+  }
+  [data-intro] .welcome-assistants {
+    animation-delay: 0.945s;
+  }
+  [data-intro] .welcome-actions,
+  [data-intro] .welcome-utilities {
+    animation-delay: 0.99s;
+  }
+}
+@keyframes reveal-cell {
+  from {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+}
+@keyframes settle-mark {
+  from {
+    transform: translateY(var(--travel)) scale(1.5);
+  }
+}
+@keyframes welcome-in {
+  from {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (max-height: 560px) {
+  .welcome-mark {
+    width: 42px;
+    height: 42px;
+    margin-bottom: 8px;
+  }
+  .welcome-body {
+    padding-block: 4px 16px;
+  }
+  .welcome-title h1 {
+    font-size: 1.75rem;
+  }
+  .welcome-target {
+    margin-block: 14px;
+  }
+}

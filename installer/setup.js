@@ -326,7 +326,9 @@ function showMethod(next) {
       : "Set up Logios on your server"
     : method === "local" && host.existing
       ? "Manage Logios"
-      : "Set up Logios";
+      : host.existing
+        ? "Set up Logios"
+        : "Welcome to Logios";
   $("commandTitle").textContent = agent
     ? "Instructions for your agent"
     : host.shell;
@@ -558,8 +560,20 @@ async function inspect() {
 
     $("check").hidden = $("progress").hidden = $("failure").hidden = true;
     $("stop").disabled = busy = false;
+    document.body.classList.toggle("welcome", !host.remote && !host.existing);
     showMethod(host.remote ? "local" : method);
     select();
+    if (
+      !previous &&
+      document.body.classList.contains("welcome") &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const stop = () => document.body.classList.remove("introducing");
+      document.body.classList.add("introducing");
+      document.addEventListener("keydown", stop, { once: true });
+      document.addEventListener("pointerdown", stop, { once: true });
+      $("setup").addEventListener("animationend", stop, { once: true });
+    }
   } finally {
     $("refresh").disabled = false;
   }
@@ -567,6 +581,8 @@ async function inspect() {
 async function progress() {
   const s = await api("status");
   if (s.stage === "choose") return inspect();
+  document.body.classList.remove("welcome", "introducing");
+  $("refresh").hidden = true;
   $("check").hidden =
     $("setup").hidden =
     $("handoff").hidden =

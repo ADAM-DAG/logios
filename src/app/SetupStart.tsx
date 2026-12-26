@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  Check,
-  ChevronRight,
+  ChevronDown,
   Laptop,
   Server,
   Settings,
@@ -11,18 +10,51 @@ import {
 } from "lucide-react";
 import { motion, MotionConfig } from "motion/react";
 import { Tooltip } from "radix-ui";
-import { page } from "@/lib/motion";
-import { icons } from "@/lib/services";
-import { Button, Card, Mark, Wordmark } from "@/ui";
-import { ProviderIcon } from "@/ui/ProviderIcon";
-import { setupProviders } from "./SetupAssistant";
-import { SetupArt } from "./SetupArt";
+import { page, spring } from "@/lib/motion";
+import { Button, Mark } from "@/ui";
+import { SetupProviders } from "./SetupProviders";
 import { SetupServer } from "./SetupServer";
 import { Machines } from "./Machines";
 import type { AI } from "./Models";
-import { type Plan } from "./agentPlan";
+import type { Plan } from "./agentPlan";
+import "./welcome.css";
+
+function useWelcome(intro: boolean) {
+  const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (
+      !node ||
+      !intro ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const mark = node.querySelector<SVGSVGElement>(".welcome-mark")!;
+    // Start the real mark in the window centre, then move it to its own
+    // position above the title. No second logo or splash screen to dismiss.
+    const bounds = mark.getBoundingClientRect();
+    mark.style.setProperty(
+      "--travel",
+      (node.clientHeight - bounds.height) / 2 - bounds.top + "px",
+    );
+    node.dataset.intro = "";
+    const actions = node.querySelector(".welcome-actions")!;
+    const skip = () => {
+      delete node.dataset.intro;
+      actions.removeEventListener("animationend", skip);
+      window.removeEventListener("keydown", skip);
+      node.removeEventListener("pointerdown", skip);
+    };
+    actions.addEventListener("animationend", skip);
+    window.addEventListener("keydown", skip);
+    node.addEventListener("pointerdown", skip);
+    return skip;
+  }, [intro]);
+  return root;
+}
 
 export function SetupStart({
+  intro,
   plan,
   hosts,
   change,
@@ -35,6 +67,7 @@ export function SetupStart({
   error,
   finish,
 }: {
+  intro: boolean;
   plan: Plan;
   hosts: string[];
   change: (p: Plan) => void;
@@ -47,26 +80,32 @@ export function SetupStart({
   error: string;
   finish: () => void;
 }) {
+  const root = useWelcome(intro);
   const [adding, add] = useState(false);
-  const linux = plan.defaultServer && plan.server;
+  const linux = !!(plan.defaultServer && plan.server);
   function useServer(host: string) {
     change({ ...plan, server: true, host, defaultServer: true });
     add(false);
   }
-  const choices = setupProviders.filter(([id]) => id !== "chatgpt" || ai.plan);
   return (
     <MotionConfig reducedMotion="user">
       <Tooltip.Provider>
         <main
+          ref={root}
           aria-label="Logios setup"
           className="h-full overflow-y-auto px-4 sm:px-7"
         >
           <div className="mx-auto flex min-h-full flex-col max-w-[1080px]">
-            <header className="flex items-center py-4 gap-1">
-              <div className="flex gap-2 items-center mr-auto font-semibold text-lg">
-                <Mark size={22} />
-                <Wordmark />
-              </div>
+            <header className="welcome-utilities flex items-center py-4 gap-1">
+              <Button
+                size="md"
+                className="mr-auto"
+                variant="ghost"
+                onClick={tutorial}
+              >
+                <BookOpen size={16} />
+                Setup tour
+              </Button>
               <Button
                 size="md"
                 variant="ghost"
@@ -85,140 +124,105 @@ export function SetupStart({
               </Button>
             </header>
             <motion.section
-              initial="enter"
+              initial={intro ? false : "enter"}
               animate="center"
               variants={page}
-              custom={1}
-              className="m-auto w-full max-w-[820px] py-3 sm:py-6"
+              custom={-1}
+              className="welcome-body m-auto w-full max-w-[600px] text-center pt-4 pb-8 sm:pb-16"
             >
-              <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">
-                Welcome to Logios
-              </h1>
-              <p className="mt-2 text-t2 text-base">
-                Choose a machine, then pick an assistant or set up your tools
-                yourself.
-              </p>
-              <div className="mt-5 sm:mt-7 grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-9">
-                <section className="min-w-0">
-                  <h2 className="mb-3 text-lg font-medium">
-                    Where should new services run?
-                  </h2>
-                  <Card flush className="overflow-hidden">
-                    <div className="hidden md:block py-4 border-b border-line">
-                      <SetupArt
-                        scene="connect"
-                        device={linux ? "linux" : "mac"}
-                      />
-                    </div>
-                    <div className="divide-y divide-line">
-                      <button
-                        className="flex w-full p-4 gap-3 items-center hover:bg-card-hover"
-                        aria-pressed={!linux}
-                        onClick={() =>
-                          change({ ...plan, defaultServer: false })
-                        }
-                      >
-                        <Laptop size={19} />
-                        This Mac
-                        {!linux && <Check size={17} className="ml-auto" />}
-                      </button>
-                      <button
-                        className="flex w-full p-4 gap-3 items-center hover:bg-card-hover"
-                        aria-label="Linux server"
-                        aria-pressed={!!linux}
-                        onClick={() =>
-                          plan.host && !linux ? useServer(plan.host) : add(true)
-                        }
-                      >
-                        <Server size={19} className="shrink-0" />
-                        <span className="truncate">
-                          {plan.host || "Linux server"}
-                        </span>
-                        {linux ? (
-                          <Check size={17} className="ml-auto shrink-0" />
-                        ) : (
-                          <ChevronRight size={16} className="ml-auto text-t2" />
-                        )}
-                      </button>
-                      {hosts
-                        .filter((h) => h !== plan.host)
-                        .map((h) => (
-                          <button
-                            key={h}
-                            aria-label={h}
-                            className="flex w-full p-4 gap-3 items-center hover:bg-card-hover"
-                            onClick={() => useServer(h)}
-                          >
-                            <Server size={18} className="shrink-0" />
-                            <span className="truncate">{h}</span>
-                            <span className="ml-auto text-t2 text-sm">
-                              Saved
-                            </span>
-                          </button>
-                        ))}
-                    </div>
-                  </Card>
-                  <div className="mt-2 sm:mt-3">
-                    <Machines welcome />
-                  </div>
-                </section>
-                <section className="min-w-0">
-                  <h2 className="mb-3 text-lg font-medium">
-                    Who should help with setup?
-                  </h2>
-                  <Card flush className="divide-y divide-line overflow-hidden">
-                    {choices.map(([id, name, detail]) => {
-                      const Icon = icons[id];
-                      const connected = ai.models.some(
-                        (m) =>
-                          !(ai.needsStarter && m.id === "hermes") &&
-                          m.id.split(":")[0] ===
-                            (id === "ollama" ? "local" : id),
-                      );
+              <Mark
+                reveal
+                size={70}
+                className="welcome-mark mx-auto mb-5 max-sm:size-14"
+              />
+              <div className="welcome-title">
+                <h1 className="text-3xl sm:text-[42px] leading-tight font-semibold tracking-[-0.045em]">
+                  Welcome to Logios
+                </h1>
+                <p className="text-t2 text-balance mt-2 sm:text-lg">
+                  Choose an assistant to set up your tools.
+                </p>
+              </div>
+              <div className="welcome-target my-6 sm:my-8">
+                <div className="flex items-center justify-center flex-wrap gap-y-2 gap-x-4">
+                  <span id="machine-label" className="text-t2 text-sm">
+                    Run new services on
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="machine-label"
+                    className="inline-flex p-1 rounded-lg bg-card border border-line max-w-full"
+                  >
+                    {[false, true].map((server) => {
+                      const Icon = server ? Server : Laptop;
+                      const active = server === linux;
                       return (
                         <button
-                          key={id}
-                          aria-label={name}
-                          onClick={() => assist(id)}
-                          className="group w-full flex gap-4 items-center text-left px-4 py-2.5 sm:py-3.5 hover:bg-card-hover transition-colors"
+                          key={String(server)}
+                          aria-label={server ? "Linux server" : "This Mac"}
+                          aria-pressed={active}
+                          onClick={() =>
+                            server
+                              ? plan.host && !linux
+                                ? useServer(plan.host)
+                                : add(true)
+                              : change({ ...plan, defaultServer: false })
+                          }
+                          className="relative min-w-0 flex justify-center items-center gap-2 h-9 px-3 sm:px-4 text-sm text-t2 hover:text-t1 aria-pressed:text-t1 font-medium transition-colors"
                         >
-                          {id === "chatgpt" ? (
-                            <ProviderIcon
-                              provider="chatgpt"
-                              color="currentColor"
-                              className="size-[21px]"
-                            />
-                          ) : (
-                            <Icon
-                              size={21}
-                              strokeWidth={1.7}
-                              className="shrink-0"
+                          {active && (
+                            <motion.span
+                              layoutId="setup-machine"
+                              transition={spring.snappy}
+                              className="absolute inset-0 rounded-md bg-fill-2"
                             />
                           )}
-                          <span className="flex-1 min-w-0">
-                            <span className="block font-medium">{name}</span>
-                            <span className="block text-t2 text-sm">
-                              {connected ? "Ready to help" : detail}
-                            </span>
+                          <Icon className="relative shrink-0" size={16} />
+                          <span className="relative truncate max-w-36">
+                            {server ? plan.host || "Linux server" : "This Mac"}
                           </span>
-                          <ChevronRight
-                            className="text-t2 group-hover:text-t1 shrink-0"
-                            size={16}
-                          />
+                          {server && (
+                            <ChevronDown
+                              className="relative shrink-0"
+                              size={13}
+                            />
+                          )}
                         </button>
                       );
                     })}
-                  </Card>
-                  <Button
-                    size="md"
-                    className="w-full mt-3 h-11"
-                    onClick={manual}
-                  >
-                    <SlidersHorizontal size={16} />
-                    Set up manually
-                    <ArrowRight size={15} />
-                  </Button>
-                </section>
+                  </div>
+                </div>
+                {hosts.some((h) => h !== plan.host) && (
+                  <div className="flex flex-wrap justify-center items-center gap-1 mt-2">
+                    <span className="text-sm text-t2">Saved servers</span>
+                    {hosts
+                      .filter((h) => h !== plan.host)
+                      .map((h) => (
+                        <Button
+                          key={h}
+                          onClick={() => useServer(h)}
+                          className="max-w-full"
+                        >
+                          <Server size={14} className="shrink-0" />
+                          <span className="truncate">{h}</span>
+                        </Button>
+                      ))}
+                  </div>
+                )}
+              </div>
+              <div className="welcome-assistants grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+                <SetupProviders ai={ai} pick={assist} />
+              </div>
+              <div className="welcome-actions mt-5 flex flex-wrap items-center justify-center gap-1">
+                <Button size="md" variant="ghost" onClick={manual}>
+                  <SlidersHorizontal size={16} />
+                  Set up manually
+                </Button>
+                <span
+                  aria-hidden
+                  className="hidden sm:block h-3.5 border-l border-line-2 mx-1"
+                />
+                <Machines welcome />
               </div>
               {error && (
                 <p role="alert" className="mt-4 text-warn">
@@ -226,12 +230,6 @@ export function SetupStart({
                 </p>
               )}
             </motion.section>
-            <footer className="border-t border-line flex justify-end py-3">
-              <Button size="md" variant="ghost" onClick={tutorial}>
-                <BookOpen size={16} />
-                Setup tour
-              </Button>
-            </footer>
           </div>
         </main>
         {adding && (

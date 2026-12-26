@@ -160,7 +160,12 @@ function Connection({
 export function Setup() {
   const [screen, setScreen] = useState("loading");
   const [agentPlan, setAgentPlan] = useState<Plan>();
-  const [tour, setTour] = useState<TourStart | "suggest" | null>(null);
+  // Enter through the welcome animation only on first run or an explicit replay.
+  // All Back actions return to the same choices immediately.
+  const [route, setTour] = useState<TourStart | "welcome" | "suggest" | null>(
+    null,
+  );
+  const tour = route === "welcome" ? "start" : route;
   const [previous, setPrevious] = useState<TourStart | null>(null);
   const [assistant, setAssistant] = useState("");
   const [provider, setProvider] = useState("");
@@ -264,7 +269,7 @@ export function Setup() {
         return;
       }
       if (!force) {
-        setTour(macApp && !settings && !data.ready ? "start" : null);
+        setTour(macApp && !settings && !data.ready ? "welcome" : null);
       }
       setFirst(!data.ready);
       setItems(data.services);
@@ -292,7 +297,7 @@ export function Setup() {
     }
     function openSetup() {
       if (!macApp || document.querySelector('[role="dialog"]')) return;
-      setTour("start");
+      setTour("welcome");
       setError("");
       void load(true);
     }
@@ -369,6 +374,16 @@ export function Setup() {
     }
   }
   if (screen === "app") return <App />;
+  if (macApp && screen === "loading") {
+    return (
+      <div
+        role="status"
+        className="grid h-full place-items-center text-t2 setup-connecting"
+      >
+        Connecting…
+      </div>
+    );
+  }
   const setup = screen === "services" && macApp ? tour : null;
   const suggesting = setup === "suggest";
   const touring = !suggesting && setup !== "start" && setup;
@@ -574,7 +589,7 @@ export function Setup() {
                 open={showSetting}
                 startTour={(start) => {
                   setError("");
-                  setTour(start);
+                  setTour(start === "start" ? "welcome" : start);
                 }}
               />
             )}
@@ -772,6 +787,7 @@ export function Setup() {
     <>
       {setup === "start" && ai && (
         <SetupStart
+          intro={route === "welcome"}
           plan={plan}
           hosts={hosts}
           change={setAgentPlan}

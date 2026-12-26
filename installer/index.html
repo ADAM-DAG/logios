@@ -17,16 +17,17 @@
         ><span>/ setup</span>
       </div>
       <span id="host"></span>
+      <button id="refresh" hidden>
+        <i data-icon="RefreshCw"></i>Check again
+      </button>
     </header>
     <main>
-      <div id="check" role="status">
-        <i data-icon="LoaderCircle"></i>Checking this machine…
-      </div>
+      <img id="welcome-mark" src="/icon.svg" width="84" height="84" alt="" />
+      <div id="check" role="status">Checking this machine…</div>
       <noscript>Enable JavaScript and reopen the private setup link.</noscript>
       <div id="setup" hidden>
         <div class="heading">
           <h1 id="heading" tabindex="-1">Set up Logios</h1>
-          <button id="refresh"><i data-icon="RefreshCw"></i>Check again</button>
         </div>
         <nav id="routes" aria-label="Setup options">
           <button id="local">

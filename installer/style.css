@@ -2,9 +2,12 @@
   color-scheme: dark;
   color: var(--color-t1);
   background: var(--color-bg);
-  font: var(--text-base) / 1.5 var(--font-sans);
+  font: 1rem / 1.5 var(--font-sans);
   letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
+}
+body {
+  font-size: var(--text-base);
 }
 * {
   box-sizing: border-box;
@@ -77,8 +80,7 @@ header {
   min-height: 52px;
   border-bottom: 1px solid var(--color-line);
   padding: 0 20px;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
 }
 .brand {
   gap: 7px;
@@ -141,7 +143,7 @@ button:disabled {
   color: black;
 }
 #host {
-  grid-column: 3;
+  margin-left: auto;
   text-align: right;
   font-size: var(--text-xs);
   color: var(--color-t2);
@@ -508,8 +510,7 @@ pre {
   padding: 14px;
   margin: 14px 0 18px;
 }
-#progress,
-#check {
+#progress {
   max-width: 640px;
   margin: 6vh auto 0;
 }
@@ -553,11 +554,69 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 #check {
+  position: fixed;
+  inset: calc(50% + 66px) 0 auto;
   justify-content: center;
-  gap: 10px;
   color: var(--color-t2);
+  animation: enter 0.3s var(--ease-out) 0.65s backwards;
 }
-#check svg,
+body:has(#check:not([hidden])) :is(header, .credit) {
+  visibility: hidden;
+}
+#welcome-mark {
+  display: none;
+  margin: 0 auto 10px;
+  /* The mark starts at the centre, then settles above the heading. */
+  --start: translateY(calc(50vh - 52px - 32px - 42px)) scale(1.7);
+}
+body:has(#check:not([hidden])) #welcome-mark {
+  display: block;
+  transform: var(--start);
+}
+.welcome #welcome-mark {
+  display: block;
+}
+.welcome header {
+  border-color: transparent;
+}
+.welcome .brand {
+  display: none;
+}
+.welcome #host {
+  margin: 0 auto 0 0;
+}
+.welcome #setup h1 {
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  letter-spacing: -0.045em;
+}
+.welcome .heading {
+  justify-content: center;
+}
+.welcome #routes {
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 28px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .introducing #welcome-mark {
+    animation: settle 0.5s cubic-bezier(0.65, 0, 0.16, 1) 0.14s backwards;
+  }
+  .introducing :is(header, #setup, #choose, .credit) {
+    animation: welcome-in 0.38s var(--ease-out) 0.51s backwards;
+  }
+}
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    visibility: hidden;
+  }
+}
+@keyframes settle {
+  from {
+    transform: var(--start);
+  }
+}
 .running svg,
 #refresh:disabled svg {
   animation: spin 1.1s linear infinite;
@@ -573,11 +632,12 @@ pre {
 @media (max-width: 800px) {
   header {
     padding: 0 16px;
-    grid-template-columns: 1fr auto;
   }
-  #host {
-    grid-column: 2;
-    grid-row: 1;
+  .brand span {
+    display: none;
+  }
+  #welcome-mark {
+    --start: translateY(calc(50vh - 52px - 22px - 42px)) scale(1.7);
   }
   .brand {
     min-height: 52px;
@@ -636,7 +696,16 @@ pre {
     margin-top: 8px;
   }
 }
+@media (max-width: 560px) {
+  .welcome #routes {
+    width: 100%;
+    margin-bottom: 20px;
+  }
+}
 @media (max-width: 380px) {
+  body:not(.welcome) .brand strong {
+    display: none;
+  }
   #host {
     font-size: 11px;
   }
