@@ -636,7 +636,7 @@ try {
   await code.fill("034567");
   await shot("pair");
   await click("Pair and check");
-  await page.getByText(/Keep AI models/).waitFor();
+  await page.getByText(/Use a subscription or API with Hermes/).waitFor();
   await click("Check again");
   await page.getByText(/Connected over SSH/).waitFor();
   await shot("checked");
