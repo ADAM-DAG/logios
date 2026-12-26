@@ -11,7 +11,7 @@ Choose **This Mac** or **Mac + Linux server**. You can skip setup and open Home 
 ### Set up with AI
 
 1. Choose **Set up with AI** on the first Mac screen or after choosing a Linux target. In Settings, this is **Continue with AI** if a model is available.
-2. Choose ChatGPT, Ollama, Hermes or another compatible provider. Follow the Mac steps or choose **Connect existing**. Sign in privately. For Hermes, use a trusted profile with tools disabled.
+2. Choose ChatGPT, Ollama, Hermes or another compatible provider. Choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing** where available. Sign in privately. For Hermes, use a trusted profile with tools disabled.
 3. Pick a model. Try “Two inboxes with AI summaries”. **Suggest setup** sends the goal and a fixed feature list to that model. Keep personal details and credentials out of the goal. The provider may retain the request or charge for it.
 4. Review the draft. Check only the tasks you want this model to handle. Saving fills those empty defaults. **Review and edit** continues without saving defaults. To replace a saved model, use **Settings → AI defaults**.
 5. Remove unwanted tools or change where they run. Choose **Review plan** to open each connection or install guide. You handle sign-ins, downloads, commands and permissions. You can switch to manual setup at any time.
@@ -57,6 +57,14 @@ On a trusted home network, save logios-pair.py from the Mac app to a writable US
 The Mac saves a dedicated key and the server identity in its private Logios profile. The SSH login persists after setup. To revoke it on Linux, remove only the matching line ending in Logios-<Mac key ID> from ~/.ssh/authorized_keys. Revoke older keys after re-pairing. If the address changes, pair again or use a separately configured SSH alias. Hardware checks are read-only estimates. Check actual disk space and laptop sleep behavior before relying on a server.
 
 To reconnect after quitting, choose **I already have SSH access**, enter the exact paired user@address and check again. A new helper replaces a pending one. If the code expires, rerun the helper before its 30 minutes are up. If the host key changes, stop and check the laptop in person.
+
+## Install Hermes on Linux
+
+1. In **Set up with AI** or **Settings**, choose **Hermes** or **Ollama → Install on server**. Use **Tailscale**, an SSH name or the pairing guide. Check the machine and choose **Review server install**.
+2. Use Python 3.9+ on both computers and Docker 28+ with Compose on Linux. Check the Docker disk and [licenses](../../../LICENSES.md). Enable **Download starter models** only if you want both Qwen models.
+3. Choose **Check install plan**. The Mac sends a temporary installer over SSH. Verify the host before approving **Install Hermes and Ollama**. This creates a separate Logios dashboard on Linux, using loopback port 8787. Existing installations are left alone. Terminal instructions are available on the same screen.
+4. Choose **Save dashboard shortcut**. Keep the **Logios Server** folder private. Double-click **Open Logios.command** in Finder to connect now or later. The shortcut stores the SSH name and needs no saved dashboard ticket. Alternatively choose **Connect by hand**. Keep Terminal open. In the server dashboard, open **AI defaults**, add a model if needed, save and run **Test chat**. A running service alone does not confirm model access.
+5. Your Mac settings stay separate. To use the Mac setup assistant, select an accessible provider on the Mac. Never expose the stack’s internal ports. If the install was interrupted, use **Check server status** before retrying. The shortcut uses `--new-only` for both plan and apply to avoid restarting or reconfiguring an existing stack.
 
 ## Install a new stack only if needed
 

@@ -6,6 +6,8 @@
 
 **Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Extract the combined ZIP, open **Logios.app** and use its menu bar icon. Choose **Set up manually**, [Set up with AI](dictation/mac/Unified/Guide.md#set-up-with-ai) or **Skip setup**. The assistant suggests tools and can save the chat or mail defaults you approve. A discovered model alone no longer enables a task. See the [Mac guide](dictation/mac/Unified/Guide.md) for Tailscale, the per-machine Docker steps, multiple inboxes, recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
 
+**Linux AI from the Mac** — [Install Hermes and Ollama](dictation/mac/Unified/Guide.md#install-hermes-on-linux) directly from either provider screen. This path has been exercised with simulated SSH. Physical pairing, a real Docker install and model downloads still need verification.
+
 This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 
 **Rust dashboard preview** — Extract the ZIP for your processor into a private folder. The dashboard can start offline without a JavaScript runtime or package manager. The Apple silicon build has been run locally. Both Linux builds need runtime testing.

@@ -134,6 +134,8 @@ def plan_install(args):
                     "Docker project already exists. Restore its config or use another instance."
                 )
                 break
+    if existing and getattr(args, "new_only", False):
+        issues.append("Logios is already installed. Connect to it instead.")
     if existing and previous != selected and not args.reconfigure:
         issues.append("Changing installed services requires --reconfigure.")
     if args.starter_models and "ai" not in selected:
@@ -287,6 +289,11 @@ def main(argv):
             "--starter-models", action="store_true", help="Download both Qwen models"
         )
         parser.add_argument(
+            "--new-only",
+            action="store_true",
+            help="Refuse to start or change an existing installation",
+        )
+        parser.add_argument(
             "--reconfigure",
             action="store_true",
             help="Allow changing an existing selection",
@@ -348,7 +355,7 @@ def main(argv):
         if (
             agent
             and args.action not in ("apply", "plan")
-            and (args.services or args.reconfigure or args.starter_models)
+            and (args.services or args.reconfigure or args.starter_models or args.new_only)
         ):
             raise RuntimeError("Use selection flags only with plan and apply.")
         if not args.ssh:

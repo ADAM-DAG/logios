@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/ui";
 import { macApp } from "@/lib/services";
+import { ServerInstall } from "./ServerInstall";
 import { Command } from "./SetupArt";
 import type { IntegrationItem } from "./Integration";
 
@@ -112,6 +113,7 @@ export function ProviderForm({
   install,
   inline,
   existing,
+  host,
 }: {
   item: IntegrationItem & { managed: boolean };
   save: (values: object, method: string) => Promise<void>;
@@ -120,8 +122,10 @@ export function ProviderForm({
   install?: () => void;
   inline?: boolean;
   existing?: boolean;
+  host?: string;
 }) {
   const guide = macApp && !item.managed ? guides[item.id] : undefined;
+  const server = guide && (item.id === "hermes" || item.id === "ollama");
   const [page, show] = useState<number | null>(
     guide && !existing && item.status === "unknown" ? 0 : null,
   );
@@ -143,6 +147,14 @@ export function ProviderForm({
     >
       {guide && (
         <div className="flex gap-2 flex-wrap">
+          {server && (
+            <ServerInstall
+              name={item.name}
+              host={host}
+              disabled={busy}
+              existing={() => show(null)}
+            />
+          )}
           <Button
             size="md"
             disabled={busy}
@@ -337,7 +349,7 @@ export function ProviderForm({
           </div>
         </form>
       )}
-      {install && <InstallButton install={install} />}
+      {install && !server && <InstallButton install={install} />}
     </div>
   );
 }

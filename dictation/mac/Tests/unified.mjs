@@ -43,6 +43,20 @@ try {
   writeFileSync(join(home, "settings.json"), JSON.stringify({
     plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
   }), {mode:0o600});
+  // The actual packaged CLI must target only the checked alias. No network or Docker.
+  writeFileSync(join(home, "ssh"), `#!/bin/sh
+set -eu
+while [ "$#" -gt 2 ]; do shift; done
+[ "$1" = lab ] || exit 10
+/bin/cat >/dev/null
+case "$2" in
+  *"preview plan --port 8787 --services ai --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["ai"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services ai --new-only")
+    echo '{"ok":true,"services":["ai"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Ollama":"up","Hermes":"up"}}' ;;
+  *) exit 11 ;;
+esac
+`, {mode:0o700});
   const proc = spawn(runner, [helper, home], {stdio:"inherit", timeout:90000});
   const [code] = await once(proc, "exit");
   assert.equal(code, 0);

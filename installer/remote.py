@@ -129,6 +129,7 @@ def agent_options(args):
         "services",
         "starter_models",
         "reconfigure",
+        "new_only",
     ):
         value = getattr(args, name, None)
         if value is not None and value is not False:

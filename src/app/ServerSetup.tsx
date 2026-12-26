@@ -291,6 +291,7 @@ export function ServerSetup({
   host,
   update,
   planTools,
+  continueLabel,
   useExisting,
 }: {
   host: string;
@@ -298,6 +299,7 @@ export function ServerSetup({
   setStage: (next: Stage) => void;
   update: (host: string) => void;
   planTools: () => void;
+  continueLabel?: string;
   useExisting: () => void;
 }) {
   const tail = stage === "tailscale";
@@ -719,9 +721,10 @@ export function ServerSetup({
                   disabled={busy}
                   onClick={planTools}
                 >
-                  Choose tools <ArrowRight size={16} />
+                  {continueLabel ?? "Choose tools"} <ArrowRight size={16} />
                 </Button>
               ) : (
+                (!continueLabel || !bridge) &&
                 !blocked &&
                 valid &&
                 !busy && (

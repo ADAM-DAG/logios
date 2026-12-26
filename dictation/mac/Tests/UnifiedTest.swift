@@ -69,6 +69,50 @@ struct UnifiedTest {
     try await click("Hermes")
     try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes')")
     try await snapshot("hermes")
+    func panelButton(_ label: String) async throws {
+      let selector = "Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.includes('\(label)'))"
+      try await wait(dashboard, for: "!!" + selector)
+      _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
+    }
+    try await click("Install on server")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose your server')")
+    try await snapshot("server")
+    try await panelButton("I already have SSH access")
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] input[aria-label=\"SSH host\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const labHost = document.querySelector('[role=dialog] input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(labHost, 'lab');
+      labHost.dispatchEvent(new Event('input', {bubbles:true}));
+      """)
+    try await panelButton("Check connection and hardware")
+    try await panelButton("Review server install")
+    func verifyPlanRequired() async throws {
+      _ = try await dashboard.web?.evaluateJavaScript("""
+        window.blockedInstall = false;
+        window.webkit.messageHandlers.linuxSetup.postMessage({
+          action: "aiInstall", value: "lab", starter: "no"
+        }).then(reply => window.blockedInstall = !!reply.error);
+        void 0
+        """)
+      try await wait(dashboard, for: "window.blockedInstall")
+    }
+    try await verifyPlanRequired()
+    try await panelButton("Check install plan")
+    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes and Ollama')")
+    try await snapshot("server-plan")
+    try await panelButton("Install Hermes and Ollama")
+    try await wait(dashboard, for: "document.body.innerText.includes('Hermes and Ollama are running')")
+    try await verifyPlanRequired()
+    try await panelButton("Save dashboard shortcut")
+    try await wait(dashboard, for: "document.body.innerText.includes('Shortcut saved')")
+    let shortcut = helper.home.appendingPathComponent("Logios Server/Open Logios.command")
+    let shortcutText = try String(contentsOf: shortcut, encoding: .utf8)
+    precondition(shortcutText.contains("logios.py connect --ssh 'lab'"))
+    precondition(FileManager.default.isExecutableFile(atPath: shortcut.path))
+    try await snapshot("server-connected")
+    try await panelButton("Done")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    print("WebKit server install through the packaged installer and fixture SSH passed.")
     try await click("Other provider")
     try await click("Chat and dictation")
     try await snapshot("goal")
@@ -130,11 +174,6 @@ struct UnifiedTest {
     try await click("Review plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Docker setup')")
     try await click("This Mac")
-    func panelButton(_ label: String) async throws {
-      let selector = "Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.includes('\(label)'))"
-      try await wait(dashboard, for: "!!" + selector)
-      _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
-    }
     try await panelButton("Save installer folder")
     try await wait(dashboard, for: "document.body.innerText.includes('Installer saved')")
     let folder = helper.home.appendingPathComponent("Logios Setup")

@@ -6,6 +6,7 @@ import WebKit
 final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
   weak var dashboard: Dashboard?
   private var busy = false
+  private var approvedPlan: AIInstall?
 
   init(dashboard: Dashboard) { self.dashboard = dashboard }
 
@@ -38,6 +39,11 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     catch { return (nil, "Server setup failed") }
   }
 
+  private func validHost(_ value: String) -> Bool {
+    value.count <= 255 &&
+      value.wholeMatch(of: #/(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*/#) != nil
+  }
+
   private func handle(_ message: WKScriptMessage) async throws -> Any? {
     guard let dashboard, dashboard.acceptsSetup(message), !busy,
       let request = message.body as? [String: String], let action = request["action"],
@@ -49,8 +55,45 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     #if !LOGIOS_TEST
     let cancelled = ["error": "Cancelled."]
     #endif
+    let archive = dashboard.companion.executable.deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
     switch action {
-    case "installer":
+    case "aiPlan", "aiInstall", "aiStatus":
+      guard validHost(value),
+        let choice = request["starter"], ["yes", "no"].contains(choice)
+      else { throw AppFailure.generationFailed }
+      let install = AIInstall(host: value, starter: choice == "yes")
+      let previous = approvedPlan
+      approvedPlan = nil
+      guard action != "aiInstall" || previous == install else {
+        return ["error": "Check the install plan again before installing."]
+      }
+      #if !LOGIOS_TEST
+      let alert = NSAlert()
+      if action == "aiInstall" {
+        alert.messageText = "Install Hermes and Ollama on \(value)?"
+        alert.informativeText = "Download and build the Docker images and start a private Logios dashboard on port 8787. "
+          + (install.starter ? "Download both Qwen starter models (several GB)." : "Skip model downloads.")
+      } else {
+        alert.messageText = action == "aiPlan" ? "Check installation on \(value)?" : "Check services on \(value)?"
+        alert.informativeText = "Send the bundled installer over SSH for a temporary check. No services will be started."
+      }
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: action == "aiInstall" ? "Install" : "Check")
+      guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
+      #endif
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      let home = dashboard.companion.home
+      let result = try await Task.detached {
+        try install.run(action: action, archive: archive, home: home)
+      }.value
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      if result["state"] == "ready" { approvedPlan = install }
+      return result
+    case "installer", "shortcut":
+      let shortcut = action == "shortcut"
+      guard !shortcut || validHost(value) else { throw AppFailure.generationFailed }
+      let name = shortcut ? "Logios Server" : "Logios Setup"
       #if LOGIOS_TEST
       let parent = dashboard.companion.home
       #else
@@ -59,20 +102,20 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       picker.canChooseDirectories = true
       picker.canCreateDirectories = true
       picker.allowsMultipleSelection = false
-      picker.message = "Choose where to create a new Logios Setup folder on this Mac."
+      picker.message = shortcut
+        ? "Save a private Logios Server folder with an SSH shortcut to \(value). Open it yourself to connect."
+        : "Choose where to create a new Logios Setup folder on this Mac."
       picker.prompt = "Save Here"
       guard picker.runModal() == .OK, let parent = picker.url else { return cancelled }
       #endif
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
-      let archive = dashboard.companion.executable.deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
-      let folder = parent.appendingPathComponent("Logios Setup", isDirectory: true)
+      let folder = parent.appendingPathComponent(name, isDirectory: true)
       let files = FileManager.default
       do {
         try files.createDirectory(
           at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       } catch {
-        return ["error": "Choose a writable location without an existing Logios Setup folder."]
+        return ["error": "Choose a writable location without an existing \(name) folder."]
       }
       let extract = Process()
       extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -83,8 +126,29 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       guard extract.terminationStatus == 0,
         files.fileExists(atPath: folder.appendingPathComponent("logios.py").path)
       else { return ["error": "Extraction failed. Use the manual steps in a fresh folder."] }
+      var selection = folder
+      if shortcut {
+        // Only a validated SSH name is interpolated. No ticket, key or profile is exported.
+        let script = """
+          #!/bin/sh
+          set -eu
+          cd "$(/usr/bin/dirname "$0")"
+          export PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin
+          for python in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+            if [ -x "$python" ]; then
+              exec "$python" -E -s -B logios.py connect --ssh '\(value)'
+            fi
+          done
+          echo "Install Python 3.9 or later, then reopen this shortcut."
+          exit 1
+
+          """
+        selection = folder.appendingPathComponent("Open Logios.command")
+        try Data(script.utf8).write(to: selection, options: .withoutOverwriting)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: selection.path)
+      }
       #if !LOGIOS_TEST
-      NSWorkspace.shared.activateFileViewerSelecting([folder])
+      NSWorkspace.shared.activateFileViewerSelecting([selection])
       #endif
       return ["saved": "yes"]
     case "export":
@@ -112,13 +176,16 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     case "check", "pair":
       #if LOGIOS_TEST
       // Never open a confirmation or contact a real SSH server in WebKit tests.
+      if action == "check", value == "lab" {
+        return ["host": value, "inventory": ["arch": "x86_64", "available": 16384, "disk": 90,
+          "dockerDisk": true, "cores": 8, "python": true, "docker": "28.1", "compose": true] as [String: Any]] as [String: Any]
+      }
       guard action == "check", value == "workshop" else { throw AppFailure.generationFailed }
       return ["host": value, "issue": "trust"]
       #else
       let alert = NSAlert()
       if action == "check" {
-        guard value.count <= 255,
-          value.wholeMatch(of: #/(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*/#) != nil
+        guard validHost(value)
         else { throw AppFailure.generationFailed }
         alert.messageText = "Check \(value) over SSH?"
         alert.informativeText = "Run a read-only Linux hardware and software check using your SSH configuration."

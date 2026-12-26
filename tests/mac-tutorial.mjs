@@ -70,6 +70,77 @@ try {
   await heading("Set up with AI");
   await shot("assistant");
   await click("Hermes");
+  await page.evaluate(() => {
+    window.installCalls = [];
+    window.webkit = {
+      messageHandlers: {
+        linuxSetup: {
+          postMessage: async (req) => {
+            window.installCalls.push(req);
+            if (req.action === "check")
+              return {
+                host: req.value,
+                inventory: {
+                  arch: "x86_64",
+                  cores: 8,
+                  available: 16384,
+                  disk: 80,
+                  dockerDisk: true,
+                  docker: "28",
+                  compose: true,
+                  python: true,
+                },
+              };
+            if (req.action === "aiPlan")
+              return { state: req.starter === "yes" ? "existing" : "ready" };
+            if (req.action === "aiInstall") return { error: "Cancelled." };
+            throw Error("Unexpected operation");
+          },
+        },
+      },
+    };
+  });
+  await click("Install on server");
+  await heading("Choose your server");
+  await click("Use Tailscale");
+  const serverName = page.getByLabel("SSH host");
+  await serverName.fill("-oFoo");
+  assert(await button("Check connection and hardware").isDisabled());
+  await serverName.fill("ssh sam@workshop");
+  await click("Check connection and hardware");
+  await click("Review server install");
+  await click("Check install plan");
+  assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1)), {
+    action: "aiPlan",
+    value: "sam@workshop",
+    starter: "no",
+  });
+  await click("Install Hermes and Ollama");
+  await page.getByText("Cancelled.", { exact: true }).waitFor();
+  await click("Check install plan");
+  await page.getByLabel(/Download starter models/).check();
+  assert.equal(await button("Install Hermes and Ollama").count(), 0);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await shot("server-small");
+  assert(
+    await page
+      .getByRole("dialog")
+      .evaluate((node) =>
+        Array.from(node.querySelectorAll("div")).every(
+          (el) => el.scrollWidth <= el.clientWidth + 1,
+        ),
+      ),
+  );
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await click("Check install plan");
+  await heading("Logios is already installed");
+  assert.equal(await button("Install Hermes and Ollama").count(), 0);
+  await click("Connect an existing provider");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.evaluate(() => {
+    delete window.webkit;
+  });
+  await page.getByLabel("Server URL").waitFor();
   await click("Set up on Mac");
   await shot("hermes");
   for (const command of [
@@ -90,6 +161,22 @@ try {
     "http://127.0.0.1:8642",
   );
   await click("Ollama");
+  await click("Install on server");
+  await click("I already have SSH access");
+  await page.getByLabel("SSH host").fill("lab");
+  await click("Plan without checking");
+  await click("Docker setup · lab");
+  await click("Folder ready");
+  await page
+    .getByText(
+      "python3 logios.py agent plan --ssh lab --services ai --port 8787 --new-only",
+      { exact: true },
+    )
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await heading("Hermes + Ollama");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await click("Set up on Mac");
   await click("Next");
   await shot("ollama");
@@ -117,6 +204,13 @@ try {
     .getByRole("button", { name: "Set up on Mac" })
     .click();
   await shot("settings-hermes");
+  await page
+    .locator("#setting-hermes")
+    .getByRole("button", { name: "Install on server" })
+    .click();
+  await heading("Choose your server");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.locator("#setting-hermes > button").click();
   await click("Setup planner");
   // A dashboard without AI can still use any plugin.

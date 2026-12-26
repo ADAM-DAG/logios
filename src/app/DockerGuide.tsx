@@ -18,7 +18,7 @@ import type { setupCommands } from "./agentPlan";
 
 type Stack = ReturnType<typeof setupCommands>[number];
 
-function Installer({ remote }: { remote: boolean }) {
+export function Installer({ remote }: { remote: boolean }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const bridge = (

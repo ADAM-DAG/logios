@@ -146,6 +146,19 @@ class PlanTests(unittest.TestCase):
         env = self.run_cli.call_args.kwargs.get("env") or {}
         self.assertEqual(env.get("LOGIOS_N8N_PORT"), "5680")
 
+    def test_new_only_rechecks_on_apply_and_crosses_ssh(self):
+        flags = ("--services", "ai", "--new-only")
+        self.assertTrue(self.call("plan", *flags)["ok"])
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        self.assertFalse(self.call("apply", *flags)["ok"])
+        self.assertFalse(self.call("plan", *flags)["ok"])
+        self.assertFalse(self.call("apply", "--services", "core", "--reconfigure", "--new-only")["ok"])
+        self.assertFalse(self.call("status", "--new-only")["ok"])
+        self.run_cli.assert_not_called()
+        with patch("installer.remote.transfer", return_value=("rev", {"ok": True})) as transfer:
+            self.call("apply", "--ssh", "workshop", *flags)
+            self.assertEqual(remote.agent_options(transfer.call_args.args[1]), ["apply", *flags])
+
     def test_no_silent_reconfiguration(self):
         self.checks.return_value.update(existing=True, selected=["ai"])
         self.assertEqual(self.call("plan")["services"], ["ai"])

@@ -61,12 +61,14 @@ function Connection({
   inline,
   install,
   existing,
+  host,
 }: {
   item: Service;
   refresh: () => Promise<void>;
   n8nPort?: number;
   inline?: boolean;
   existing?: boolean;
+  host?: string;
   install?: () => void;
 }) {
   const [open, setOpen] = useState(() => selectedSection() === item.id);
@@ -95,6 +97,7 @@ function Connection({
       item={item}
       inline={inline}
       existing={existing}
+      host={host}
       install={install}
       save={save}
       busy={busy}
@@ -534,6 +537,7 @@ export function Setup() {
                         />
                       ) : (
                         <Connection
+                          host={plan.server ? plan.host : ""}
                           existing={plan.choices[item.id] === "existing"}
                           key={item.id}
                           item={item}
@@ -631,6 +635,7 @@ export function Setup() {
               item && (
                 <Connection
                   inline
+                  host={plan.server ? plan.host : ""}
                   key={item.id}
                   item={item}
                   refresh={() => load(true)}
