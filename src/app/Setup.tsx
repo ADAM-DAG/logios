@@ -1,3 +1,4 @@
+import { MailboxSettings, type Mailbox } from "./MailboxSettings";
 import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
@@ -19,13 +20,7 @@ import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
 type Service = IntegrationItem & {
-  mailboxes?: {
-    id: string;
-    label: string;
-    user: string;
-    online: boolean;
-    sending: boolean;
-  }[];
+  mailboxes?: Mailbox[];
   managed: boolean;
   needsKey?: boolean;
 };
@@ -40,7 +35,7 @@ const keywords: Record<string, string> = {
   vikunja: "tasks deadlines",
   homeassistant: "smart home sensors devices",
   compatible: "LM Studio llama.cpp",
-  mail: "imap smtp inbox",
+  mail: "imap smtp inbox gmail icloud fastmail",
   speech: "voice audio",
   ollama: "local models",
   n8n: "workflow automation",
@@ -63,7 +58,7 @@ function Connection({
   n8nPort,
 }: {
   item: Service;
-  refresh: () => void;
+  refresh: () => Promise<void>;
   n8nPort?: number;
 }) {
   const [open, setOpen] = useState(() => selectedSection() === item.id);
@@ -85,7 +80,7 @@ function Connection({
     setError("");
     try {
       await change(path, values, method);
-      setOpen(item.id === "mail");
+      setOpen(false);
       refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -134,7 +129,14 @@ function Connection({
           <ChevronRight className={open ? "rotate-90" : ""} size={14} />
         </span>
       </button>
-      {open && (
+      {open && mail && (
+        <MailboxSettings
+          boxes={item.mailboxes ?? []}
+          change={change}
+          refresh={refresh}
+        />
+      )}
+      {open && !mail && (
         <form
           className="grid gap-3 px-5 pb-5"
           onSubmit={(e) => {
@@ -198,125 +200,32 @@ function Connection({
               connection clears its saved defaults.
             </p>
           )}
-          {mail ? (
-            <>
-              {item.mailboxes?.map((box) => (
-                <div
-                  key={box.id}
-                  className="flex items-center justify-between gap-2 border-b border-line pb-3"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate">{box.label}</div>
-                    <div className="truncate text-xs text-t2">
-                      {box.online ? "Online" : "Offline"} ·{" "}
-                      {box.sending ? "SMTP configured" : "Read only"} ·{" "}
-                      {box.user}
-                    </div>
-                  </div>
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Disconnect " +
-                            box.user +
-                            "? Saved drafts stay on the server.",
-                        )
-                      )
-                        void save({}, "DELETE", "mailboxes/" + box.id);
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              ))}
-              <h3 className="font-medium">Add or update an inbox</h3>
-              <p className="text-sm text-t2">
-                Read the latest 25 messages per inbox. Logios leaves your mail
-                flags unchanged.
-              </p>
-              <input
-                className={field}
-                name="label"
-                aria-label="Mailbox label"
-                placeholder="Label, e.g. Work"
-              />
-              <input
-                required
-                className={field}
-                name="host"
-                aria-label="IMAP host"
-                placeholder="IMAP host · port 993"
-              />
-              <input
-                required
-                className={field}
-                name="user"
-                aria-label="Username"
-                autoComplete="username"
-                placeholder="Your email address"
-              />
-            </>
-          ) : (
-            <input
-              className={field}
-              defaultValue={item.target?.url}
-              required={!localWorkflows}
-              type="url"
-              aria-label="Server URL"
-              placeholder={
-                item.id === "compatible"
-                  ? "http://host.docker.internal:1234/v1"
-                  : localWorkflows
-                    ? "Bundled n8n server"
-                    : "https://service.example.org"
-              }
-              name="url"
-            />
-          )}
+          <input
+            className={field}
+            defaultValue={item.target?.url}
+            required={!localWorkflows}
+            type="url"
+            aria-label="Server URL"
+            placeholder={
+              item.id === "compatible"
+                ? "http://host.docker.internal:1234/v1"
+                : localWorkflows
+                  ? "Bundled n8n server"
+                  : "https://service.example.org"
+            }
+            name="url"
+          />
           <input
             className={field}
             type="password"
             autoComplete="new-password"
             name="secret"
-            required={mail || localWorkflows}
+            required={localWorkflows}
             aria-label="Credential"
             placeholder={
-              mail
-                ? "App password"
-                : localWorkflows
-                  ? "n8n API key"
-                  : "API key, if required"
+              localWorkflows ? "n8n API key" : "API key, if required"
             }
           />
-          {mail && (
-            <details>
-              <summary className="cursor-pointer text-sm text-t2">
-                Outgoing mail · optional
-              </summary>
-              <div className="mt-3 grid gap-2">
-                <input
-                  name="smtpHost"
-                  className={field}
-                  placeholder="SMTP host · port 465"
-                  aria-label="SMTP host"
-                />
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  name="smtpSecret"
-                  className={field}
-                  placeholder="Same password as IMAP by default"
-                  aria-label="SMTP password"
-                />
-                <p className="text-sm text-t2">
-                  Enter your email as the IMAP username. Only a trusted iPhone
-                  can send replies. Saving tests the connection without sending
-                  a message.
-                </p>
-              </div>
-            </details>
-          )}
           <p className="text-xs text-t3">
             Saved on this server. Use only a server you trust.
           </p>
@@ -329,7 +238,7 @@ function Connection({
             <Button disabled={busy} type="submit" variant="solid" size="md">
               {busy ? "Checking…" : "Test and save"}
             </Button>
-            {!mail && !item.managed && item.status !== "unknown" && (
+            {!item.managed && item.status !== "unknown" && (
               <Button
                 disabled={busy}
                 size="md"

@@ -52,7 +52,13 @@ export function smtpFor(draft) {
 export async function connectMail(input, settings) {
   const id = accountId(settings);
   const old = accounts().find((a) => accountId(a) === id);
-  if (!old && accounts().length >= 20) throw Error();
+  function validateSave() {
+    const exists = accounts().some((a) => accountId(a) === id);
+    if (input.createOnly && exists) throw Error();
+    if (input.updateId && (!exists || input.updateId !== id)) throw Error();
+    if (!exists && accounts().length >= 20) throw Error();
+  }
+  validateSave();
   settings.label = String(input.label || settings.user).slice(0, 100);
   await inbox(settings);
   if (input.smtpHost) {
@@ -83,6 +89,7 @@ export async function connectMail(input, settings) {
     }
     settings.smtp = smtp;
   } else if (old?.smtp) settings.smtp = old.smtp;
+  validateSave();
   state.accounts = [...accounts().filter((a) => accountId(a) !== id), settings];
   delete state.plugins.mail;
   state.digest = null;

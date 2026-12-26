@@ -7,6 +7,13 @@ import {
   ChevronRight,
   ExternalLink,
   KeyRound,
+  Network,
+  Cpu,
+  MemoryStick,
+  HardDrive,
+  CircleCheck,
+  CircleAlert,
+  PlugZap,
   Laptop,
   Server,
 } from "lucide-react";
@@ -19,12 +26,13 @@ import {
   UbuntuGuide,
   type ServerStage as Stage,
 } from "./ServerGuide";
+import { SetupArt, Command } from "./SetupArt";
 import { validHost } from "./agentPlan";
 
 type Inventory = {
   arch: string;
-  cores: number;
-  memory: number;
+  cores: number | null;
+  memory: number | null;
   available: number | null;
   disk: number;
   dockerDisk: boolean;
@@ -55,6 +63,8 @@ const tasks = {
   linux:
     "Help me prepare my Linux laptop for Logios. If you have local access on the laptop, check Python 3, OpenSSH and the private network. Offer to install missing prerequisites with approval. Otherwise guide me locally. I will transfer and run the Logios helper myself.",
   code: "Help me troubleshoot local pairing. Check that the computers share a trusted network, local network access is allowed and UDP 43726 can reach the Mac. I will verify the key ID, run the helper and enter the code myself.",
+  tailscale:
+    "Help me connect to my Linux computer over my existing tailnet. Verify MagicDNS or the Tailscale IPv4 address, SSH access and the host key. Never change access rules, expose ports or ask for sign-in links.",
   ssh: "Help me find my Linux username and private address, verify the SSH host fingerprint on the laptop and test key-based access. Guide me locally if you cannot connect.",
 };
 
@@ -77,13 +87,14 @@ function AgentTask({
           "Get step-by-step help with booting the USB and choosing installation options.",
         linux: "Ask your agent to check Python and SSH on the laptop.",
         code: "Ask your agent to troubleshoot the network. Keep the code private.",
+        tailscale: "Check Tailscale and SSH access on both machines.",
         ssh: "Ask your agent to find the address and check SSH access.",
       }[stage];
   const task = report
     ? "Check Python 3.9+, Docker Engine 28+, Compose, available RAM, actual Docker disk space and sleep settings. Recommend which services fit. Explain any missing prerequisites, costs and permissions first. After my approval, fix only agreed prerequisites, then verify them. Docker group membership grants root-level access. Leave service installation until I choose my tools."
     : tasks[stage];
   const target =
-    stage === "ssh" && validHost(host)
+    (stage === "ssh" || stage === "tailscale") && validHost(host)
       ? "Target only " +
         host +
         ". Use the bundled Logios-Setup.zip from my running Logios.app. Extract privately and read AGENTS.md. Use --ssh " +
@@ -143,70 +154,108 @@ function AgentTask({
 }
 
 function Findings({ data: d }: { data: Inventory }) {
-  const small = !d.available || d.available < 12288 || d.disk < 20;
+  const small = !d.available || d.available < 12288 || !d.disk || d.disk < 20;
   const supported = ["x86_64", "aarch64"].includes(d.arch);
-  const missing = [
-    !d.python && "Python 3.9+",
-    !(parseInt(d.docker) >= 28) && "Docker Engine 28+ access",
-    !d.compose && "Docker Compose",
-  ].filter(Boolean);
+  const docker = parseInt(d.docker) >= 28 && d.compose;
+  const stats = [
+    { Icon: Cpu, label: "CPU cores", value: d.cores ?? "Unknown" },
+    {
+      Icon: MemoryStick,
+      label: "Available RAM",
+      value:
+        d.available == null
+          ? "Unknown"
+          : (d.available / 1024).toFixed(1) + " GB",
+    },
+    {
+      Icon: HardDrive,
+      label: d.dockerDisk ? "Docker free" : "Home free",
+      value: d.disk + " GB",
+    },
+  ];
   return (
-    <div className="grid gap-3 text-sm" role="status">
-      <div className="flex items-center gap-2 font-medium">
-        <Check size={17} /> Connected over SSH
-      </div>
-      <dl className="grid grid-cols-3 gap-3">
-        {[
-          ["CPU cores", d.cores],
-          [
-            "Available RAM",
-            d.available == null
-              ? "Unknown"
-              : (d.available / 1024).toFixed(1) + " GB",
-          ],
-          [d.dockerDisk ? "Docker free" : "Home free", d.disk + " GB"],
-        ].map(([label, value]) => (
-          <div key={label} className="grid">
-            <dt className="text-t2">{label}</dt>
-            <dd className="text-lg font-medium">{value ?? "Unknown"}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="text-t2 [overflow-wrap:anywhere]">
-        {d.arch} ·{" "}
-        {d.memory ? (d.memory / 1024).toFixed(1) + " GB RAM" : "RAM unknown"} ·{" "}
-        {d.gpu || "No GPU detected"}
-      </p>
-      <p>
-        {!supported
-          ? "Check Linux architecture support before installing."
-          : small
-            ? "Keep AI models on your Mac or use an existing provider. Try lightweight plugins here."
-            : "The starter stack may fit. Check Docker storage and model requirements before installing."}
-      </p>
-      {missing.length > 0 ? (
-        <p className="text-warn">
-          Check {missing.join(" and ")} before installing.{" "}
-          <a
-            className="underline"
-            href="https://docs.docker.com/engine/install/ubuntu/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Docker setup
-          </a>
-        </p>
-      ) : (
-        <p>Docker {d.docker} and Compose available.</p>
-      )}
-      {(d.battery || d.lid) && (
+    <div className="grid gap-4" role="status">
+      <Card flush className="divide-y divide-line">
+        <dl className="grid grid-cols-3 divide-x divide-line py-4">
+          {stats.map(({ Icon, label, value }) => (
+            <div key={label} className="px-2 sm:px-4">
+              <dt className="flex gap-2 items-center text-t2 text-xs sm:text-sm">
+                <Icon className="max-sm:hidden" size={15} />
+                {label}
+              </dt>
+              <dd className="mt-1 text-base sm:text-xl font-medium tabular-nums">
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <div className="grid gap-3 p-4">
+          {[
+            [d.python, "Python 3.9+"],
+            [docker, "Docker 28+ and Compose"],
+          ].map(([ok, label]) => (
+            <div className="flex gap-2 items-center" key={String(label)}>
+              {ok ? (
+                <CircleCheck size={16} className="text-ok" />
+              ) : (
+                <CircleAlert size={16} className="text-warn" />
+              )}
+              <span className="flex-1">{label}</span>
+              {ok ? (
+                <span className="text-sm text-t2">Ready</span>
+              ) : (
+                <a
+                  className="text-sm underline underline-offset-4"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={
+                    label === "Python 3.9+"
+                      ? "https://www.python.org/downloads/"
+                      : "https://docs.docker.com/engine/install/"
+                  }
+                >
+                  Setup guide ↗
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+      <div className="grid gap-1">
+        <h3 className="font-medium text-lg">
+          {!supported
+            ? "Check Linux compatibility"
+            : small
+              ? "Best for lightweight tools"
+              : "Room for local models"}
+        </h3>
         <p className="text-t2">
-          Keep the laptop plugged in.{" "}
-          {d.lid === "ignore"
-            ? "Check that it stays awake when closed."
-            : "Leave the lid open until you verify sleep settings."}
+          {!supported
+            ? "Confirm support for this CPU before installing."
+            : small
+              ? "Keep AI models on your Mac or use an existing provider."
+              : "Check the model size and Docker storage before downloading."}
         </p>
-      )}
+        {(d.battery || d.lid) && (
+          <p className="flex gap-2 text-sm text-t2 items-center">
+            <PlugZap size={15} className="shrink-0" />
+            Keep the laptop plugged in and check lid sleep settings.
+          </p>
+        )}
+      </div>
+      <details className="text-sm text-t2">
+        <summary className="cursor-pointer">Hardware details</summary>
+        <p className="pt-2 [overflow-wrap:anywhere]">
+          {d.arch} ·{" "}
+          {d.memory ? (d.memory / 1024).toFixed(1) + " GB RAM" : "RAM unknown"}{" "}
+          · {d.gpu || "No GPU detected"}
+        </p>
+        <p>
+          {d.docker ? "Docker " + d.docker : "Docker unavailable"}.{" "}
+          {!d.dockerDisk &&
+            "Free space refers to the home drive. Check the Docker disk separately."}
+        </p>
+      </details>
     </div>
   );
 }
@@ -217,6 +266,12 @@ const paths = [
     Laptop,
     "Set up a spare computer",
     "Install Ubuntu Server from a USB drive.",
+  ],
+  [
+    "tailscale",
+    Network,
+    "Use Tailscale",
+    "Connect by private IP or MagicDNS name.",
   ],
   ["linux", Server, "I already have Linux", "Enable SSH and pair with a code."],
   [
@@ -239,6 +294,8 @@ export function ServerSetup({
   update: (host: string) => void;
   ready: (ok: boolean) => void;
 }) {
+  const tail = stage === "tailscale";
+  const ssh = stage === "ssh" || tail;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -264,7 +321,7 @@ export function ServerSetup({
     setCode("");
     setReport(undefined);
     setStage(next);
-    ready(next === "ssh");
+    ready(next === "ssh" || next === "tailscale");
     if (next !== "ssh") update("");
   }
   async function run(action: "export" | "pair" | "check", value = "") {
@@ -284,7 +341,7 @@ export function ServerSetup({
       if (result.host && validHost(result.host)) {
         found = true;
         update(result.host);
-        setStage("ssh");
+        if (!tail) setStage("ssh");
         setCode("");
         setReport(result.inventory);
       }
@@ -333,7 +390,40 @@ export function ServerSetup({
   const valid = validHost(host);
   return (
     <>
-      {stage !== "ssh" && (
+      {ssh && (
+        <div className="grid gap-3 self-start">
+          <Card className="grid gap-3 py-6">
+            <SetupArt scene={tail ? "tailscale" : "ssh"} connected={!!report} />
+            <div className="flex gap-2 justify-center items-center font-medium">
+              <span
+                className={
+                  "size-2 rounded-full " + (report ? "bg-ok" : "bg-t3")
+                }
+              />
+              {report
+                ? "Connected over SSH"
+                : tail
+                  ? "This Mac to your tailnet"
+                  : "This Mac to Linux"}
+            </div>
+          </Card>
+          <div className="flex justify-between">
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => go("choose")}
+            >
+              <ArrowLeft size={14} /> Change method
+            </Button>
+            {bridge && report && (
+              <Button disabled={busy} onClick={() => run("check", host)}>
+                Check again
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {!ssh && (
         <div className="grid gap-3 self-start">
           <Transfer stage={stage} />
           <div className="flex items-center justify-between">
@@ -364,20 +454,24 @@ export function ServerSetup({
           animate="show"
           className="grid min-w-0 gap-4 md:col-start-2 md:row-span-2 md:row-start-1 content-start"
         >
-          {stage === "ssh" && (
-            <div className="flex justify-between gap-2 items-center">
-              <h2 className="flex gap-2 items-center font-medium text-lg">
-                <Server size={20} />
-                Check the server
-              </h2>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => go("choose")}
-              >
-                Change method
-              </Button>
-            </div>
+          {tail && !report && (
+            <ol>
+              <Action number={1} title="Connect both devices">
+                Sign in to the same tailnet on your Mac and Linux computer.
+                <a
+                  className="text-t1 underline underline-offset-4"
+                  target="_blank"
+                  rel="noreferrer"
+                  href="https://tailscale.com/docs/how-to/quickstart"
+                >
+                  Set up Tailscale ↗
+                </a>
+              </Action>
+              <Action number={2} title="Find the Linux address">
+                Run on Linux. Enter the result on this Mac.
+                <Command value={'echo "$(whoami)@$(tailscale ip -4)"'} />
+              </Action>
+            </ol>
           )}
           {(stage === "usb" || stage === "install") && (
             <UbuntuGuide stage={stage} go={go} />
@@ -442,6 +536,14 @@ export function ServerSetup({
                   Set up SSH keys
                 </a>
               </details>
+              <Button
+                variant="ghost"
+                size="md"
+                disabled={busy}
+                onClick={() => go("tailscale")}
+              >
+                <Network size={16} /> Use Tailscale
+              </Button>
               <Button
                 variant="ghost"
                 size="md"
@@ -530,10 +632,10 @@ export function ServerSetup({
               </Button>
             </>
           )}
-          {stage === "ssh" && (
+          {ssh && (
             <>
               <label className="grid gap-1.5">
-                Server address
+                {tail ? "Linux user and Tailscale address" : "Server address"}
                 <input
                   value={host}
                   disabled={busy}
@@ -543,7 +645,9 @@ export function ServerSetup({
                   spellCheck={false}
                   aria-invalid={!!host && !valid}
                   aria-describedby="host-hint"
-                  placeholder="sam@192.168.1.42"
+                  placeholder={
+                    tail ? "sam@100.101.102.103" : "sam@192.168.1.42"
+                  }
                   className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-2.5"
                   onChange={(e) => {
                     setReport(undefined);
@@ -559,46 +663,86 @@ export function ServerSetup({
                 >
                   {host && !valid
                     ? "Enter an SSH alias or user@host without a port, spaces or password."
-                    : "SSH alias or user@host. No passwords."}
+                    : tail
+                      ? "Use user@100.x.x.x or user@name with MagicDNS."
+                      : "SSH alias or user@host. No passwords."}
                 </span>
               </label>
               {!report && (
                 <details className="text-sm text-t2">
                   <summary className="cursor-pointer">
-                    First time using SSH?
+                    {tail
+                      ? "Check SSH over Tailscale"
+                      : "First time using SSH?"}
                   </summary>
-                  <p className="mt-2">
-                    On Linux, run <code>whoami</code> and{" "}
-                    <code>hostname -I</code> for your username and private
-                    address. For a new connection, compare the fingerprint shown
-                    in Mac Terminal by <code>ssh user@host</code> with the
-                    matching host key on Linux. For ED25519, run{" "}
-                    <code className="[overflow-wrap:anywhere]">
-                      ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-                    </code>{" "}
-                    there. Stop on a mismatch.
-                  </p>
-                  <p className="mt-2">
-                    The check needs key access without a password prompt. To
-                    pair instead, choose Change method → I already have Linux.
-                    For an existing pairing, enter the exact user@address and
-                    check here.
-                  </p>
+                  <div className="grid gap-2 mt-3">
+                    {tail ? (
+                      <p>
+                        Use your existing SSH key over Tailscale. Both devices
+                        must be online and your tailnet must allow SSH on port
+                        22. No router changes or USB pairing needed.
+                      </p>
+                    ) : (
+                      <p>
+                        On Linux, use <code>whoami</code> and{" "}
+                        <code>hostname -I</code> to find your username and
+                        private address.
+                      </p>
+                    )}
+                    {tail && (
+                      <p>
+                        Using{" "}
+                        <a
+                          className="underline"
+                          target="_blank"
+                          rel="noreferrer"
+                          href="https://tailscale.com/docs/features/tailscale-ssh"
+                        >
+                          Tailscale SSH
+                        </a>{" "}
+                        instead? Check your tailnet’s access rules and complete
+                        any sign-in in Terminal. Verify the Tailscale SSH
+                        identity separately from OpenSSH.
+                      </p>
+                    )}
+                    <p>
+                      For OpenSSH, verify the host fingerprint on Linux first.
+                      For ED25519, run
+                    </p>
+                    <Command value="ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" />
+                    {valid && (
+                      <>
+                        <p>
+                          In Mac Terminal, check the fingerprint before
+                          accepting. Stop on a mismatch. After a successful
+                          login, type exit.
+                        </p>
+                        <Command value={"ssh " + host} />
+                      </>
+                    )}
+                    <p>
+                      Logios needs noninteractive access.{" "}
+                      {tail
+                        ? "If the name fails, try your Tailscale IP."
+                        : "For a paired machine, use its exact user@address in Logios. To pair on your home network, choose Change method → I already have Linux."}
+                    </p>
+                  </div>
                 </details>
               )}
+              {tail && !report && (
+                <p className="text-sm text-t2">
+                  Use an existing SSH key or authorized Tailscale SSH.
+                </p>
+              )}
               {report && <Findings data={report} />}
-              {bridge && (
+              {bridge && !report && (
                 <Button
                   size="md"
                   className="h-10"
                   disabled={!valid || busy}
                   onClick={() => run("check", host)}
                 >
-                  {busy
-                    ? "Checking…"
-                    : report
-                      ? "Check again"
-                      : "Check connection and hardware"}
+                  {busy ? "Checking…" : "Check connection and hardware"}
                 </Button>
               )}
             </>

@@ -9,13 +9,22 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 1. Choose **This Mac** to use the dashboard, local tools or any existing service you can reach. Choose **Mac + Linux server** to prepare a second machine. You don’t need an AI account, a coding agent, Node.js or npm. **Skip setup** opens Home immediately.
 2. Choose **Set up manually**. Leave AI tools on **Skip** for a plugins-only setup. Select the plugins you want. To use only notes, choose **Skip setup**. **Walk me through it** is a short tour of notes, shortcuts and connections.
 3. In **Details**, use **Use existing service** for anything already running. A connection does not import data, move an app or install a second copy. Review each destination. Selecting an install here only prepares instructions.
-4. Choose **Review plan**. Under **Manual setup**, open each existing connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. After restarting, **Settings → Setup planner** starts a fresh plan. Saved connections remain. **Settings → Setup tour** reopens the short tutorial.
+4. Choose **Review plan**. Open each existing connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. After restarting, **Settings → Setup planner** starts a fresh plan. Saved connections remain. **Settings → Setup tour** reopens the short tutorial.
 
 The menu bar icon opens your dashboard, proofreading tools and dictation controls. Closing the dashboard window leaves the menu running. The app clears its local chat cache on quit. Pinned notes and connections persist. Choose **Quit Logios** to stop the private dashboard.
 
 ## Add a Linux computer
 
-Choose **Mac + Linux server**. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
+Choose **Mac + Linux server**. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
+
+### Over Tailscale
+
+1. Choose **Use Tailscale**. [Connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Leave public access off.
+2. On Linux, run `echo "$(whoami)@$(tailscale ip -4)"`. Enter that result on the Mac. You can also use your Linux username and MagicDNS name, such as `sam@workshop`.
+3. First connect in Mac Terminal with `ssh sam@workshop` using your own destination. Use existing key access over the tailnet or [authorized Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh). Verify the correct server identity before accepting, complete any private sign-in, then type `exit`.
+4. Choose **Check connection and hardware**. If the check fails, try the Tailscale IP, ensure both devices are online and check Python 3.9+ and noninteractive SSH access. The network connection does not install Docker or expose any dashboard. For a service you already run, choose **Use existing service** and enter its reachable private URL in Settings.
+
+### USB and local pairing
 
 Back up the laptop and USB stick first. Flashing erases the selected stick. Ubuntu can erase the selected laptop disk. Check the device name and capacity before each write. Use a separate writable drive for the pairing helper if the installer stick is read-only.
 
@@ -31,11 +40,19 @@ To reconnect after quitting, choose **I already have SSH access**, enter the exa
 
 Skip this section when reusing an existing service. Docker services have their own dashboard. Bundled Ollama, Hermes and speech are private to the stack. For the Mac menu, use a separately reachable provider or a local option. Do not expose internal ports to make the two dashboards share data.
 
-1. Open **Prepare the installer on this Mac** in Review. In Finder, right-click Logios.app, choose **Show Package Contents** and open **Contents → Resources**. Copy Logios-Setup.zip into a new private folder, extract that copy and open Terminal in the folder containing logios.py. Keep the extracted folder for reconnecting.
+1. In **Review**, choose the machine under **Docker setup**. Choose **Save installer folder** and pick a private location. Logios creates a new **Logios Setup** folder and selects it in Finder. In Terminal type `cd` followed by a space, drag that folder in and press Return. Keep it for reconnecting. If needed, use **Extract by hand** in the guide.
 2. Check Python 3.9+ on the Mac and target, Docker with Compose on each install target and the terms in LICENSES.md. For the full starter stack allow about 20 GB free on the Docker disk and 12 GB available RAM. Optional apps need more. Check laptop sleep settings.
-3. Expand **Docker setup** for one target at a time. Run the displayed commands individually on the Mac. The CLI word `agent` selects JSON output and needs no AI. First run **plan**. Check the host, existing installation flag, services, ports, downloads and issues. If a stack exists, stop and use its saved configuration or connect to its services. For a conflict, change the plan before proceeding. Never change targets to work around an SSH error.
+3. Work through one target at a time. Run the displayed commands individually on the Mac. The CLI word `agent` selects JSON output and needs no AI. First run **plan**. Check the host, existing installation flag, services, ports, downloads and issues. If a stack exists, stop and use its saved configuration or connect to its services. For a conflict, change the plan before proceeding. Never change targets to work around an SSH error.
 4. Only after a successful plan and your approval, run **apply** with the same flags. Check **status** for `running` and `up`. For a partial install, check status and the reported issue first. Repeat the same plan and verify the saved selection before retrying. Keep existing volumes and credentials.
 5. Run **connect** privately. Keep Terminal open for SSH. Claim each new app account and test one feature at a time in that dashboard. Repeat **connect** to reopen it later.
+
+## Add your inboxes
+
+In **Settings → Mail**, choose Gmail, iCloud Mail, Fastmail or manual IMAP. For a manual setup, enter the host without a port. Use a distinct label such as Work, enter your login and app password privately, then choose **Test and save**. The account must allow password-based IMAP over TLS on port 993. OAuth-only accounts are unsupported.
+
+Choose **Add another inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
+
+Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. Sending requires a separately trusted iPhone. Mail AI is a separate choice.
 
 ## Choose AI tools
 

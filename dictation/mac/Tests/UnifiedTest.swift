@@ -53,7 +53,21 @@ struct UnifiedTest {
     }
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    func snapshot(_ name: String) async throws {
+      guard let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
+        let web = dashboard.web else { return }
+      try await Task.sleep(for: .milliseconds(500))
+      let image = try await web.takeSnapshot(configuration: nil)
+      guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+        let png = bitmap.representation(using: .png, properties: [:])
+      else { throw AppFailure.generationFailed }
+      try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("webkit-" + name + ".png"))
+    }
     try await click("Mac + Linux server")
+    try await click("Use Tailscale")
+    try await wait(dashboard, for: "document.body.innerText.includes('Connect over Tailscale')")
+    try await snapshot("tailscale")
+    try await click("Change method")
     try await click("I already have Linux")
     try await click("Save pairing helper")
     try await wait(dashboard, for: "document.body.innerText.includes('Code from the laptop')")
@@ -72,6 +86,36 @@ struct UnifiedTest {
     try await click("Set up tools")
     try await click("Review plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Manual setup')")
+    try await click("Back")
+    try await wait(dashboard, for: "!!document.querySelector('select[aria-label=Gitea]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const tool = document.querySelector('select[aria-label=Gitea]');
+      tool.value = 'mac';
+      tool.dispatchEvent(new Event('change', {bubbles:true}));
+      """)
+    try await click("Review plan")
+    try await wait(dashboard, for: "document.body.innerText.includes('Docker setup')")
+    try await click("This Mac")
+    func panelButton(_ label: String) async throws {
+      let selector = "Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.includes('\(label)'))"
+      try await wait(dashboard, for: "!!" + selector)
+      _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
+    }
+    try await panelButton("Save installer folder")
+    try await wait(dashboard, for: "document.body.innerText.includes('Installer saved')")
+    let folder = helper.home.appendingPathComponent("Logios Setup")
+    let attrs = try FileManager.default.attributesOfItem(atPath: folder.path)
+    precondition(attrs[.posixPermissions] as? Int == 0o700)
+    precondition(FileManager.default.fileExists(atPath: folder.appendingPathComponent("logios.py").path))
+    try await snapshot("installer")
+    try await panelButton("Save installer folder")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose a writable location')")
+    print("Exported the bundled installer privately and refused to overwrite it.")
+    try await panelButton("Folder ready")
+    try await wait(dashboard, for: "document.body.innerText.includes('agent plan --services gitea')")
+    try await snapshot("docker")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("Back")
     try await click("Back")
     try await click("Back")

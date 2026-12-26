@@ -435,7 +435,10 @@ async fn put(a: &App, i: &Input, name: &str) -> Result<Response> {
         );
     }
     if id == "mail" {
-        return mail::connect(a, input).await.map_err(|_| {
+        return mail::connect(a, input).await.map_err(|error| {
+            if error.is::<Problem>() {
+                return error;
+            }
             Problem(
                 422,
                 "Mail connection failed. Check IMAP, SMTP and your app password.".into(),

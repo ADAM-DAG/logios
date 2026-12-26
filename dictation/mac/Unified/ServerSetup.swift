@@ -48,6 +48,43 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     var output: URL?
     let cancelled = ["error": "Cancelled."]
     switch action {
+    case "installer":
+      #if LOGIOS_TEST
+      let parent = dashboard.companion.home
+      #else
+      let picker = NSOpenPanel()
+      picker.canChooseFiles = false
+      picker.canChooseDirectories = true
+      picker.canCreateDirectories = true
+      picker.allowsMultipleSelection = false
+      picker.message = "Choose where to create a new Logios Setup folder on this Mac."
+      picker.prompt = "Save Here"
+      guard picker.runModal() == .OK, let parent = picker.url else { return cancelled }
+      #endif
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      let archive = dashboard.companion.executable.deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
+      let folder = parent.appendingPathComponent("Logios Setup", isDirectory: true)
+      let files = FileManager.default
+      do {
+        try files.createDirectory(
+          at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      } catch {
+        return ["error": "Choose a writable location without an existing Logios Setup folder."]
+      }
+      let extract = Process()
+      extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+      extract.arguments = ["-x", "-k", archive.path, folder.path]
+      extract.standardError = FileHandle.nullDevice
+      try extract.run()
+      extract.waitUntilExit()
+      guard extract.terminationStatus == 0,
+        files.fileExists(atPath: folder.appendingPathComponent("logios.py").path)
+      else { return ["error": "Extraction failed. Use the manual steps in a fresh folder."] }
+      #if !LOGIOS_TEST
+      NSWorkspace.shared.activateFileViewerSelecting([folder])
+      #endif
+      return ["saved": "yes"]
     case "export":
       #if LOGIOS_TEST
       output = dashboard.companion.home.appendingPathComponent("logios-pair.py")

@@ -36,6 +36,8 @@ try {
       },
     });
   });
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.name));
   const button = (name) => page.getByRole("button", { name, exact: true });
   const click = (name) => button(name).click();
   const heading = (name) =>
@@ -74,7 +76,10 @@ try {
   await click("Set up tools");
   await click("Review plan");
   assert.equal(await button("Copy setup plan").isVisible(), false);
-  assert.equal(await page.locator("main[aria-label='Logios setup'] code").count(), 0);
+  assert.equal(
+    await page.locator("main[aria-label='Logios setup'] code").count(),
+    0,
+  );
   await click("Custom plugin");
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
   await click("Resume setup");
@@ -166,11 +171,12 @@ try {
       messageHandlers: {
         linuxSetup: {
           postMessage: async ({ action, value }) => {
+            if (action === "installer") return { saved: "yes" };
             if (action === "export") return { key: "fixture-mac" };
             if (action === "pair" && value !== "034567")
               return { error: "No match." };
             return {
-              host: "sam@192.168.1.42",
+              host: action === "check" ? value : "sam@192.168.1.42",
               inventory: {
                 memory: 8192,
                 available: 4096,
@@ -189,6 +195,16 @@ try {
       },
     };
   });
+  await click("Use Tailscale");
+  await heading("Connect over Tailscale");
+  await page.getByLabel("SSH host").fill("sam@100.101.102.103");
+  await click("Check connection and hardware");
+  await page.getByText(/Connected over SSH/).waitFor();
+  await page.getByLabel("SSH host").fill("sam@workshop.tailnet.ts.net");
+  await shot("tailscale");
+  await click("Check connection and hardware");
+  await page.getByText(/Connected over SSH/).waitFor();
+  await click("Change method");
   await click("I already have Linux");
   await click("Save pairing helper");
   const code = page.getByLabel("Code from the laptop");
@@ -265,11 +281,28 @@ try {
   await click("Review plan");
   await heading("Review your setup");
   await shot("review");
-  await page.getByText("Docker setup · dev@home-server").click();
+  await click("Docker setup · dev@home-server");
+  await click("Save installer folder");
+  await page.getByText(/Installer saved/).waitFor();
+  await shot("folder");
+  await click("Folder ready");
+  await click("Copy");
+  assert.match(
+    await page.evaluate(() => window.copied),
+    /agent plan --ssh dev@home-server/,
+  );
+  assert(await button("Review install").isDisabled());
+  await page.getByRole("dialog").getByRole("checkbox").check();
+  await shot("plan-docker");
+  await click("Review install");
+  await shot("install-docker");
+  await click("Check status");
+  await click("Connect");
   await page
     .getByText("python3 logios.py connect --ssh dev@home-server")
     .waitFor();
   await shot("commands");
+  await click("Back to review");
   await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();
@@ -312,6 +345,7 @@ try {
   assert.equal(await dictation.inputValue(), "ssh");
   await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
+  await click("Change method");
   await click("This Mac");
   await click("Set up manually");
   assert.equal(await dictation.inputValue(), "existing");
@@ -410,7 +444,11 @@ try {
     await click("I already have Linux");
     await fits();
     await shot("linux-" + width);
-    await click("Enter an SSH address instead");
+    await click("Use Tailscale");
+    await page.getByLabel("SSH host").fill("sam@100.101.102.103");
+    await fits();
+    await click("Change method");
+    await click("I already have SSH access");
     await host.fill("a".repeat(255));
     await fits();
     await click("Set up manually");
@@ -432,6 +470,7 @@ try {
     await click("Gitea");
     await click("Back");
     await click("Back");
+    await click("Change method");
     await click("This Mac");
     await click(/Walk me through it/);
     await fits();
@@ -462,6 +501,7 @@ try {
   console.log(
     "Mac tutorial, agent copy and fallback, note persistence, settings, skip and re-entry passed.",
   );
+  assert.deepEqual(pageErrors, []);
 } finally {
   child.stdin.end();
   await browser.close();

@@ -40,6 +40,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
   );
   const commands = [];
   const deliveries = [];
+  let rejectFirstLogin = !!process.env.LOGIOS_MAIL_UI;
   const ports = new Map();
   // The second inbox has no plain-text part, so it exercises HTML conversion.
   const messages = [
@@ -86,6 +87,10 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
         lines.on("line", (line) => {
           const [tag, cmd] = line.split(" ");
           commands.push(cmd);
+          if (cmd === "LOGIN" && rejectFirstLogin) {
+            rejectFirstLogin = false;
+            return send(tag + " NO fixture unavailable");
+          }
           if (cmd === "CAPABILITY") send("* CAPABILITY IMAP4rev1");
           if (cmd === "LIST") send('* LIST (\\HasNoChildren) "/" "INBOX"');
           if (cmd === "EXAMINE") {
@@ -96,7 +101,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
           if (cmd === "FETCH") {
             const mail =
               "Subject: Test\r\nFrom: Alex <alex@example.org>\r\nMessage-ID: <original@example.org>\r\n" +
-              messages.shift();
+              (messages.shift() ?? "Content-Type: text/plain\r\n\r\nUpdated inbox\r\n");
             send(
               '* 1 FETCH (UID 42 FLAGS () ENVELOPE ("Wed, 10 Jun 2026 10:00:00 +0000" "Test" (("Alex" NIL "alex" "example.org")) NIL NIL NIL NIL NIL NIL NIL) BODY[]<0> {' +
                 mail.length +

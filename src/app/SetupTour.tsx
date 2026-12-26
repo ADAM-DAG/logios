@@ -107,7 +107,7 @@ export function SetupTour({
   useEffect(() => {
     scroll.current?.scrollTo(0, 0);
     title.current?.focus({ preventScroll: true });
-  }, [step, guide]);
+  }, [step, serverStage]);
 
   async function pin() {
     if (blocked || !draft.trim() || pinned) return;
@@ -212,9 +212,7 @@ export function SetupTour({
                 ? (step === "plugins" || step === "review"
                     ? "gap-4 py-4 "
                     : "gap-5 py-7 ") +
-                  (step === "configure" || step === "review"
-                    ? "max-w-[720px]"
-                    : "")
+                  (step === "configure" ? "max-w-[720px]" : "")
                 : "max-w-[520px] py-9 sm:py-12 gap-5")
             }
           >
@@ -244,7 +242,13 @@ export function SetupTour({
               tabIndex={-1}
               className="text-2xl sm:text-3xl font-semibold tracking-tight focus-visible:outline-none"
             >
-              {guide ? guideTitles[guide] : titles[step]}
+              {guide
+                ? guideTitles[guide]
+                : step === "machines" && plan.server && serverStage !== "choose"
+                  ? serverStage === "tailscale"
+                    ? "Connect over Tailscale"
+                    : "Connect your Linux server"
+                  : titles[step]}
             </h1>
             {agent && (
               <AgentSetup
