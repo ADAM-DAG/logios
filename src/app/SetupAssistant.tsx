@@ -15,6 +15,7 @@ import { ProviderIcon } from "@/ui/ProviderIcon";
 import { ChatGPTPlan } from "./ChatGPTPlan";
 import type { AI } from "./Models";
 import { prepare, suggestedPlan, type Plan, type Tool } from "./agentPlan";
+import { AgentAdvice } from "./SetupBrief";
 import { SetupArt } from "./SetupArt";
 
 const providers = [
@@ -211,6 +212,7 @@ export function SetupAssistant({
                       </button>
                     );
                   })}
+                <AgentAdvice />
               </div>
               <motion.div
                 key={provider + !!draft}

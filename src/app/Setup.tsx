@@ -16,6 +16,7 @@ import { Preferences, type Options } from "./Preferences";
 import { SetupTour, type TourStart } from "./SetupTour";
 import { ProviderForm } from "./ProviderForm";
 import { ServiceButton, configured } from "./ServiceButton";
+import { AgentSetup } from "./AgentSetup";
 import { SetupAssistant } from "./SetupAssistant";
 import { currentPlan, tools, canInstall, type Plan } from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
@@ -24,7 +25,6 @@ import { App } from "./App";
 type Service = IntegrationItem & {
   mailboxes?: Mailbox[];
   managed: boolean;
-  needsKey?: boolean;
 };
 const keywords: Record<string, string> = {
   custom: "plugin template integration link health json addon",
@@ -140,9 +140,9 @@ function Connection({
 export function Setup() {
   const [screen, setScreen] = useState("loading");
   const [agentPlan, setAgentPlan] = useState<Plan>();
-  const [resume, setResume] = useState(false);
-  const [tour, setTour] = useState<TourStart | null>(null);
-  const [assist, setAssist] = useState(false);
+  const [tour, setTour] = useState<
+    TourStart | "suggest" | "suggestFromSettings" | null
+  >(null);
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
@@ -209,8 +209,7 @@ export function Setup() {
         startLiveSync();
         return;
       }
-      if (!force)
-        setTour(macApp && !settings && !data.ready ? "machines" : null);
+      if (!force) setTour(macApp && !settings && !data.ready ? "tools" : null);
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
@@ -296,7 +295,6 @@ export function Setup() {
       }
       history.replaceState(null, "", "/");
       setTour(null);
-      setAssist(false);
       setFirst(false);
       setScreen("app");
       startLiveSync();
@@ -307,8 +305,9 @@ export function Setup() {
     }
   }
   if (screen === "app") return <App />;
-  const touring = screen === "services" && tour;
-  const helping = screen === "services" && macApp && assist && ai;
+  const setup = screen === "services" && macApp ? tour : null;
+  const suggesting = setup === "suggest" || setup === "suggestFromSettings";
+  const touring = !suggesting && setup;
   const plan = agentPlan ?? currentPlan(ai);
   function installer(item: Service) {
     if (!macApp || configured(item) || !canInstall(item.id)) return;
@@ -323,15 +322,90 @@ export function Setup() {
       setTour("configure");
     };
   }
-  function beginAI(from: TourStart | null) {
-    setTour(from);
-    setAssist(true);
+  function showSettings(id?: string) {
+    setTour(null);
+    setError("");
+    if (id) showSetting(id);
+  }
+  function editor(
+    id: string,
+    navigate: (id: string) => void,
+    saved: () => void,
+  ) {
+    const refresh = () => load(true);
+    if (
+      prefs &&
+      ai &&
+      ["models", "email", "writing", "notifications", "chatgpt"].includes(id)
+    ) {
+      return (
+        <Preferences
+          focus={id === "email" || id === "chatgpt" ? "models" : id}
+          task={
+            id === "email"
+              ? "mail"
+              : id === "models" || id === "chatgpt"
+                ? "chat"
+                : undefined
+          }
+          provider={id === "chatgpt" ? "chatgpt" : plan.choices[id]}
+          ai={ai}
+          options={prefs}
+          openService={(target) =>
+            navigate(target === "models" ? "chatgpt" : target)
+          }
+          change={change}
+          refresh={refresh}
+        />
+      );
+    }
+    const item = items.find((s) => s.id === id);
+    if (!item)
+      return (
+        <p role="alert">
+          This service is unavailable. Try refreshing in Settings.
+        </p>
+      );
+    if (id === "mail")
+      return (
+        <MailboxSettings
+          boxes={item.mailboxes ?? []}
+          change={change}
+          replies={plan.choices.mail === "send"}
+          refresh={refresh}
+        />
+      );
+    const method = plan.choices[id] ?? "setup";
+    if (item.form)
+      return (
+        <Integration
+          item={item}
+          items={items}
+          inline={method}
+          adding={0}
+          preview={!!prefs?.dashboardOnly}
+          save={change}
+          refresh={() => {
+            saved();
+            void refresh();
+          }}
+        />
+      );
+    return (
+      <Connection
+        item={item}
+        inline
+        existing={method === "existing"}
+        host={plan.host}
+        refresh={() => {
+          saved();
+          return refresh();
+        }}
+      />
+    );
   }
   const settingsPage = (
-    <main
-      hidden={!!touring || !!helping}
-      className="h-full overflow-y-auto px-5"
-    >
+    <main hidden={!!setup} className="h-full overflow-y-auto px-5">
       <div
         className={
           "mx-auto " +
@@ -415,14 +489,15 @@ export function Setup() {
             {ai && (
               <SetupGuide
                 items={items}
-                assist={() => beginAI(null)}
+                assist={() => setTour("suggestFromSettings")}
                 ai={ai}
                 first={first}
-                resume={resume}
+                resume={
+                  !!agentPlan && Object.keys(agentPlan.choices).length > 0
+                }
                 open={showSetting}
                 startTour={(start) => {
                   setError("");
-                  setResume(false);
                   setTour(start);
                 }}
               />
@@ -619,15 +694,14 @@ export function Setup() {
   );
   return (
     <>
-      {helping && (
+      {suggesting && ai && (
         <SetupAssistant
-          ai={helping}
+          ai={ai}
           catalog={tools(items)}
           plan={plan}
-          back={() => setAssist(false)}
+          back={() => setTour(setup === "suggest" ? "tools" : null)}
           manual={() => {
-            setAssist(false);
-            setTour("ai");
+            setTour("tools");
           }}
           connect={(provider) => {
             const item = items.find((i) => i.id === provider);
@@ -662,29 +736,35 @@ export function Setup() {
           }}
           accept={(draft) => {
             setAgentPlan(draft);
-            setAssist(false);
             setTour("configure");
           }}
         />
       )}
-      {touring && !helping && (
-        <SetupTour
-          start={touring}
-          items={items}
-          plan={plan}
-          assist={beginAI}
-          change={setAgentPlan}
-          open={(id, fromReview) => {
-            setResume(!!fromReview);
-            setTour(null);
-            setError("");
-            if (id) showSetting(id);
-          }}
-          finish={() => void leave()}
-          busy={busy}
-          error={error}
-        />
-      )}
+      {touring &&
+        (touring === "note" ? (
+          <SetupTour
+            back={() => setTour("tools")}
+            open={showSettings}
+            finish={() => void leave()}
+            busy={busy}
+            error={error}
+          />
+        ) : (
+          <AgentSetup
+            step={touring}
+            go={setTour}
+            items={items}
+            plan={plan}
+            assist={() => setTour("suggest")}
+            tutorial={() => setTour("note")}
+            change={setAgentPlan}
+            settings={() => showSettings()}
+            editor={editor}
+            finish={() => void leave()}
+            busy={busy}
+            error={error}
+          />
+        ))}
       {settingsPage}
     </>
   );

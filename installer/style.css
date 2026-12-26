@@ -172,66 +172,81 @@ h1 {
   font-weight: 500;
   letter-spacing: -0.025em;
 }
-#previous {
-  margin: -10px 0 16px -12px;
+#routes {
+  display: inline-flex;
+  border-radius: var(--radius-lg);
+  padding: 4px;
+  background: var(--color-card);
+  margin-bottom: 22px;
+  max-width: 100%;
 }
-#previous svg {
-  transform: rotate(180deg);
+#routes button {
+  min-height: 36px;
+  padding-inline: 16px;
 }
-.picker {
-  max-width: 520px;
-  margin: clamp(32px, 15vh, 168px) auto 0;
-}
-#targets {
-  margin-top: clamp(0px, 15vh - 38px, 130px);
-}
-.picker h1 {
-  font-size: clamp(22px, 4vw, 26px);
-  text-wrap: balance;
-}
-section h1:focus {
-  outline: none;
-}
-.picker p {
-  margin: 8px 0 24px;
-}
-.picker button {
-  padding: 21px 20px;
-  width: 100%;
-  gap: 16px;
-  border-radius: 0;
-  white-space: normal;
-  text-align: left;
+#routes button[aria-pressed="true"] {
+  background: var(--color-fill-2);
   color: var(--color-t1);
-  font-size: var(--text-lg);
 }
-.picker button + button {
+#tunnel {
+  margin-bottom: 20px;
+}
+#setup h1 {
+  font-size: var(--text-3xl);
+  font-weight: 600;
+}
+#choose footer {
+  background: var(--color-bg);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+.summary {
+  flex: 1;
+  min-width: 0;
+}
+.summary strong {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 3px;
+  overflow-wrap: anywhere;
+}
+#agentServices {
   border-top: 1px solid var(--color-line);
 }
-.picker button > span {
-  flex: 1;
+#destination #agentServices label {
+  display: flex;
+  justify-content: space-between;
 }
-.picker button small {
+#agentServices #agentStarterRow {
+  padding-left: 36px;
   font-size: var(--text-sm);
-  line-height: 1.5;
-  display: block;
-  margin-top: 3px;
 }
-.picker button svg {
-  color: var(--color-t2);
-  width: 18px;
-  height: 18px;
+#hint {
+  overflow-wrap: anywhere;
 }
-.picker button svg:first-child {
-  width: 21px;
-  height: 21px;
-  color: var(--color-t1);
-}
-.picker button:focus-visible {
-  outline-offset: -3px;
-}
-.picker button:active:enabled {
-  transform: none;
+@media (max-width: 560px) {
+  #setup h1 {
+    font-size: var(--text-xl);
+  }
+  #routes {
+    display: flex;
+    margin-bottom: 16px;
+  }
+  #routes button {
+    flex: 1;
+    padding-inline: 4px;
+    font-size: var(--text-xs);
+  }
+  #routes svg {
+    display: none;
+  }
+  .summary {
+    flex-basis: 100%;
+  }
+  #choose footer {
+    position: static;
+  }
 }
 #snippet {
   max-height: 36vh;
@@ -264,9 +279,10 @@ h2 {
   padding: 17px 20px 10px;
 }
 h2 span#count {
+  margin-left: auto;
   font-size: var(--text-sm);
   font-weight: 400;
-  color: var(--color-t3);
+  color: var(--color-t2);
 }
 label,
 summary,
@@ -394,8 +410,7 @@ dd {
 .bad:before {
   background: var(--color-warn);
 }
-#capacity,
-.note p {
+#capacity {
   padding: 0 20px 18px;
 }
 #capacity.warning {
@@ -602,9 +617,7 @@ pre {
     padding-bottom: max(14px, env(safe-area-inset-bottom));
     margin-top: 18px;
   }
-  #hint {
-    flex-basis: 100%;
-  }
+
   footer button {
     flex: 1;
   }
@@ -662,10 +675,6 @@ pre {
 #failure {
   border-top: 1px solid var(--color-line);
   padding: 16px 0;
-}
-main:has(.picker:not([hidden])) .credit {
-  max-width: 520px;
-  margin: 20px auto;
 }
 main:has(#progress:not([hidden])) .credit {
   max-width: 640px;

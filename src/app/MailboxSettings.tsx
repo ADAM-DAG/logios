@@ -39,12 +39,13 @@ const field =
 const caption = "grid min-w-0 gap-1.5 text-sm text-t2";
 
 type Props = {
+  replies?: boolean;
   boxes: Mailbox[];
   change: (path: string, body: object, method: string) => Promise<unknown>;
   refresh: () => Promise<void>;
 };
 
-export function MailboxSettings({ boxes, change, refresh }: Props) {
+export function MailboxSettings({ boxes, change, refresh, replies }: Props) {
   const [form, setForm] = useState<"new" | Mailbox | null>(() =>
     boxes.length ? null : "new",
   );
@@ -136,6 +137,7 @@ export function MailboxSettings({ boxes, change, refresh }: Props) {
       )}
       {form ? (
         <InboxForm
+          replies={replies && form === "new"}
           boxes={boxes}
           editing={form === "new" ? undefined : form}
           busy={busy}
@@ -175,6 +177,7 @@ export function MailboxSettings({ boxes, change, refresh }: Props) {
 }
 
 function InboxForm({
+  replies = false,
   boxes,
   editing,
   busy,
@@ -183,6 +186,7 @@ function InboxForm({
   error,
 }: {
   boxes: Mailbox[];
+  replies?: boolean;
   editing?: Mailbox;
   busy: boolean;
   save: (values: object) => Promise<void>;
@@ -193,7 +197,7 @@ function InboxForm({
   const [custom, setCustom] = useState("");
   const [label, setLabel] = useState(editing?.label ?? "");
   const [user, setUser] = useState(editing?.user ?? "");
-  const [outgoing, setOutgoing] = useState(false);
+  const [outgoing, setOutgoing] = useState(replies);
   const [smtp, setSmtp] = useState("");
   const host = preset || custom.trim().toLowerCase();
   const provider = providers.find((p) => p.host === preset);
@@ -202,7 +206,9 @@ function InboxForm({
   );
   function selectProvider(value: string) {
     choose(value);
-    setOutgoing(false);
+    setOutgoing(
+      replies && providers.find((p) => p.host === value)?.smtp !== "",
+    );
     setSmtp("");
     setCustom("");
   }

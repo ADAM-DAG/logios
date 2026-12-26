@@ -31,6 +31,20 @@ const prompt = (values) => {
   return instructions(plan, prepare(plan, catalog), "55555");
 };
 
+test("Only working, complete services are marked connected", () => {
+  for (const flags of [
+    {},
+    { partial: true },
+    { paused: true },
+    { needsKey: true },
+  ]) {
+    const service = tools([
+      { id: "mail", name: "Mail", status: "up", ...flags },
+    ]).find((t) => t.id === "mail");
+    assert.equal(service.ready, !Object.keys(flags).length);
+  }
+});
+
 test("Plan only installable profiles and deduplicate the AI stack per machine", () => {
   const choices = Object.fromEntries(catalog.map((t) => [t.id, "ssh"]));
   const result = prompt({ choices, host: "home-server", starter: true });

@@ -152,13 +152,7 @@ export function Example({
   );
 }
 
-export function MachineMap({
-  server,
-  host,
-}: {
-  server: boolean;
-  host: string;
-}) {
+export function MachineMap() {
   return (
     <Card className="hidden md:flex flex-col justify-center gap-5 text-center">
       <div className="flex items-center justify-center gap-4 py-3" aria-hidden>
@@ -169,21 +163,13 @@ export function MachineMap({
             size={24}
           />
         </div>
-        {server && (
-          <>
-            <ArrowLeftRight size={26} className="text-t2" />
-            <Server size={64} strokeWidth={1.3} />
-          </>
-        )}
+        <ArrowLeftRight size={26} className="text-t2" />
+        <Server size={64} strokeWidth={1.3} />
       </div>
-      <div className="grid gap-2 [overflow-wrap:anywhere]" aria-live="polite">
-        <p className="font-medium text-lg">
-          {server ? "This Mac + " + (host || "Linux server") : "This Mac"}
-        </p>
+      <div className="grid gap-2">
+        <p className="font-medium text-lg">This Mac + Linux server</p>
         <p className="text-t2">
-          {server
-            ? "Record on your Mac and let the server transcribe."
-            : "Use local models for chat and dictation."}
+          Choose which tools to run on Linux. Each machine keeps its own data.
         </p>
       </div>
     </Card>

@@ -10,7 +10,7 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ### Logios.app for Apple silicon
 
-On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one menu bar app. Quit older copies before launching. Choose **Set up manually** for a machine-by-machine plan, [Set up with AI](dictation/mac/Unified/Guide.md#set-up-with-ai) for an editable suggestion or **Skip setup** to use Home immediately. No AI account or coding agent is required. To reach a Linux host over a private network, choose **Mac + Linux server → Use Tailscale** and follow the [Tailscale steps](dictation/mac/Unified/Guide.md#over-tailscale). Reopen **Settings → Setup planner** anytime. Use **Settings → Dictation & Typo Bouncer** for shortcuts and provider connections. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. The beta is ad hoc signed and has no Apple notarization.
+On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one menu bar app. Quit older copies before launching. Pick the tools you want and choose **Set up tools**. Connect each tool from the list or review a Docker install per machine. [Set up with AI](dictation/mac/Unified/Guide.md#set-up-with-ai) suggests a selection. **Skip setup** opens Home immediately. No AI account or coding agent is required. To reach a Linux host over a private network, choose **Add Linux server → Use Tailscale** and follow the [Tailscale steps](dictation/mac/Unified/Guide.md#over-tailscale). Return through **Settings → Setup planner** or **Resume setup**. Use **Settings → Dictation & Typo Bouncer** for shortcuts and provider connections. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. The beta is ad hoc signed and has no Apple notarization.
 
 ### Mac and Linux dashboard ZIPs
 
@@ -23,10 +23,11 @@ Keep the terminal open and press Control-C to stop. The Rust preview listens on 
 
 ### Full source ZIP
 
-Start by choosing who guides you.
+The launcher opens on this computer. You can switch between three options.
 
-- **Set up manually** asks where Logios should run. Choose **This Mac** (or **This device**) for a local installation. Choose **SSH server** for a [remote Linux server](#on-a-remote-linux-server), including one you reach over Tailscale.
-- **Use my AI agent** gives you instructions to copy into your own coding agent with terminal access to the extracted folder. Leave preferences on **Ask me first** for a guided conversation. The agent asks about your goals, host, models and services and waits for approval before installing. The [agent guide](AGENTS.md) covers verification and recovery.
+- **This Mac** (or **This device**) runs the dashboard locally, with optional Docker services.
+- **SSH server** prepares a command for a [remote Linux server](#on-a-remote-linux-server), including one you reach over Tailscale.
+- **AI agent** gives you instructions to copy into your own coding agent with terminal access to the extracted folder. Leave preferences on **Ask me first** for a guided conversation. The agent asks about your goals, host, models and services and waits for approval before installing. The [agent guide](AGENTS.md) covers verification and recovery.
 
 Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
@@ -37,7 +38,7 @@ Extract the entire ZIP into a folder you can keep. The launcher runs a private s
    python3 logios.py
    ```
 
-3. For manual setup, choose a location, then **Self-hosted server**. Select the core services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. Automations (n8n) and all optional apps start off on new installs. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
+3. Choose **Dashboard only → Start dashboard** to connect existing services. To run services here, choose **Dashboard and services**, select the services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. On a new installation all extras and model downloads start off. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
 4. **Dashboard running** means Logios has started. **Reachable** means a service responded to a health check. Choose **Continue to settings** to see your next steps. On localhost a one-time ticket signs you in. Create each app’s owner account privately on first use. Add an n8n API key to show workflow counts.
 5. For chat, open **AI defaults**. Connect your provider or choose a model in your installed stack. Save your choice, then select **Test chat**. With your approval Logios sends a short fixed prompt in a separate session and checks for the expected reply. Provider fees can apply. The test records the route, model name and time of the last pass. Test photos and dictation separately in **Ask**. First transcription downloads Whisper base.
 6. You can choose **Open dashboard** at any time. The gear reopens Settings with outstanding steps. The **Use my AI agent** button there also works with an existing installation.
@@ -50,7 +51,7 @@ The core stack with starter models needs roughly 20 GB on the Docker host and 12
 
 ## Install optional apps
 
-Open setup locally or [over SSH](#on-a-remote-linux-server). In **Self-hosted server → Optional apps**, choose any combination. **Downloads and licenses** shows the pinned versions. Docker pulls each selected app directly from its publisher. The source ZIP contains no third-party images. You need internet access to install. Check the [terms](LICENSES.md) for your use, particularly for n8n and Vikunja.
+Open setup locally or [over SSH](#on-a-remote-linux-server). In **Dashboard and services → Optional apps**, choose any combination. **Downloads and licenses** shows the pinned versions. Docker pulls each selected app directly from its publisher. The source ZIP contains no third-party images. You need internet access to install. Check the [terms](LICENSES.md) for your use, particularly for n8n and Vikunja.
 
 Use a trusted, single-owner Docker host. Choose **Open** on the completion screen and claim each administrator account immediately. The dashboard also has **Home → Services** shortcuts. For live cards, open **Settings → Your services → Installed**, then complete the prefilled form. Existing connections stay intact until you change them.
 
@@ -140,11 +141,11 @@ To choose alternate local Docker ports before the first installation, open **Sys
 
 ## On a remote Linux server
 
-In the unified Mac beta, choose **Mac + Linux server** to start with a spare computer, an existing Linux installation or a working SSH login. [The Mac guide](dictation/mac/Unified/Guide.md) covers USB setup, temporary pairing, hardware checks, optional agent tasks and revoking access. The new pairing flow has been tested with a simulated Linux console. It still needs a physical laptop test. The command-line path below assumes working SSH.
+In the unified Mac beta, choose **Add Linux server** to start with a spare computer, an existing Linux installation or a working SSH login. [The Mac guide](dictation/mac/Unified/Guide.md) covers USB setup, temporary pairing, hardware checks, optional agent tasks and revoking access. The new pairing flow has been tested with a simulated Linux console. It still needs a physical laptop test. The command-line path below assumes working SSH.
 
 Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
 
-Open the launcher, select **Set up manually → SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
+Open the launcher, select **SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
 
 ```sh
 python3 logios.py remote user@server
@@ -162,7 +163,7 @@ Run `python3 logios.py` from the extracted directory over SSH. On your computer 
 ssh -N -L 8786:127.0.0.1:8786 -L 8787:127.0.0.1:8787 -L 5679:127.0.0.1:5679 user@server
 ```
 
-Keep the tunnel open and open the **private setup link** from the server terminal in your local browser. Choose Self-hosted server. The [dashboard](http://127.0.0.1:8787) and [workflow editor](http://localhost:5679) stay on loopback. Do not expose the setup port to your network. After the first install you only need the dashboard and editor forwards.
+Keep the tunnel open and open the **private setup link** from the server terminal in your local browser. Choose **Dashboard and services**. The [dashboard](http://127.0.0.1:8787) and [workflow editor](http://localhost:5679) stay on loopback. Do not expose the setup port to your network. After the first install you only need the dashboard and editor forwards.
 
 ## Terminal controls
 

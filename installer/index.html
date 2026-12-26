@@ -23,73 +23,27 @@
         <i data-icon="LoaderCircle"></i>Checking this machine…
       </div>
       <noscript>Enable JavaScript and reopen the private setup link.</noscript>
-      <button id="previous" hidden>
-        <i data-icon="ChevronRight"></i><span>Back</span>
-      </button>
-      <section id="welcome" class="picker" hidden>
-        <h1 tabindex="-1">How do you want to set up Logios?</h1>
-        <p>Logios runs on this computer or a server you choose.</p>
-        <div class="card">
-          <button id="manual">
-            <i data-icon="SlidersHorizontal"></i>
-            <span
-              >Set up manually<small
-                >Choose a machine, pick services and configure them
-                yourself.</small
-              ></span
-            >
-            <i data-icon="ChevronRight"></i>
-          </button>
-          <button id="agent">
-            <i data-icon="Bot"></i>
-            <span
-              >Use my AI agent<small
-                >Copy instructions for your coding agent. It will ask what you
-                need and guide you through setup.</small
-              ></span
-            >
-            <i data-icon="ChevronRight"></i>
-          </button>
-        </div>
-      </section>
-      <section id="targets" class="picker" hidden>
-        <h1 tabindex="-1">Where should Logios run?</h1>
-        <p>
-          Choose the machine that will store your data and run your services.
-        </p>
-        <div class="card">
-          <button id="local">
-            <i data-icon="Laptop"></i>
-            <span
-              ><span id="localName">This device</span
-              ><small id="localInfo"></small
-            ></span>
-            <i data-icon="ChevronRight"></i>
-          </button>
-          <button id="remote">
-            <i data-icon="Server"></i>
-            <span
-              >SSH server<small
-                >Set up or reach another machine over SSH or Tailscale.</small
-              ></span
-            >
-            <i data-icon="ChevronRight"></i>
-          </button>
-        </div>
-      </section>
-      <section id="choose" hidden>
+      <div id="setup" hidden>
         <div class="heading">
           <h1 id="heading" tabindex="-1">Set up Logios</h1>
           <button id="refresh"><i data-icon="RefreshCw"></i>Check again</button>
         </div>
+        <nav id="routes" aria-label="Setup options">
+          <button id="local">
+            <i data-icon="Laptop"></i><span id="localName">This device</span>
+          </button>
+          <button id="remote"><i data-icon="Server"></i>SSH server</button>
+          <button id="agent"><i data-icon="Bot"></i>AI agent</button>
+        </nav>
+        <p id="tunnel" hidden>
+          Connected over SSH. Leave the tunnel open while using Logios.
+        </p>
+      </div>
+      <section id="choose" aria-label="Installation" hidden>
         <div class="columns">
           <div class="stack">
             <div class="card" role="radiogroup" aria-label="Installation">
-              <label
-                ><i data-icon="Container"></i
-                ><span>Self-hosted server<small id="docker"></small></span
-                ><input type="radio" name="mode" value="docker"
-              /></label>
+              <h2>What do you need?</h2>
               <label
                 ><i data-icon="LayoutDashboard"></i
                 ><span
@@ -98,31 +52,36 @@
                   ></span
                 ><input type="radio" name="mode" value="preview"
               /></label>
+              <label>
+                <i data-icon="Container"></i>
+                <span>Dashboard and services<small id="docker"></small></span>
+                <input type="radio" name="mode" value="docker" />
+              </label>
             </div>
             <div class="card" id="options">
-              <h2>Core services<span id="count"></span></h2>
+              <h2>Services<span id="count"></span></h2>
               <label
                 ><i data-icon="Boxes"></i
                 ><span
                   >Local AI<small
                     >Start the Hermes gateway and Ollama model server</small
                   ></span
-                ><input type="checkbox" value="ai" checked
+                ><input type="checkbox" value="ai"
               /></label>
               <label id="starterRow"
                 ><i data-icon="Download"></i
                 ><span
-                  >Starter models<small
+                  >Download starter models<small
                     >Download Qwen3 4B for chat and Qwen3-VL 2B for
                     photos</small
                   ></span
-                ><input type="checkbox" id="starter" checked
+                ><input type="checkbox" id="starter"
               /></label>
               <label
                 ><i data-icon="AudioLines"></i
                 ><span
                   >Dictation<small>Transcribe speech with Whisper</small></span
-                ><input type="checkbox" value="voice" checked
+                ><input type="checkbox" value="voice"
               /></label>
               <label
                 ><i data-icon="Network"></i
@@ -142,13 +101,6 @@
                   ></span
                 ><input type="checkbox" id="t3"
               /></label>
-            </div>
-            <div class="card note" id="previewInfo" hidden>
-              <h2>After launch</h2>
-              <p>
-                Use Settings to connect mail, Hermes or a model server. You can
-                add services later.
-              </p>
             </div>
           </div>
           <aside class="stack">
@@ -230,31 +182,34 @@
                     rel="noreferrer"
                     >Docker with Compose</a
                   >
-                  or
+                  for managed services. To build just the dashboard, install
+                  <a href="https://rustup.rs/" target="_blank" rel="noreferrer"
+                    >Rust with Cargo</a
+                  >
+                  and
                   <a
                     href="https://nodejs.org/en/download"
                     target="_blank"
                     rel="noreferrer"
-                    >Node.js 24+</a
+                    >Node.js 24+ with npm</a
                   >.
                 </p>
               </div>
             </details>
-            <p id="tunnel" hidden>
-              Connected over SSH. Leave the tunnel open while using Logios.
-            </p>
           </aside>
         </div>
         <footer>
-          <span id="hint" role="status"></span
-          ><button id="stop" hidden>Stop stack</button
+          <div class="summary" role="status">
+            <strong id="summary"></strong>
+            <p id="hint"></p>
+          </div>
+          <button id="stop" hidden>Stop stack</button
           ><button class="primary" id="install" disabled>
             <span>Install Logios</span><i data-icon="ChevronRight"></i>
           </button>
         </footer>
       </section>
       <section id="handoff" hidden>
-        <div class="heading"><h1 id="method" tabindex="-1"></h1></div>
         <div class="columns">
           <div class="stack">
             <div class="card" id="destination">
@@ -281,19 +236,32 @@
                   spellcheck="false"
                   maxlength="255"
                 /><small
-                  >Use an SSH alias, hostname or Tailscale address.</small
+                  >Enter a saved name, user@host or a Tailscale address.</small
                 ></label
               >
               <label id="profileRow"
                 >Services<select id="profile">
                   <option value="ask">Ask me first</option>
                   <option value="core">Docker dashboard</option>
-                  <option value="full">Full stack</option></select
+                  <option value="full">Full stack</option>
+                  <option value="custom">Choose services</option></select
                 ><small id="fullHint" hidden
                   >Includes starter models, dictation and n8n. Allow 20 GB of
                   disk and 12 GB of RAM.</small
                 ></label
               >
+              <div id="agentServices" hidden>
+                <label>Local AI<input type="checkbox" value="ai" /></label>
+                <label id="agentStarterRow"
+                  >Download starter models<input
+                    type="checkbox"
+                    id="agentStarter"
+                /></label>
+                <label>Dictation<input type="checkbox" value="voice" /></label>
+                <label
+                  >Automations · n8n<input type="checkbox" value="automation"
+                /></label>
+              </div>
               <details id="agentApps" hidden>
                 <summary>
                   <i data-icon="Boxes"></i

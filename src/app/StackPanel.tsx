@@ -217,18 +217,19 @@ export function StackPanel({
           )}
         </>
       )}
-      {!pending && (
-        <DockerGuide stack={stack} tools={tools} remote={remote} manual />
-      )}
+      {!pending && <DockerGuide stack={stack} tools={tools} remote={remote} />}
     </>
   );
 }
 
-export function PlanTarget(props: Props) {
-  const [open, show] = useState(false);
+export function PlanTarget({
+  open,
+  show,
+  ...props
+}: Props & { open: boolean; show: (open: boolean) => void }) {
   const [busy, working] = useState(false);
   const Icon = props.remote ? Server : Laptop;
-  if (!machineBridge()) return <DockerGuide {...props} />;
+
   return (
     <>
       <button
@@ -245,24 +246,28 @@ export function PlanTarget(props: Props) {
         </span>
         <ChevronRight className="text-t2" size={16} />
       </button>
-      <Tooltip.Provider>
-        <Sheet
-          title="Set up tools"
-          open={open}
-          width={490}
-          onOpenChange={(v) => {
-            if (!busy) show(v);
-          }}
-        >
-          <div className="p-5 grid grid-cols-1 gap-4">
-            <StackPanel
-              {...props}
-              working={working}
-              close={() => show(false)}
-            />
-          </div>
-        </Sheet>
-      </Tooltip.Provider>
+      {!machineBridge() ? (
+        <DockerGuide {...props} dialog={{ open, show }} />
+      ) : (
+        <Tooltip.Provider>
+          <Sheet
+            title="Set up tools"
+            open={open}
+            width={490}
+            onOpenChange={(v) => {
+              if (!busy) show(v);
+            }}
+          >
+            <div className="p-5 grid grid-cols-1 gap-4">
+              <StackPanel
+                {...props}
+                working={working}
+                close={() => show(false)}
+              />
+            </div>
+          </Sheet>
+        </Tooltip.Provider>
+      )}
     </>
   );
 }

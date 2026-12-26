@@ -6,7 +6,14 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 
 ## Start here
 
-Choose **This Mac** or **Mac + Linux server**. You can skip setup and open Home immediately. No AI account, coding agent, Node.js or npm is required. Reopen **Settings → Setup planner** anytime.
+1. Pick what you want to use. Search by name or purpose. Selecting **Email AI** includes **Mail**. For a plugins-only setup, just pick the plugins.
+2. Choose **Set up tools**. Each row shows how that tool will work. Choose **Use existing service** if you already have one, or choose Docker on the Mac or a Linux server where available.
+3. Choose **Set up** or **Connect** on a row. Save your changes and choose **Back to setup**. For Docker, **Review** opens the plan for the whole machine. Each machine needs your approval before installation.
+4. Choose **Edit tools** to change your selection or **Open dashboard** to finish. Only saved changes take effect.
+
+**Skip setup** opens Home immediately. No AI account, coding agent, Node.js or npm is required. Choose **Settings → Setup planner** to start again or **Resume setup** to continue a draft. Restarting clears the draft and keeps saved connections.
+
+**Setup tour** covers notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
 
 ### Set up with AI
 
@@ -14,29 +21,21 @@ Choose **This Mac** or **Mac + Linux server**. You can skip setup and open Home 
 2. Choose ChatGPT, Ollama, Hermes or another compatible provider. Choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing** where available. Sign in privately. For Hermes, use a trusted profile with tools disabled.
 3. Pick a model. Try “Two inboxes with AI summaries”. **Suggest setup** sends the goal and a fixed feature list to that model. Keep personal details and credentials out of the goal. The provider may retain the request or charge for it.
 4. Review the draft. Check only the tasks you want this model to handle. Saving fills those empty defaults. **Review and edit** continues without saving defaults. To replace a saved model, use **Settings → AI defaults**.
-5. Remove unwanted tools or change where they run. Choose **Review plan** to open each connection or install guide. You handle sign-ins, downloads, commands and permissions. You can switch to manual setup at any time.
+5. On **Set up your tools**, change where tools run or choose **Edit tools** to adjust the selection. You handle sign-ins, downloads, commands and permissions. You can switch to manual setup at any time.
 
 Logios accepts feature names only. It never runs commands returned by a model. External gateways may have their own tools. If a reply fails, try a short goal or choose tools yourself.
 
-### Set up manually
-
-1. Choose **Set up manually** or **Choose tools** after checking Linux. Leave AI tools on **Skip** for a plugins-only setup.
-2. Pick the plugins you want. Choose **Guide me through setup** to start from scratch or **Use existing service** to reuse a server. Choose **This Mac** or **Linux server** to place new tools together, then adjust individual tools. Nothing installs until you approve the plan.
-3. Choose **Review plan**. Open a connection, enter credentials privately and test it. Choose **Resume setup** in Settings to return to the review. Use **Back** to edit the plan. Restarting clears the draft and keeps saved connections.
-
-**Walk me through it** starts the short tour. Revisit **Settings → Setup tour** for notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
-
 ## Add a Linux computer
 
-Choose **Mac + Linux server**. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
+Choose **Add Linux server**. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
 
 ### Over Tailscale
 
 1. Choose **Use Tailscale**. [Connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Leave public access off.
 2. Paste the login you already use in Mac Terminal, such as `ssh workshop`. Logios keeps the saved name so your SSH settings supply the right username, key and port. You can also enter `sam@workshop` or `sam@100.101.102.103` with your own details. Choose **Find my Tailscale address** for help.
-3. Choose **Check connection and hardware**. Approve the correct target on your Mac. When connected, choose **Choose tools**.
+3. Choose **Check connection and hardware**. Approve the correct target on your Mac. Choose **Use this server**. In the setup list, choose Docker on that server for each tool you want to install there.
 
-Already have private service URLs? **Use existing services** skips the Linux check and changes planned Linux installs to connections. Choose your tools, then enter their addresses in Settings. No SSH login is required for those connections.
+Already have private service URLs? **Use existing services** skips the Linux check. Choose **Use existing service** on each relevant row, then **Connect** to enter its address. No SSH login is required for those connections.
 
 ### If the check stops
 
@@ -78,7 +77,7 @@ Choose **Open existing dashboard** at startup or **Settings → Machines** later
 
 Skip this section when reusing an existing service. Docker services have their own dashboard. Bundled Ollama, Hermes and speech are private to the stack. For the Mac menu, use a separately reachable provider or a local option. Do not expose internal ports to make the two dashboards share data.
 
-Choose a machine under **Review → Docker setup**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Install tools** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.
+Choose **Review** on a Docker row or pick a machine under **Review and install**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Install tools** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.
 
 ### Optional Terminal route
 
@@ -109,7 +108,7 @@ ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect Ch
 
 ## Optional coding agent help
 
-Expand **Get help from my AI agent** for advice on the current step. Keep passwords, pairing codes and the helper file private. For a complete handoff, review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Setup planner** to adjust your choices during this session.
+For advice, choose **Set up with AI → Ask my own AI agent**, pick a topic and copy the task. Keep passwords, pairing codes and the helper file private. For a complete handoff, open **Get help from my AI agent** below your selected tools. Review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Resume setup** to adjust your choices during this session.
 
 ## Services
 

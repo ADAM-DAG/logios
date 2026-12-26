@@ -9,28 +9,53 @@ type Values = Record<string, string>;
 function parse(text: string): Values | null {
   try {
     const data = JSON.parse(text);
-    if (!data || data.format !== version || Object.keys(data).some(
-      (key) => !["format", "name", "mode", "auth", "fields"].includes(key) ||
-        typeof data[key] !== "string",
-    )) return null;
+    if (
+      !data ||
+      data.format !== version ||
+      Object.keys(data).some(
+        (key) =>
+          !["format", "name", "mode", "auth", "fields"].includes(key) ||
+          typeof data[key] !== "string",
+      )
+    )
+      return null;
     const { name, mode, auth, fields } = data;
-    if (!name?.trim() || [...name].length > 60 || /[\u0000-\u001f\u007f]/u.test(name)) return null;
-    if (mode === "link") return auth == null && fields == null ? { name, mode } : null;
+    if (
+      !name?.trim() ||
+      [...name].length > 60 ||
+      /[\u0000-\u001f\u007f]/u.test(name)
+    )
+      return null;
+    if (mode === "link")
+      return auth == null && fields == null ? { name, mode } : null;
     if (!["none", "bearer", "api-key", "token"].includes(auth)) return null;
     if (mode === "health" && fields == null) return { name, mode, auth };
     if (mode !== "json" || !fields) return null;
     const lines = fields.split("\n");
-    if (lines.length > 6 || lines.some((line: string) =>
-      new TextEncoder().encode(line).length > 220 || line.trim().startsWith("=") ||
-      !/^[^=\u0000-\u001f]{1,48}=\s*[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+){0,7}\s*$/u.test(line)
-    )) return null;
+    if (
+      lines.length > 6 ||
+      lines.some(
+        (line: string) =>
+          new TextEncoder().encode(line).length > 220 ||
+          line.trim().startsWith("=") ||
+          !/^[^=\u0000-\u001f]{1,48}=\s*[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+){0,7}\s*$/u.test(
+            line,
+          ),
+      )
+    )
+      return null;
     return { name, mode, auth, fields };
   } catch {
     return null;
   }
 }
 
-export function PluginTemplate({ saved, load }: {
+export function PluginTemplate({
+  saved,
+  load,
+  expanded,
+}: {
+  expanded?: boolean;
   saved?: Values;
   load: (values: Values) => void;
 }) {
@@ -38,7 +63,7 @@ export function PluginTemplate({ saved, load }: {
   const [notice, setNotice] = useState("");
   const { name, mode, auth, fields } = saved ?? {};
   return (
-    <details className="text-sm text-t2">
+    <details className="text-sm text-t2" open={expanded}>
       <summary className="cursor-pointer text-t1">
         {saved ? "Share plugin template" : "Import plugin template"}
       </summary>
@@ -54,22 +79,45 @@ export function PluginTemplate({ saved, load }: {
         spellCheck={false}
         maxLength={16384}
         readOnly={!!saved}
-        value={saved ? JSON.stringify({ format: version, name, mode, auth, fields }, null, 2) : text}
+        value={
+          saved
+            ? JSON.stringify(
+                { format: version, name, mode, auth, fields },
+                null,
+                2,
+              )
+            : text
+        }
         onFocus={(event) => saved && event.target.select()}
-        onChange={(event) => { setText(event.target.value); setNotice(""); }}
+        onChange={(event) => {
+          setText(event.target.value);
+          setNotice("");
+        }}
       />
       {!saved && (
-        <Button type="button" disabled={!text.trim()} onClick={() => {
-          const values = parse(text);
-          if (!values) {
-            setNotice("Invalid template. Only the name, type, authentication method and field mapping are allowed.");
-            return;
-          }
-          load(values);
-          setNotice("Loaded for review. Enter your service address below.");
-        }}>Load template</Button>
+        <Button
+          type="button"
+          disabled={!text.trim()}
+          onClick={() => {
+            const values = parse(text);
+            if (!values) {
+              setNotice(
+                "Invalid template. Only the name, type, authentication method and field mapping are allowed.",
+              );
+              return;
+            }
+            load(values);
+            setNotice("Loaded for review. Enter your service address below.");
+          }}
+        >
+          Load template
+        </Button>
       )}
-      {notice && <p role="status" className="mt-2">{notice}</p>}
+      {notice && (
+        <p role="status" className="mt-2">
+          {notice}
+        </p>
+      )}
     </details>
   );
 }

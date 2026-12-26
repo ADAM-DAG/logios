@@ -1,14 +1,7 @@
 import type { AI } from "./Models";
 import type { IntegrationItem } from "./Integration";
 
-export const agentSteps = [
-  "machines",
-  "ai",
-  "plugins",
-  "configure",
-  "review",
-] as const;
-export type AgentStep = (typeof agentSteps)[number];
+export type AgentStep = "tools" | "configure";
 export type Plan = {
   choices: Record<string, string>;
   server: boolean;
@@ -57,7 +50,7 @@ export function canInstall(id: string) {
 
 const options = {
   setup: "Guide me through setup",
-  alerts: "Choose notification settings",
+  alerts: "Web and service alerts",
   existing: "Use existing service",
   mac: "Docker on this Mac",
   ssh: "Docker on Linux server",
@@ -88,37 +81,42 @@ const special: Record<string, Method[]> = {
 };
 
 export const aiTools = ["models", "email", "writing", "speech"];
-const providers = ["ollama", "hermes", "compatible"];
+export const providers = ["ollama", "hermes", "compatible"];
 export const groups = [
-  { title: "AI providers", ids: providers },
   {
-    title: "Mail and tasks",
-    ids: ["mail", "notifications", "enkrio", "vikunja"],
+    title: "Everyday tools",
+    ids: ["mail", "models", "email", "speech", "writing", "notifications"],
   },
-  { title: "Code and automation", ids: ["github", "gitea", "n8n", "custom"] },
+  {
+    title: "Tasks and code",
+    ids: ["enkrio", "vikunja", "github", "gitea", "n8n", "custom"],
+  },
   {
     title: "Home and servers",
     ids: ["homeassistant", "kuma", "restic", "proxmox"],
   },
+  { title: "AI providers", ids: providers },
 ];
 const shortDescriptions: Record<string, string> = {
   speech: "Type with your voice.",
-  ollama: "Run AI models on your own hardware.",
-  hermes: "Set up an agent or connect a gateway.",
-  compatible: "Use LM Studio, llama.cpp or a hosted AI service.",
+  ollama: "Run models locally.",
+  hermes: "Use an AI agent.",
+  compatible: "LM Studio, llama.cpp or an API.",
   mail: "Connect your IMAP inbox.",
-  github: "See open pull requests for a repository.",
-  gitea: "Track pull requests on your own Git server.",
-  restic: "See when your last backup ran and if it’s overdue.",
-  proxmox: "Check your servers, virtual machines and containers.",
-  homeassistant: "Check devices and sensors around your home.",
-  kuma: "See which sites are down and their recent uptime.",
+  github: "Review open pull requests.",
+  gitea: "Track self-hosted repositories.",
+  restic: "Check your last backup.",
+  proxmox: "Monitor VMs and containers.",
+  homeassistant: "Monitor devices and sensors.",
+  kuma: "Track website uptime.",
   enkrio: "View tasks and checklists.",
-  vikunja: "Keep track of deadlines and overdue tasks.",
+  vikunja: "Track deadlines.",
   n8n: "Check active workflows.",
-  custom: "Add a link, check a service or show data from an API.",
+  custom: "Add a link, check or API card.",
 };
-const order = [...aiTools, ...groups.flatMap((g) => g.ids)];
+const order = [
+  ...new Set([...aiTools, ...providers, ...groups.flatMap((g) => g.ids)]),
+];
 
 export function tools(items: IntegrationItem[]) {
   // Only catalog entries. Saved cards can have private or untrusted names.
@@ -133,7 +131,7 @@ export function tools(items: IntegrationItem[]) {
       id: "email",
       name: "Email AI",
       card: false,
-      detail: "Summarize emails and draft replies.",
+      detail: "Summarize mail and draft replies.",
     },
     {
       id: "writing",
@@ -145,12 +143,12 @@ export function tools(items: IntegrationItem[]) {
       id: "notifications",
       name: "Notifications",
       card: false,
-      detail: "Choose where to receive alerts.",
+      detail: "Get service alerts.",
     },
     ...items
       .filter((item) => !item.id.startsWith("custom-"))
-      .map(({ id, name, form, detail, status, partial }) => ({
-        ready: status === "up" && !partial,
+      .map(({ id, name, form, detail, status, partial, paused, needsKey }) => ({
+        ready: status === "up" && !partial && !paused && !needsKey,
         id,
         name: id === "custom" ? "Custom plugin" : name,
         detail: shortDescriptions[id] ?? form?.detail ?? detail,
