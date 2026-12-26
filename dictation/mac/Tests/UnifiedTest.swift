@@ -25,6 +25,13 @@ struct UnifiedTest {
       if let web = dashboard.web, (try? await web.evaluateJavaScript(condition)) as? Bool == true {
         return
       }
+      // WebKit suspends sheet transitions when the test window is occluded.
+      // Keep this transparent, click-through fixture visible across Spaces.
+      if let panel = dashboard.web?.window, !panel.occlusionState.contains(.visible) {
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.level = .floating
+        panel.orderFrontRegardless()
+      }
       try await Task.sleep(for: .milliseconds(125))
     }
     print("Dashboard condition timed out:", condition)

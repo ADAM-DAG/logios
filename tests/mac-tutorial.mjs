@@ -317,6 +317,7 @@ try {
   await click("Setup planner");
   await heading("Welcome to Logios");
   await click("Set up manually");
+  await heading("Choose your tools");
   assert.equal(await picker.count(), 19);
   assert(await button("Set up tools").isDisabled());
   // Choose only what is needed and configure it without leaving setup.
@@ -939,7 +940,9 @@ try {
               if (req.action === "listStacks") return { hosts: ["lab"] };
               window.runs.push(req);
               if (req.action === "aiPlan") return { state: "ready" };
-              if (req.action === "aiInstall") return { state: "running" };
+              if (req.action === "aiInstall")
+                return { error: "Still starting" };
+              if (req.action === "aiStatus") return { state: "running" };
               throw Error("Unexpected bridge call");
             },
           },
@@ -972,11 +975,18 @@ try {
     );
     await shot("approval");
     await click("Approve and set up");
+    await dialog.getByText("Still starting").waitFor();
+    assert.equal(
+      (await (await page.request.get(link.origin + "/api/chat/models")).json())
+        .routes.chat,
+      "off",
+    );
+    await click("Check status");
     await dialog.getByText(/Approved changes applied/).waitFor();
     const runs = await page.evaluate(() => window.runs);
     assert.deepEqual(
       runs.map((r) => r.action),
-      ["aiPlan", "aiInstall"],
+      ["aiPlan", "aiInstall", "aiStatus"],
     );
     assert.ok(
       runs.every(
