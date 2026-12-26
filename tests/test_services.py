@@ -55,6 +55,22 @@ class ServiceTests(unittest.TestCase):
             self.assertNotIn("private-marker", " ".join(cmd))
             self.assertEqual(json.loads(run.call_args.kwargs["input"]), data)
 
+    def test_ssh_connector_rejects_another_docker_host_before_exec(self):
+        import shlex
+        from types import SimpleNamespace
+        args = SimpleNamespace(action="list", id=None, replace=None, ssh="lab",
+                               port=None, instance=None, preview=False)
+        command, _ = services.command(args)
+        # Run only the generated remote shell fragment with a fake Docker CLI.
+        script = "docker() { echo ssh://other; }\n" + shlex.split(command[-1])[2]
+        for target in ("tcp://other", ""):
+            result = subprocess.run(
+                ["/bin/sh", "-c", script], input="synthetic", text=True, capture_output=True,
+                env={"DOCKER_HOST": target, "PATH": "/nonexistent"},
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+
     def test_restic_forwards_one_timestamp_only(self):
         with patch(
             "subprocess.run",

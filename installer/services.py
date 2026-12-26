@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 
-from . import ROOT, native_binary, settings
+from . import ROOT, docker_endpoint, native_binary, settings
 from .remote import ssh_base, validate_host
 
 
@@ -69,13 +69,18 @@ def command(args):
         *opts,
     ]
     if args.ssh:
-        return [*ssh_base(args.ssh, True), args.ssh, shlex.join(cmd)], env
-    if env.get("DOCKER_HOST") or subprocess.run(
-        ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    ).stdout.strip().split(":", 1)[0] not in ("unix", "npipe"):
+        # Check the effective Docker destination on the chosen SSH host before
+        # forwarding any connector input to a container. Keep stdin for exec.
+        guard = """if [ -n "${DOCKER_CONTEXT:-}" ] || [ -z "${DOCKER_HOST:-}" ]; then
+  endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}' </dev/null) || exit 2
+else
+  endpoint=$DOCKER_HOST
+fi
+case "$endpoint" in unix://*) ;; *) exit 2 ;; esac
+exec """
+        checked = shlex.join(["sh", "-c", guard + shlex.join(cmd)])
+        return [*ssh_base(args.ssh, True), args.ssh, checked], env
+    if not docker_endpoint().startswith(("unix://", "npipe://")):
         raise RuntimeError("Use a local Docker socket or specify --ssh.")
     return cmd, env
 

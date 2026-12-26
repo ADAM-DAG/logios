@@ -112,29 +112,28 @@ def plan_install(args):
     project = config.get("LOGIOS_PROJECT", os.getenv("LOGIOS_PROJECT", "logios"))
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         raise RuntimeError("Invalid Docker project.")
-    if not h["docker"]:
+    if h.get("remoteDocker") or (h["docker"] and not h["localDocker"]):
+        issues.append(
+            "Use a local Docker socket on the target. For another host use --ssh."
+        )
+    elif not h["docker"]:
         issues.append(
             "Start Docker with the Compose plugin and check permissions on this host."
         )
-    else:
-        if not h["localDocker"]:
-            issues.append(
-                "Use a local Docker socket on the target. For another host use --ssh."
+    elif not existing:
+        for resource in ("ps", "volume"):
+            cmd = (
+                ["docker", "ps", "-aq"]
+                if resource == "ps"
+                else ["docker", "volume", "ls", "-q"]
             )
-        if not existing:
-            for resource in ("ps", "volume"):
-                cmd = (
-                    ["docker", "ps", "-aq"]
-                    if resource == "ps"
-                    else ["docker", "volume", "ls", "-q"]
+            if probe(
+                *cmd, "--filter", "label=com.docker.compose.project=" + project
+            ):
+                issues.append(
+                    "Docker project already exists. Restore its config or use another instance."
                 )
-                if probe(
-                    *cmd, "--filter", "label=com.docker.compose.project=" + project
-                ):
-                    issues.append(
-                        "Docker project already exists. Restore its config or use another instance."
-                    )
-                    break
+                break
     if existing and previous != selected and not args.reconfigure:
         issues.append("Changing installed services requires --reconfigure.")
     if args.starter_models and "ai" not in selected:

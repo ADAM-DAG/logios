@@ -286,6 +286,12 @@ native("Rust keeps mail separate from Hermes chat, including on failure", async 
   }
   const draft = () => api("mail/drafts/demo/write", { current: "Sample text" });
   await setMail("local:mail-local");
+  const stale = await api("chat", {
+    id: "stale-photo", text: "Sample", model: "compatible:mail-api",
+    images: ["data:image/png;base64,QQ=="],
+  });
+  assert.match(await stale.text(), /"failed":true/);
+  assert.deepEqual(calls, []);
   assert.equal((await api("models/test", { id: "hermes" })).status, 200);
   assert.equal((await draft()).status, 200);
   await setMail("compatible:mail-api");

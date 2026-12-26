@@ -475,7 +475,7 @@ async function inspect() {
         : local === "This Mac"
           ? "Set up on this Mac"
           : "Set up on this device";
-    if (host.docker && !host.localDocker) {
+    if (host.remoteDocker || (host.docker && !host.localDocker)) {
       host.docker = "";
       $("docker").textContent =
         "Docker points to a different machine. Select a local context or use SSH.";

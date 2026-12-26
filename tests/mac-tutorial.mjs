@@ -64,15 +64,27 @@ try {
   );
   await shot("welcome");
   // A dashboard without AI can still use any plugin.
-  await click("Set up with my AI agent");
+  await click("Set up manually");
   await heading("What would you like AI to help with?");
   const dictation = page.getByLabel("Dictation preference");
   assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
   await click("Choose plugins");
   assert(await button("Set up tools").isDisabled());
+  await click("Custom plugin");
+  await click("Set up tools");
+  await click("Review plan");
+  assert.equal(await button("Copy setup plan").isVisible(), false);
+  assert.equal(await page.locator("main[aria-label='Logios setup'] code").count(), 0);
+  await click("Custom plugin");
+  await page.locator("#setting-custom").getByLabel("Service name").waitFor();
+  await click("Resume setup");
+  await heading("Review your setup");
+  await click("Plugins");
+  await click("Custom plugin");
   await click("GitHub");
   await click("Set up tools");
   await click("Review plan");
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();
   const onlyPlugin = await page.evaluate(() => window.copied);
@@ -101,6 +113,7 @@ try {
   await shot("email-details");
   await click("Review plan");
   await shot("email-review");
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();
   const split = await page.evaluate(() => window.copied);
@@ -129,6 +142,7 @@ try {
     await button("Download Ubuntu Server LTS").getAttribute("aria-pressed"),
     "true",
   );
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy task for my agent");
   await button("Task copied").waitFor();
   assert.match(await page.evaluate(() => window.copied), /signed checksums/);
@@ -188,6 +202,7 @@ try {
   await click("Check again");
   await page.getByText(/Connected over SSH/).waitFor();
   await shot("checked");
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy task for my agent");
   await button("Task copied").waitFor();
   const task = await page.evaluate(() => window.copied);
@@ -213,17 +228,17 @@ try {
     "x".repeat(256),
   ]) {
     await host.fill(bad);
-    assert(await button("Set up with my AI agent").isDisabled());
+    assert(await button("Set up manually").isDisabled());
   }
   await host.fill("dev@home-server");
   await shot("machines");
-  await click("Set up with my AI agent");
+  await click("Set up manually");
   assert.equal(
     await page.getByLabel("AI chat preference").inputValue(),
     "ollama",
   );
   await dictation.selectOption("ssh");
-  await page.getByText(/Audio goes to dev@home-server/).waitFor();
+  await page.getByText(/Docker dashboard on dev@home-server/).waitFor();
   await shot("dictation-server");
   await click("Choose plugins");
   await heading("Choose your plugins");
@@ -250,6 +265,12 @@ try {
   await click("Review plan");
   await heading("Review your setup");
   await shot("review");
+  await page.getByText("Docker setup · dev@home-server").click();
+  await page
+    .getByText("python3 logios.py connect --ssh dev@home-server")
+    .waitFor();
+  await shot("commands");
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();
   const prompt = await page.evaluate(() => window.copied);
@@ -259,7 +280,7 @@ try {
   );
   assert(
     prompt.includes(
-      "agent plan --ssh dev@home-server --services voice,ai --starter-models",
+      "agent plan --ssh dev@home-server --port 19887 --n8n-port 19679 --services voice,ai --starter-models",
     ),
   );
   assert(prompt.includes("agent plan --services kuma"));
@@ -292,7 +313,7 @@ try {
   await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
   await click("This Mac");
-  await click("Set up with my AI agent");
+  await click("Set up manually");
   assert.equal(await dictation.inputValue(), "existing");
   assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
   await dictation.selectOption("");
@@ -307,6 +328,7 @@ try {
   await pick("Ollama", "existing");
   assert(!(await host.isVisible()));
   await click("Review plan");
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await button("Plan copied").waitFor();
   assert.doesNotMatch(
@@ -322,6 +344,7 @@ try {
   await page.evaluate(() => {
     window.denyClipboard = true;
   });
+  await page.getByText("Get help from my AI agent", { exact: true }).click();
   await click("Copy setup plan");
   await page.getByText("Press ⌘C to copy the selected instructions.").waitFor();
   const manual = await page
@@ -341,6 +364,9 @@ try {
     .locator("#setting-models")
     .getByRole("button", { name: "Cancel", exact: true })
     .click();
+  await click("Resume setup");
+  await heading("Review your setup");
+  await click("Open AI defaults");
   await click("Setup tour");
   await heading("Pin your first note");
   assert(await button("Pin to Home").isDisabled());
@@ -361,7 +387,7 @@ try {
   await shot("connect");
   await click(/Custom plugin/);
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
-  await click("Use my AI agent");
+  await click("Setup planner");
   await heading("Where will your tools run?");
   assert.equal(await picker.count(), 2);
   await page.evaluate(() => {
@@ -371,7 +397,7 @@ try {
     await page.setViewportSize({ width, height: 700 });
     await fits();
     await shot("welcome-" + width);
-    const startButton = await button("Set up with my AI agent").boundingBox();
+    const startButton = await button("Set up manually").boundingBox();
     assert(startButton && startButton.y + startButton.height <= 700);
     await click("Mac + Linux server");
     await click("Set up a spare computer");
@@ -387,7 +413,7 @@ try {
     await click("Enter an SSH address instead");
     await host.fill("a".repeat(255));
     await fits();
-    await click("Set up with my AI agent");
+    await click("Set up manually");
     assert.equal(await picker.count(), 4);
     assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
     await dictation.selectOption("ssh");
@@ -422,7 +448,7 @@ try {
   await page.reload();
   await page.getByLabel("Quick note text").waitFor();
   await page.getByLabel("Services", { exact: true }).click();
-  await click("Use my AI agent");
+  await click("Setup planner");
   await heading("Where will your tools run?");
   await click("AI defaults");
   await page.locator("#setting-models[open]").waitFor();

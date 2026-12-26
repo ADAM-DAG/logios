@@ -13,6 +13,28 @@ import installer
 
 
 class ListenerTests(unittest.TestCase):
+    def test_remote_context_never_queries_the_daemon(self):
+        for env in ({"DOCKER_HOST": "ssh://other"}, {"DOCKER_CONTEXT": "other", "DOCKER_HOST": "unix:///local"}):
+            with patch.dict("os.environ", env, clear=True), patch.object(installer, "probe") as probe:
+                probe.side_effect = lambda *cmd: "ssh://other" if cmd[1] == "context" else ""
+                result = installer.checks()
+                self.assertTrue(result["remoteDocker"])
+                self.assertFalse(result["docker"])
+                self.assertFalse(any(c.args[:2] == ("docker", "info") for c in probe.call_args_list))
+
+
+    def test_direct_install_stops_before_creating_config_for_remote_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            result = subprocess.run(
+                [sys.executable, "logios.py", "install", "--services", "core"],
+                env={"DOCKER_HOST": "ssh://other", "LOGIOS_CONFIG": str(config), "PATH": "/nonexistent"},
+                text=True, capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("local Docker socket", result.stderr)
+            self.assertFalse(config.exists())
+
     def test_compose_failure_reports_only_specific_network_exhaustion(self):
         for message, code in (
             (

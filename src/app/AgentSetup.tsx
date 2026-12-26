@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
-  Bot,
+  SlidersHorizontal,
   Check,
   Copy,
   Laptop,
@@ -26,6 +26,7 @@ import {
   effectiveChoices,
   groups,
   instructions,
+  setupCommands,
   prepare,
   tools,
   validHost,
@@ -223,12 +224,13 @@ export function AgentSetup({
               disabled={invalid}
               onClick={() => go("ai")}
             >
-              <Bot size={19} />
-              Set up with my AI agent
+              <SlidersHorizontal size={19} />
+              Set up manually
               <ArrowRight size={16} />
             </Button>
             <p className="text-t2">
-              Choose tools, then review what your agent will set up.
+              Choose tools and review each step. No account or AI agent
+              required.
             </p>
           </div>
         )}
@@ -442,7 +444,11 @@ export function AgentSetup({
           </span>
         )}
         {targets.length > 0 && (
-          <p className="text-t2">Each Docker host has a separate dashboard.</p>
+          <p className="text-t2">
+            Each Docker host has a separate dashboard. Bundled AI and speech
+            work there. For the Mac menu, choose a reachable existing service or
+            local Whisper.
+          </p>
         )}
         {ai && (
           <label className="flex items-start gap-3">
@@ -531,13 +537,21 @@ function Review({
   return (
     <>
       <p className="text-lg text-t2">
-        Keep Logios open and paste the plan into your coding agent.
+        Review your choices before installing or connecting anything.
       </p>
       <div className="grid gap-4">
         {sections
           .filter((s) => s.rows.length)
           .map(({ label, Icon, rows }) => (
-            <section key={label}>
+            <section
+              key={
+                Icon === Server
+                  ? "server"
+                  : Icon === Laptop
+                    ? "mac"
+                    : "connections"
+              }
+            >
               <h2 className="mb-2 flex gap-2 items-center font-medium [overflow-wrap:anywhere]">
                 <Icon size={17} className="shrink-0" />
                 {label}
@@ -577,59 +591,69 @@ function Review({
           For email, disable tools on the Hermes profile.
         </p>
       )}
-      <details ref={preview}>
+      <ManualSteps plan={plan} prepared={prepared} open={open} />
+      <details>
         <summary className="cursor-pointer text-t2 hover:text-t1">
-          See full instructions
+          Get help from my AI agent
         </summary>
-        <textarea
-          readOnly
-          aria-label="Agent instructions"
-          ref={field}
-          rows={8}
-          value={prompt}
-          className="mt-3 w-full rounded-md border border-line-2 p-3 text-t2 bg-card"
-        />
+        <div className="grid gap-3 pt-3">
+          <details ref={preview}>
+            <summary className="cursor-pointer text-t2 hover:text-t1">
+              See full instructions
+            </summary>
+            <textarea
+              readOnly
+              aria-label="Agent instructions"
+              ref={field}
+              rows={8}
+              value={prompt}
+              className="mt-3 w-full rounded-md border border-line-2 p-3 text-t2 bg-card"
+            />
+          </details>
+          <div className="grid gap-3">
+            <Button
+              className="h-12"
+              variant="solid"
+              size="md"
+              disabled={!valid}
+              onClick={copyPlan}
+            >
+              {copy === "copied" ? <Check size={17} /> : <Copy size={17} />}
+              <span aria-live="polite">
+                {copy === "copied" ? "Plan copied" : "Copy setup plan"}
+              </span>
+            </Button>
+            <p role="status" className="text-t2 text-center text-sm">
+              {copy === "manual"
+                ? "Press ⌘C to copy the selected instructions."
+                : copy === "copied"
+                  ? "Paste into your agent with ⌘V. Keep passwords and keys in Logios."
+                  : [
+                      "Copying makes no changes.",
+                      remote && prepared.cards.length
+                        ? "The plan includes your server address and local port."
+                        : remote
+                          ? "The plan includes your server address."
+                          : prepared.cards.length
+                            ? "The plan includes the local port for plugin checks."
+                            : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+            </p>
+          </div>
+        </div>
       </details>
-      <div className="grid gap-3">
+      <div>
         <Button
-          className="h-12"
+          size="md"
           variant="solid"
-          size="md"
-          disabled={!valid}
-          onClick={copyPlan}
-        >
-          {copy === "copied" ? <Check size={17} /> : <Copy size={17} />}
-          <span aria-live="polite">
-            {copy === "copied" ? "Plan copied" : "Copy setup plan"}
-          </span>
-        </Button>
-        <p role="status" className="text-t2 text-center text-sm">
-          {copy === "manual"
-            ? "Press ⌘C to copy the selected instructions."
-            : copy === "copied"
-              ? "Paste into your agent with ⌘V. Keep passwords and keys in Logios."
-              : [
-                  "Copying makes no changes.",
-                  remote && prepared.cards.length
-                    ? "The plan includes your server address and local port."
-                    : remote
-                      ? "The plan includes your server address."
-                      : prepared.cards.length
-                        ? "The plan includes the local port for plugin checks."
-                        : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-        </p>
-        <Button
-          size="md"
-          variant="ghost"
-          className="h-10"
+          className="h-11 w-full"
           onClick={() =>
             open(
               openModels
                 ? "models"
-                : selected.length === 1
+                : selected.length === 1 && !prepared.targets.length
                   ? selected[0].id
                   : undefined,
             )
@@ -640,5 +664,156 @@ function Review({
         </Button>
       </div>
     </>
+  );
+}
+
+function ManualSteps({
+  plan,
+  prepared,
+  open,
+}: {
+  plan: Plan;
+  prepared: ReturnType<typeof prepare>;
+  open: (id?: string) => void;
+}) {
+  const commands = setupCommands(plan, prepared);
+  const choices = effectiveChoices(plan);
+  const connections = prepared.selected.filter(
+    ({ id, method }) =>
+      method.value === "existing" || id === "mail" || id === "custom",
+  );
+  return (
+    <Card className="grid gap-3 text-t2 [overflow-wrap:anywhere]">
+      <h2 className="font-medium text-t1">Manual setup</h2>
+      {commands.length > 0 &&
+        choices.n8n &&
+        ["mac", "ssh"].includes(choices.n8n) && (
+          <p className="text-warn">
+            Review the separate n8n terms in LICENSES.md before approving
+            automation.
+          </p>
+        )}
+      {commands.length > 0 && (
+        <>
+          <p>
+            Install only on the machines below. Each stack needs Docker with
+            Compose and its own disk space. Read LICENSES.md before installing.
+            Keep existing services running by choosing Use existing service in
+            Details.
+          </p>
+          <details>
+            <summary className="cursor-pointer text-t1">
+              Prepare the installer on this Mac
+            </summary>
+            <ol className="mt-2 list-decimal pl-5 space-y-2">
+              <li>
+                In Finder, right-click Logios.app and choose Show Package
+                Contents. Open Contents → Resources.
+              </li>
+              <li>
+                Copy Logios-Setup.zip to a new private folder outside the app.
+                Double-click the copy to extract it.
+              </li>
+              <li>
+                In Terminal, type <code>cd </code> followed by a space. Drag in
+                the folder containing logios.py and press Return. Check{" "}
+                <code>python3 --version</code> for Python 3.9 or later on each
+                machine.
+              </li>
+            </ol>
+            <p className="mt-2">
+              Run each command separately on this Mac. The word “agent” names
+              the installer command. It uses no AI.
+            </p>
+          </details>
+          {commands.map(({ host, check, install, status, connect }) => (
+            <details key={check}>
+              <summary className="cursor-pointer text-t1">
+                Docker setup · {host}
+              </summary>
+              <ol className="mt-2 list-decimal pl-5 space-y-3">
+                <li>
+                  Check the plan first. Stop if it reports issues, an existing
+                  installation or unexpected ports. Check free space on the
+                  Docker disk.
+                  <code className="block select-all text-t1">{check}</code>
+                </li>
+                <li>
+                  Only if the plan succeeded and you approve the downloads and
+                  changes, install.
+                  <code className="block select-all text-t1">{install}</code>
+                </li>
+                <li>
+                  Check for running and up. If a check fails, resolve the issue
+                  and repeat the plan before retrying.
+                  <code className="block select-all text-t1">{status}</code>
+                </li>
+                <li>
+                  Open this stack privately. Keep Terminal open for SSH. Claim
+                  new accounts and test services in that dashboard.
+                  <code className="block select-all text-t1">{connect}</code>
+                </li>
+              </ol>
+            </details>
+          ))}
+          <p>
+            Docker settings stay separate. Bundled models and speech work in
+            that dashboard. They don’t automatically connect to this Mac.
+          </p>
+        </>
+      )}
+      {!!connections.length && (
+        <>
+          <p>
+            Open each connection in Settings. Enter the trusted address and any
+            credentials privately, then test and save. Choose Resume setup to
+            return here.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {connections.map(({ id, name }) => (
+              <Button key={id} onClick={() => open(id)}>
+                {name}
+                <ArrowRight size={14} />
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
+      {(choices.models || choices.email || choices.writing === "chatgpt") && (
+        <p>
+          In AI defaults, select a model for each task you want and save.
+          {choices.models && " Test chat with a sample."}
+          {choices.email &&
+            " Email AI sends message text to the selected provider."}
+          {Object.values(choices).includes("chatgpt") &&
+            " Connect your ChatGPT plan first. Requests go to OpenAI and count toward your plan."}
+        </p>
+      )}
+      {choices.speech === "existing" && (
+        <p>
+          After saving Dictation, choose Dashboard dictation service in the Mac
+          menu. Verify the address before sending a sample recording.
+        </p>
+      )}
+      {choices.speech === "local" && (
+        <p>
+          Install whisper-cli and place the multilingual ggml-small.bin in
+          ~/.cache/whisper. Choose Mac only in the Dictation menu and try a
+          short recording.
+        </p>
+      )}
+      {choices.writing === "provider" && (
+        <p>
+          Connect Ollama or an OpenAI-compatible service in Settings first.
+          Hermes is unavailable for proofreading.
+        </p>
+      )}
+      {choices.writing && (
+        <p>
+          Choose Writing Model in the Mac menu. Verify the destination before
+          proofreading a sample with ⌃ ⌘ G.
+        </p>
+      )}
+    </Card>
   );
 }

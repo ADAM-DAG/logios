@@ -4,7 +4,7 @@
 
 ## Try it
 
-**Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Extract the combined ZIP, open **Logios.app** and use its menu bar icon. See the [Mac guide](dictation/mac/Unified/Guide.md) for recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
+**Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Extract the combined ZIP, open **Logios.app** and use its menu bar icon. Choose **Set up manually** to review tools and connections, or **Skip setup** to go straight to Home. See the [Mac guide](dictation/mac/Unified/Guide.md) for recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
 
 This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 

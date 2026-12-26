@@ -7,6 +7,7 @@ import {
   chooseTool,
   withoutServer,
   prepare,
+  setupCommands,
   instructions,
   emptyPlan,
 } from "../src/app/agentPlan.ts";
@@ -169,4 +170,32 @@ test("Only explicitly selected tasks mention ChatGPT in the handoff", () => {
       .choices,
     split.choices,
   );
+});
+
+test("Manual steps keep stack ports separate and target each command explicitly", () => {
+  const plan = {
+    ...emptyPlan,
+    server: true,
+    host: "sam@laptop",
+    starter: true,
+    choices: { speech: "ssh", ollama: "mac", gitea: "existing" },
+  };
+  const commands = (p) => setupCommands(p, prepare(p, catalog));
+  const [mac, linux] = commands(plan);
+  assert.equal(
+    mac.check,
+    "python3 logios.py agent plan --services ai --starter-models",
+  );
+  assert.equal(
+    linux.check,
+    "python3 logios.py agent plan --ssh sam@laptop --port 19887 --n8n-port 19679 --services voice",
+  );
+  for (const step of [mac, linux]) {
+    assert.equal(step.install, step.check.replace("agent plan", "agent apply"));
+    assert(!JSON.stringify(step).includes("gitea"));
+  }
+  assert.equal(linux.status, "python3 logios.py agent status --ssh sam@laptop");
+  assert.equal(linux.connect, "python3 logios.py connect --ssh sam@laptop");
+  assert.deepEqual(commands({ ...plan, host: "" }), []);
+  assert.deepEqual(commands({ ...plan, choices: { gitea: "existing" } }), []);
 });

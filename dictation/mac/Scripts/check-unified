@@ -7,11 +7,14 @@ work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
-# Check that a coding agent can use the offline payload without the repo.
+cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
+cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"
+# Verify both the manual and agent paths from the extracted payload.
 python3 -m zipfile -e "$app/Contents/Resources/Logios-Setup.zip" "$work/setup"
 (
   cd "$work/setup"
   python3 -B -c 'from installer.remote import bundle; bundle()'
+  python3 -B logios.py --help >/dev/null
   python3 -B logios.py agent catalog >/dev/null
   python3 -B logios.py agent services catalog >/dev/null
 )

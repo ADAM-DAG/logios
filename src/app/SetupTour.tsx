@@ -20,7 +20,7 @@ import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
-export type TourStart = "machines" | "note";
+export type TourStart = "machines" | "note" | "review";
 type Step = AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
@@ -81,7 +81,7 @@ export function SetupTour({
   items: IntegrationItem[];
   plan: Plan;
   change: (plan: Plan) => void;
-  open: (id?: string) => void;
+  open: (id?: string, fromReview?: boolean) => void;
   finish: () => void;
   busy: boolean;
   error: string;
@@ -256,9 +256,41 @@ export function SetupTour({
                 tutorial={() => setStep("note")}
                 plan={plan}
                 change={change}
-                open={open}
+                open={(id) => open(id, step === "review")}
               />
             )}
+            {agent &&
+              agent !== "review" &&
+              (!plan.server || agent !== "machines") && (
+                <details key={agent} className="text-sm text-t2">
+                  <summary className="cursor-pointer">
+                    Get help from my AI agent
+                  </summary>
+                  <p className="mt-2">
+                    Copy this task into your own agent. No setup data is sent
+                    automatically.
+                  </p>
+                  <textarea
+                    readOnly
+                    aria-label="Agent task"
+                    className="w-full mt-2 p-3 rounded-md bg-fill text-t1"
+                    rows={4}
+                    onFocus={(event) => event.target.select()}
+                    value={
+                      {
+                        machines:
+                          "Help me choose between this Mac and a Linux computer for Logios. Explain resource needs and how to reuse existing services.",
+                        ai: "Help me choose which Logios AI tools to enable. Explain local and hosted options, privacy and costs for chat, email, dictation and proofreading separately.",
+                        plugins:
+                          "Help me choose Logios plugins for services I already use. Explain read-only access and custom cards without requesting credentials.",
+                        configure:
+                          "Help me review placement on each machine, existing connections, disk space, downloads and licensing. Explain the separate Docker dashboards.",
+                      }[agent] +
+                      " Ask one question at a time. Give advice only. Do not access machines, make changes or ask for secrets."
+                    }
+                  />
+                </details>
+              )}
             {step === "note" && (
               <>
                 <p className="text-lg text-t2">

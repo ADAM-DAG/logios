@@ -35,6 +35,15 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(report["docker"])
         self.assertFalse(report["compose"])
 
+    def test_inventory_ignores_remote_docker(self):
+        import io
+        from contextlib import redirect_stdout
+        probe = Path(__file__).resolve().parents[1] / "backend/src/server_check.py"
+        with patch.dict(os.environ, {"DOCKER_HOST": "ssh://other"}, clear=True), \
+             patch("subprocess.check_output", return_value=""), redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(str(probe))
+            self.assertFalse(json.loads(output.getvalue())["docker"])
+
     def test_paired_ssh_only_pins_exact_destination(self):
         with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):
             folder = Path(home) / ".local/share/logios-rust"

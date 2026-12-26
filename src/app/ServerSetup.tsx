@@ -98,44 +98,47 @@ function AgentTask({
     .filter(Boolean)
     .join(" ");
   return (
-    <Card className="grid gap-3 justify-items-start md:col-start-1 md:row-start-2 self-start">
-      <p className="text-t2">{description}</p>
-      <Button
-        size="md"
-        className="h-10"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-          } catch {
-            setManual(true);
-          }
-        }}
-      >
-        {copied ? <Check size={17} /> : <Bot size={17} />}{" "}
-        {copied ? "Task copied" : "Copy task for my agent"}
-      </Button>
-      {copied && (
-        <p className="text-sm text-t2" role="status">
-          Paste it into your agent to start.
-        </p>
-      )}
-      {manual && <p role="status">Select the task below and press ⌘C.</p>}
-      <details
-        open={manual || undefined}
-        className="text-sm text-t2 w-full min-w-0"
-      >
-        <summary className="cursor-pointer">View agent task</summary>
-        <textarea
-          className="w-full mt-2 p-2 rounded-md bg-fill text-t1"
-          rows={6}
-          readOnly
-          aria-label="Agent task"
-          value={text}
-          onFocus={(e) => e.target.select()}
-        />
-      </details>
-    </Card>
+    <details className="md:col-start-1 md:row-start-2 self-start text-t2">
+      <summary className="cursor-pointer">Get help from my AI agent</summary>
+      <Card className="mt-2 grid gap-3 justify-items-start">
+        <p className="text-t2">{description}</p>
+        <Button
+          size="md"
+          className="h-10"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopied(true);
+            } catch {
+              setManual(true);
+            }
+          }}
+        >
+          {copied ? <Check size={17} /> : <Bot size={17} />}{" "}
+          {copied ? "Task copied" : "Copy task for my agent"}
+        </Button>
+        {copied && (
+          <p className="text-sm text-t2" role="status">
+            Paste it into your agent to start.
+          </p>
+        )}
+        {manual && <p role="status">Select the task below and press ⌘C.</p>}
+        <details
+          open={manual || undefined}
+          className="text-sm text-t2 w-full min-w-0"
+        >
+          <summary className="cursor-pointer">View agent task</summary>
+          <textarea
+            className="w-full mt-2 p-2 rounded-md bg-fill text-t1"
+            rows={6}
+            readOnly
+            aria-label="Agent task"
+            value={text}
+            onFocus={(e) => e.target.select()}
+          />
+        </details>
+      </Card>
+    </details>
   );
 }
 
@@ -391,7 +394,8 @@ export function ServerSetup({
                 <Action number={2} title="Sign in on Linux">
                   <p>
                     Use your regular account. In Terminal, run{" "}
-                    <code>python3 --version</code> to check for Python 3.
+                    <code>python3 --version</code> to check for Python 3.9 or
+                    later.
                   </p>
                 </Action>
                 <Action number={3} title="Save the helper on this Mac">
@@ -467,8 +471,8 @@ export function ServerSetup({
                       Save the helper at the top of a writable USB drive. On
                       Linux, run{" "}
                       <code>lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS</code> to
-                      identify its partition. If unsure, stop and ask your
-                      agent.
+                      identify its partition. If unsure, stop and verify the
+                      drive name and size.
                     </p>
                     <p className="mt-2">
                       If mounted, use <code>cd</code> followed by its mount
@@ -558,6 +562,30 @@ export function ServerSetup({
                     : "SSH alias or user@host. No passwords."}
                 </span>
               </label>
+              {!report && (
+                <details className="text-sm text-t2">
+                  <summary className="cursor-pointer">
+                    First time using SSH?
+                  </summary>
+                  <p className="mt-2">
+                    On Linux, run <code>whoami</code> and{" "}
+                    <code>hostname -I</code> for your username and private
+                    address. For a new connection, compare the fingerprint shown
+                    in Mac Terminal by <code>ssh user@host</code> with the
+                    matching host key on Linux. For ED25519, run{" "}
+                    <code className="[overflow-wrap:anywhere]">
+                      ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+                    </code>{" "}
+                    there. Stop on a mismatch.
+                  </p>
+                  <p className="mt-2">
+                    The check needs key access without a password prompt. To
+                    pair instead, choose Change method → I already have Linux.
+                    For an existing pairing, enter the exact user@address and
+                    check here.
+                  </p>
+                </details>
+              )}
               {report && <Findings data={report} />}
               {bridge && (
                 <Button

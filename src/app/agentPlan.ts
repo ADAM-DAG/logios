@@ -225,6 +225,32 @@ export function prepare(plan: Plan, catalog: Tool[]) {
   return { selected, targets, remote, ai, cards, valid };
 }
 
+// The CLI subcommand is named "agent" but runs locally without an AI account.
+export function setupCommands(
+  plan: Plan,
+  prepared: ReturnType<typeof prepare>,
+) {
+  if (!prepared.valid) return [];
+  return prepared.targets.map(({ target, services }) => {
+    const ssh = target === "ssh" ? " --ssh " + plan.host : "";
+    // The SSH tunnel needs its dashboard port free on the Mac too.
+    const ports =
+      ssh && prepared.targets.length > 1
+        ? " --port 19887 --n8n-port 19679"
+        : "";
+    const models =
+      plan.starter && services.includes("ai") ? " --starter-models" : "";
+    const flags = ssh + ports + " --services " + services.join(",") + models;
+    return {
+      host: ssh ? plan.host : "This Mac",
+      check: "python3 logios.py agent plan" + flags,
+      install: "python3 logios.py agent apply" + flags,
+      status: "python3 logios.py agent status" + ssh,
+      connect: "python3 logios.py connect" + ssh,
+    };
+  });
+}
+
 export function instructions(
   plan: Plan,
   prepared: ReturnType<typeof prepare>,
@@ -232,18 +258,7 @@ export function instructions(
 ) {
   const { selected, targets, remote, ai, cards, valid } = prepared;
   if (!valid) return "";
-  const commands = targets.map(({ target, services }) => {
-    const host = target === "ssh" ? " --ssh " + plan.host : "";
-    const models =
-      plan.starter && services.includes("ai") ? " --starter-models" : "";
-    return (
-      "python3 logios.py agent plan" +
-      host +
-      " --services " +
-      services.join(",") +
-      models
-    );
-  });
+  const commands = setupCommands(plan, prepared).map((cmd) => cmd.check);
   const has = (id: string) => selected.some((t) => t.id === id);
   return [
     "Set up these choices for my Logios Mac app. Use the answers below and ask only about missing details. Confirm the target and your access first.",

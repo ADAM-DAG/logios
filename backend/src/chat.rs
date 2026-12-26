@@ -29,7 +29,6 @@ pub fn options(d: &V, list: &[V]) -> V {
     let mut models = vec![];
     let mut local = vec![];
     let chat_tag = env::var("LOGIOS_MODEL").unwrap_or("qwen3:4b-instruct-2507-q4_K_M".into());
-    let vision_tag = env::var("LOGIOS_VISION_MODEL").unwrap_or("qwen3-vl:2b".into());
     for s in list {
         for (n, item) in arr(&s["models"]).iter().enumerate() {
             let name = st(item);
@@ -53,7 +52,6 @@ pub fn options(d: &V, list: &[V]) -> V {
         }
     }
     let starter = format!("local:{chat_tag}");
-    let vision = format!("local:{vision_tag}");
     let download = managed("ollama").is_object() && d["plugins"]["ollama"].is_null();
     let needs = download
         && !local.contains(&starter)
@@ -76,8 +74,8 @@ pub fn options(d: &V, list: &[V]) -> V {
     };
     let mut routes = json!({
         "chat": chat,
-        "vision": if download&&local.contains(&vision){vision.as_str()}else{"off"},
-        "mail": if download&&local.contains(&starter){starter.as_str()}else{"off"},
+        "vision": "off",
+        "mail": "off",
     });
     merge(&mut routes, d["routes"].clone());
     let selected = models.iter().find(|m| m["id"] == routes["chat"]);
@@ -451,10 +449,13 @@ pub async fn complete(
         "chat"
     };
     let data = a.data();
-    let model = select(a, &data, task, choice).await?;
-    if task == "vision" && model.id == "chatgpt" {
-        ensure!(data["routes"]["vision"] == model.route);
+    // A stale tab must never override a changed or disabled photo destination.
+    if task == "vision"
+        && let Some(route) = choice.filter(|id| !id.is_empty())
+    {
+        ensure!(data["routes"]["vision"] == route);
     }
+    let model = select(a, &data, task, choice).await?;
     generate(a, &model, text, session, images, publish).await
 }
 pub fn run<F, Fut>(a: &App, id: &str, image: bool, task: F) -> Result<Arc<Run>>

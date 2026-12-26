@@ -54,6 +54,7 @@ PYSETUP
 )
 chmod 755 "$contents/Helpers/logios"
 lipo -verify_arch arm64 "$contents/Helpers/logios"
+cp LICENSE "$contents/Resources/Dictation license.txt"
 cp "$vendor/LICENSE" "$contents/Resources/Typo Bouncer license.txt"
 cp Unified/Guide.md "$contents/Resources/Logios guide.md"
 mark="../../apps/ios/Logios/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024-dark.png"

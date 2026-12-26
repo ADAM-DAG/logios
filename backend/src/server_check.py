@@ -27,7 +27,10 @@ def read(path):
 memory = {line.split(":")[0]: int(line.split()[1]) // 1024
           for line in read("/proc/meminfo").splitlines()
           if line.startswith(("MemTotal:", "MemAvailable:"))}
-docker = run("docker", "info", "--format", "{{.ServerVersion}} {{.DockerRootDir}}")
+endpoint = "" if os.getenv("DOCKER_CONTEXT") else os.getenv("DOCKER_HOST", "")
+endpoint = endpoint or run("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+local = endpoint.startswith("unix://")
+docker = run("docker", "info", "--format", "{{.ServerVersion}} {{.DockerRootDir}}") if local else ""
 version, _, root = docker.partition(" ")
 disk = root if root and os.access(root, os.X_OK) else "."
 gpus = [run("lspci", "-s", os.path.basename(os.path.dirname(path)))
@@ -42,6 +45,6 @@ print(json.dumps(dict(linux=sys.platform == "linux", python=sys.version_info >= 
     arch=platform.machine(), cores=os.cpu_count(), memory=memory.get("MemTotal"),
     available=memory.get("MemAvailable"), gpu=", ".join(gpus)[:120],
     disk=shutil.disk_usage(disk).free // (1024 ** 3), dockerDisk=disk != ".",
-    docker=version[:24], compose=bool(run("docker", "compose", "version", "--short")),
+    docker=version[:24], compose=local and bool(run("docker", "compose", "version", "--short")),
     battery=bool(glob.glob("/sys/class/power_supply/BAT*")),
     lid=(actions[-1] if actions else "default") if lid else "")))

@@ -109,9 +109,20 @@ def native_binary():
     return str((ROOT / target / "release/logios").resolve())
 
 
+def docker_endpoint():
+    # Resolve the selected endpoint before querying a daemon. A local setup
+    # must not inspect another machine via the user's active Docker context.
+    endpoint = "" if os.getenv("DOCKER_CONTEXT") else os.getenv("DOCKER_HOST", "")
+    return endpoint or probe(
+        "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
+    )
+
+
 def checks():
-    docker = probe("docker", "info", "--format", "{{.ServerVersion}}")
-    compose = probe("docker", "compose", "version", "--short")
+    endpoint = docker_endpoint()
+    local = endpoint.startswith(("unix://", "npipe://"))
+    docker = probe("docker", "info", "--format", "{{.ServerVersion}}") if local else ""
+    compose = probe("docker", "compose", "version", "--short") if local else ""
     node = probe("node", "-p", "process.versions.node")
     resources = (
         probe("docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}").split()
@@ -119,15 +130,9 @@ def checks():
         else []
     )
     measured = len(resources) == 2 and all(value.isdigit() for value in resources)
-    endpoint = ""
-    if docker:
-        if not os.getenv("DOCKER_CONTEXT"):
-            endpoint = os.getenv("DOCKER_HOST", "")
-        endpoint = endpoint or probe(
-            "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
-        )
     return dict(
-        localDocker=endpoint.startswith(("unix://", "npipe://")),
+        localDocker=local,
+        remoteDocker=bool(endpoint) and not local,
         cpus=int(resources[0]) if measured else None,
         memoryGiB=round(int(resources[1]) / 2**30, 1) if measured else None,
         resources=(

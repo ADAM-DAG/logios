@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { BookOpen, Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
+import {
+  BookOpen,
+  Bot,
+  SlidersHorizontal,
+  ChevronRight,
+  Copy,
+  MessageCircle,
+} from "lucide-react";
 import { Button, Card } from "@/ui";
 import { icons, macApp } from "@/lib/services";
 import type { TourStart } from "./SetupTour";
@@ -90,12 +97,14 @@ export function SetupGuide({
   items,
   ai,
   first,
+  resume,
   open,
   startTour,
 }: {
   items: Item[];
   ai: AI;
   first: boolean;
+  resume: boolean;
   startTour: (step: TourStart) => void;
   open: (id: string) => void;
 }) {
@@ -124,10 +133,20 @@ export function SetupGuide({
             variant="solid"
             className="h-10 px-4"
             aria-expanded={macApp ? undefined : agent}
-            onClick={() => (macApp ? startTour("machines") : setAgent(!agent))}
+            onClick={() =>
+              macApp
+                ? startTour(resume ? "review" : "machines")
+                : setAgent(!agent)
+            }
           >
-            <Bot size={18} />
-            {agent ? "Set up manually" : "Use my AI agent"}
+            {macApp ? <SlidersHorizontal size={18} /> : <Bot size={18} />}
+            {macApp
+              ? resume
+                ? "Resume setup"
+                : "Setup planner"
+              : agent
+                ? "Set up manually"
+                : "Use my AI agent"}
           </Button>
         </div>
       </div>

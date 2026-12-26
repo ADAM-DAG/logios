@@ -351,6 +351,7 @@ function Connection({
 export function Setup() {
   const [screen, setScreen] = useState("loading");
   const [agentPlan, setAgentPlan] = useState<Plan>();
+  const [resume, setResume] = useState(false);
   const [tour, setTour] = useState<TourStart | null>(null);
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
@@ -603,9 +604,11 @@ export function Setup() {
                 items={items}
                 ai={ai}
                 first={first}
+                resume={resume}
                 open={showSetting}
                 startTour={(start) => {
                   setError("");
+                  setResume(false);
                   setTour(start);
                 }}
               />
@@ -795,7 +798,8 @@ export function Setup() {
           items={items}
           plan={agentPlan ?? currentPlan(ai)}
           change={setAgentPlan}
-          open={(id) => {
+          open={(id, fromReview) => {
+            setResume(!!fromReview);
             setTour(null);
             setError("");
             if (id) showSetting(id);

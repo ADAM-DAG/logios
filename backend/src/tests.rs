@@ -76,6 +76,19 @@ fn model_defaults_do_not_route_mail_to_external_services() {
     assert_eq!(o["routes"]["vision"], "off");
 }
 #[test]
+fn starter_models_need_explicit_mail_and_photo_routes() {
+    let list = [json!({"id":"ollama","name":"Ollama",
+        "models":["qwen3:4b-instruct-2507-q4_K_M","qwen3-vl:2b"]})];
+    let defaults = chat::options(&json!({}), &list);
+    assert_eq!(defaults["routes"]["mail"], "off");
+    assert_eq!(defaults["routes"]["vision"], "off");
+    let routes = json!({"mail":"local:qwen3:4b-instruct-2507-q4_K_M","vision":"local:qwen3-vl:2b"});
+    let saved = chat::options(&json!({"routes":routes}), &list);
+    for task in ["mail", "vision"] {
+        assert_eq!(saved["routes"][task], routes[task]);
+    }
+}
+#[test]
 fn short_lived_credentials_reject_empty_inputs() {
     assert!(!equals("", ""));
     assert!(!equals("invalid", ""));
