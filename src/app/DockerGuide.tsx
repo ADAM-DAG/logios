@@ -138,6 +138,17 @@ export function DockerGuide({
         "Look for “running” and “up” for each service. If a check fails, resolve the reported issue and review the plan again before retrying.",
       command: stack.status,
     },
+    ...(stack.hermes
+      ? [
+          {
+            scene: "ssh" as const,
+            title: "Connect Hermes",
+            detail:
+              "Sign in privately on this server. Choose a model, then approve the Hermes restart. Keep device codes and keys out of chat.",
+            command: stack.hermes,
+          },
+        ]
+      : []),
     {
       scene: "connect",
       title: "Open your dashboard",
@@ -179,13 +190,16 @@ export function DockerGuide({
                 variant="solid"
                 className="h-10"
                 disabled={index === 1 && !approved}
-                onClick={() => (index === 4 ? show(false) : go(index + 1))}
+                onClick={() =>
+                  index === steps.length - 1 ? show(false) : go(index + 1)
+                }
               >
                 {
                   [
                     "Folder ready",
                     "Review install",
                     "Check status",
+                    ...(stack.hermes ? ["Set up Hermes"] : []),
                     "Connect",
                     "Back to review",
                   ][index]
@@ -201,7 +215,9 @@ export function DockerGuide({
               <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
                 {stack.host}
               </span>
-              <span className="text-sm text-t2">Step {index + 1} of 5</span>
+              <span className="text-sm text-t2">
+                Step {index + 1} of {steps.length}
+              </span>
             </div>
             <div className="flex gap-1">
               {steps.map(({ scene }, i) => (

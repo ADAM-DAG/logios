@@ -5,7 +5,30 @@ if (token) sessionStorage.setItem("setup", token);
 const docker = document.querySelector("input[value=docker]");
 const preview = document.querySelector("input[value=preview]");
 const coreChoices = [...document.querySelectorAll("#options input[value]")];
-const [ai, , automation] = coreChoices;
+const [hermes, ai, , automation] = coreChoices;
+function providerChoices(groups) {
+  for (const id of ["provider", "agentProvider"]) {
+    if ($(id).options.length) continue;
+    for (const [label, entries] of Object.entries(groups)) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const [key, name] of Object.entries(entries))
+        group.append(new Option(name, key));
+      $(id).append(group);
+    }
+  }
+}
+for (const id of ["options", "agentServices"]) {
+  const local = $(id).querySelector('input[value="ai"]');
+  const hosted = $(id).querySelector('input[value="hermes"]');
+  $(id).addEventListener("input", (event) => {
+    if (event.target === local && local.checked) hosted.checked = false;
+    if (event.target === hosted && hosted.checked) {
+      local.checked = false;
+      $(id === "options" ? "starter" : "agentStarter").checked = false;
+    }
+  });
+}
 let choices = coreChoices;
 let host,
   method = "local",
@@ -180,6 +203,7 @@ function changed() {
 function select() {
   if (!host) return;
   const stack = docker.checked;
+  $("providerRow").hidden = !hermes.checked;
   $("starterRow").hidden = !ai.checked;
   $("ports").hidden = !stack || host.existing || host.remote;
   $("n8nRow").hidden = !automation.checked;
@@ -196,6 +220,7 @@ function select() {
   const count = coreChoices.filter((x) => x.checked).length;
   $("count").textContent = count ? count + " selected" : "";
   const names = {
+    hermes: "Hermes · " + $("provider").selectedOptions[0].textContent,
     ai: "Local AI",
     voice: "Dictation",
     automation: "Automations",
@@ -423,6 +448,7 @@ function updateSnippet() {
         (x) => x.value,
       )
     : [];
+  $("agentProviderRow").hidden = !services.includes("hermes");
   $("agentStarterRow").hidden = !services.includes("ai");
   const starter =
     profile === "full" ||
@@ -465,6 +491,13 @@ function updateSnippet() {
             suffix +
             options +
             (options ? "" : " and the agreed service flags."),
+        services.includes("hermes")
+          ? "Use Hermes with " +
+            $("agentProvider").selectedOptions[0].textContent +
+            ". Leave authentication to me. Show me how to run logios.py hermes --provider " +
+            $("agentProvider").value +
+            " privately on the selected host and instance."
+          : "",
         "Check resources. Explain downloads and costs. Wait for my approval before making changes. Guide me through private sign-ins, never ask for secrets in chat. Verify each feature with me and list what still needs setup.",
       ]
         .filter(Boolean)
@@ -501,6 +534,7 @@ async function inspect() {
   try {
     const previous = host;
     host = await api("checks");
+    providerChoices(host.hermesProviders);
     appChoices();
     $("host").textContent = host.os;
 
@@ -705,6 +739,17 @@ async function progress() {
     ]);
     $("health").replaceChildren(heading, dl);
   }
+  $("hermesSetup").hidden = !(ready && s.hermesLauncher);
+  if (ready && s.hermesLauncher) {
+    $("hermesHint").textContent =
+      (s.remote
+        ? "Run this in a second SSH session on this server."
+        : "Run this in a private terminal on this machine.") +
+      (s.hermesProvider === "openai-codex"
+        ? " Use the link and device code shown by Hermes to sign in to ChatGPT."
+        : "");
+    $("hermesCommand").textContent = s.hermesLauncher;
+  }
   $("open").hidden = !ready;
   $("back").hidden = !error && !stopped;
   if (!ready && !error && !stopped)
@@ -747,6 +792,8 @@ $("install").onclick = () => {
     return;
   }
   submit("install", {
+    hermesProvider:
+      docker.checked && hermes.checked ? $("provider").value : undefined,
     appsStart:
       $("ports").hidden || $("appsPortRow").hidden
         ? undefined

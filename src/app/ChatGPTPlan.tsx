@@ -1,5 +1,6 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { ProviderIcon } from "@/ui/ProviderIcon";
+import { ChatGPTMachine } from "./Machines";
 import { Button } from "@/ui";
 
 export type PlanAccount = {
@@ -27,9 +28,9 @@ export function PlanUsage() {
 export function ChatGPTPlan({
   account,
   refresh,
-  prepareSignIn = false,
+  setup = false,
 }: {
-  prepareSignIn?: boolean;
+  setup?: boolean;
   account: PlanAccount;
   refresh: () => void;
 }) {
@@ -37,15 +38,6 @@ export function ChatGPTPlan({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [welcome, setWelcome] = useState(false);
-  const started = useRef(false);
-  // An explicit choice on the welcome screen can prepare the local sign-in
-  // link immediately. Opening the browser still requires a user gesture.
-  useEffect(() => {
-    if (prepareSignIn && !account.connected && !started.current) {
-      started.current = true;
-      void act("start");
-    }
-  }, [prepareSignIn, account.connected]);
   useEffect(() => {
     if (!link) return;
     const controller = new AbortController();
@@ -160,7 +152,7 @@ export function ChatGPTPlan({
           )}
         </>
       ) : link ? (
-        <>
+        <div className={setup ? "grid gap-3 p-4" : "grid gap-2"}>
           <p className="text-t2">
             Approve access to your plan in your browser, then return to Logios.
             Your models stay the same until you save.
@@ -193,7 +185,9 @@ export function ChatGPTPlan({
               Cancel
             </Button>
           </div>
-        </>
+        </div>
+      ) : setup ? (
+        <ChatGPTMachine disabled={busy} open={() => void act("start")} />
       ) : (
         <Button
           className="justify-self-start"

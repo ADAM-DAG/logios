@@ -7,6 +7,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
   weak var dashboard: Dashboard?
   private var busy = false
   private var approvedPlan: StackInstall?
+  private var hermesHost: String?
 
   init(dashboard: Dashboard) { self.dashboard = dashboard }
 
@@ -85,6 +86,32 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       if preferred == value { try setStartup("") }
       try saveHosts(hosts().filter { $0 != value })
       return ["hosts": hosts(), "startup": preferred == value ? "" : preferred]
+    case "hermesProvider":
+      guard let provider = request["provider"], value == hermesHost else {
+        return ["error": "Check the Hermes installation on this server first."]
+      }
+      let command = try StackInstall.hermesCommand(host: value, provider: provider, archive: archive)
+      #if LOGIOS_TEST
+      guard value == "lab", command.contains("'--ssh' 'lab' '--provider' '\(provider)'")
+      else { throw AppFailure.generationFailed }
+      #else
+      let alert = NSAlert()
+      alert.messageText = "Open Hermes on \(value)?"
+      alert.informativeText = "Use Terminal over SSH to choose a model (\(provider)). Only continue if you trust this server to store your provider credentials. You’ll be asked before restarting Hermes."
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: "Open Terminal")
+      guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      let files = FileManager.default
+      let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try files.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      let file = dir.appendingPathComponent("Set up Hermes.command")
+      guard files.createFile(atPath: file.path, contents: Data(command.utf8), attributes: [.posixPermissions: 0o700])
+      else { throw AppFailure.generationFailed }
+      let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+      _ = try await NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: .init())
+      #endif
+      return ["state": "opened"]
     case "aiPlan", "aiInstall", "aiStatus", "openStack":
       let install = try StackInstall(request: request, value: value)
       let onLaunch = !install.local && request["startup"] == "yes"
@@ -137,6 +164,10 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       }.value
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
       if result["state"] == "ready" { approvedPlan = install }
+      if !install.local {
+        let running = result["state"] == "running" && install.profiles.contains("hermes")
+        hermesHost = running || result["hermes"] == "yes" ? install.host : nil
+      }
       return result
     case "installer":
       let name = "Logios Setup"

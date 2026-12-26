@@ -60,11 +60,11 @@ esac
 /bin/cat >/dev/null
 case "$2" in
   *"save plan")
-    echo '{"ok":true,"installed":true,"private_https":false,"services":["ai"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
-  *"preview plan --port 8787 --services ai --new-only")
-    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["ai"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
-  *"save apply --port 8787 --services ai --new-only")
-    echo '{"ok":true,"services":["ai"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Ollama":"up","Hermes":"up"}}' ;;
+    echo '{"ok":true,"installed":true,"private_https":false,"services":["hermes"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
+  *"preview plan --port 8787 --services hermes --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["hermes"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services hermes --new-only")
+    echo '{"ok":true,"services":["hermes"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Hermes":"up"}}' ;;
   *) exit 11 ;;
 esac
 `, {mode:0o700});

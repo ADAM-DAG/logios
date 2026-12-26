@@ -237,7 +237,7 @@ function Findings({ data: d }: { data: Inventory }) {
           {!supported
             ? "Confirm support for this CPU before installing."
             : small
-              ? "Keep AI models on your Mac or use an existing provider."
+              ? "Use a subscription or API with Hermes to avoid running models here."
               : "Check the model size and Docker storage before downloading."}
         </p>
         {(d.battery || d.lid) && (

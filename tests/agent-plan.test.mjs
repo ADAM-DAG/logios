@@ -342,3 +342,34 @@ test("The assistant respects separate providers, saved routes and draft-only mai
     "model",
   );
 });
+
+test("server Hermes has its own provider and never pulls implicit local models", () => {
+  const values = {
+    ...emptyPlan,
+    host: "user@lab",
+    server: true,
+    choices: { hermes: "ssh", speech: "ssh" },
+    starter: true,
+  };
+  const prepareStack = (plan) => setupCommands(plan, prepare(plan, catalog))[0];
+  const hosted = prepareStack(values);
+  assert.match(hosted.check, /--services voice,hermes --new-only/);
+  assert.equal(
+    hosted.hermes,
+    "python3 logios.py hermes --ssh user@lab --provider openai-codex",
+  );
+  assert.doesNotMatch(hosted.install, /--starter-models/);
+  assert.match(
+    prompt({ ...values, hermesProvider: "anthropic" }),
+    /hermes --ssh user@lab --provider anthropic/,
+  );
+  const local = prepareStack({ ...values, hermesProvider: "ollama" });
+  assert.match(local.install, /--services voice,ai --starter-models/);
+  assert.equal(local.hermes, undefined);
+  const both = prepareStack({
+    ...values,
+    choices: { hermes: "ssh", ollama: "ssh" },
+  });
+  assert.match(both.check, /--services ai --starter-models/);
+  assert.equal(both.hermes, undefined);
+});

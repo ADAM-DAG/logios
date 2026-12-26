@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "radix-ui";
 import { ArrowLeft, Server } from "lucide-react";
 import { Button, Sheet } from "@/ui";
+import { ChatGPTMachine } from "./Machines";
+import { defaultProvider } from "./HermesProvider";
 import { StackPanel } from "./StackPanel";
 import { ServerSetup } from "./ServerSetup";
 import type { ServerStage } from "./ServerGuide";
@@ -10,11 +12,13 @@ import { validHost } from "./agentPlan";
 
 export function ServerInstall({
   name,
+  chatGPT = false,
   host: saved = "",
   disabled,
   existing,
 }: {
   name: string;
+  chatGPT?: boolean;
   host?: string;
   disabled: boolean;
   existing: () => void;
@@ -23,13 +27,19 @@ export function ServerInstall({
   const [host, update] = useState("");
   const [stage, setStage] = useState<ServerStage>("choose");
   const [review, proceed] = useState(false);
+  const hermes = name === "Hermes";
+  const [provider, select] = useState(hermes ? defaultProvider : "ollama");
+  const local = provider === "ollama";
+  const profile = local ? "ai" : "hermes";
   const [starter, download] = useState(false);
   const [busy, working] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const ssh = " --ssh " + host;
   const flags =
     ssh +
-    " --services ai --port 8787 --new-only" +
+    " --services " +
+    profile +
+    " --port 8787 --new-only" +
     (starter ? " --starter-models" : "");
   const stack = {
     host,
@@ -37,6 +47,9 @@ export function ServerInstall({
     install: "python3 logios.py agent apply" + flags,
     status: "python3 logios.py agent status" + ssh,
     connect: "python3 logios.py connect" + ssh,
+    hermes: local
+      ? undefined
+      : "python3 logios.py hermes" + ssh + " --provider " + provider,
   };
   useLayoutEffect(() => {
     panel.current?.parentElement?.scrollTo(0, 0);
@@ -51,18 +64,19 @@ export function ServerInstall({
     setStage(validHost(saved) ? "ssh" : "choose");
     update(validHost(saved) ? saved : "");
   }
+  function start() {
+    choose();
+    show(true);
+  }
   return (
     <>
-      <Button
-        size="md"
-        disabled={disabled}
-        onClick={() => {
-          choose();
-          show(true);
-        }}
-      >
-        <Server size={15} /> Install on server
-      </Button>
+      {chatGPT ? (
+        <ChatGPTMachine server disabled={disabled} open={start} />
+      ) : (
+        <Button size="md" disabled={disabled} onClick={start}>
+          <Server size={15} /> Install on server
+        </Button>
+      )}
       <Tooltip.Provider>
         <Sheet
           open={open}
@@ -89,8 +103,10 @@ export function ServerInstall({
                       Choose your server
                     </h3>
                     <p className="text-t2">
-                      Run Hermes and Ollama together on Linux. We’ll check the
-                      machine first.
+                      {hermes
+                        ? "Use your ChatGPT plan, another provider or local models through Hermes on Linux."
+                        : "Run Hermes and Ollama together on Linux."}{" "}
+                      We’ll check the machine first.
                     </p>
                   </div>
                 )}
@@ -109,17 +125,32 @@ export function ServerInstall({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-t2">Linux server</span>
+                  <span
+                    className="text-sm text-t2 min-w-0 truncate"
+                    title={host}
+                  >
+                    {host} · Linux
+                  </span>
                   <Button disabled={!!busy} variant="ghost" onClick={choose}>
                     <ArrowLeft size={14} /> Change server
                   </Button>
                 </div>
                 <StackPanel
+                  key={provider}
                   stack={stack}
-                  profiles={["ai"]}
+                  provider={provider}
+                  changeProvider={
+                    hermes
+                      ? (id) => {
+                          select(id);
+                          download(false);
+                        }
+                      : undefined
+                  }
+                  profiles={[profile]}
                   remote
                   starter={starter}
-                  tools={["Hermes", "Ollama"]}
+                  tools={local ? ["Hermes", "Ollama"] : ["Hermes"]}
                   existing={connect}
                   changeStarter={download}
                   close={() => show(false)}

@@ -10,6 +10,7 @@ import { Tooltip } from "radix-ui";
 import { Button, Card, Sheet } from "@/ui";
 import { machineBridge, OpenStack } from "./Machines";
 import { DockerGuide } from "./DockerGuide";
+import { HermesProvider, HermesSignIn } from "./HermesProvider";
 import { SetupArt } from "./SetupArt";
 import { validHost, type setupCommands } from "./agentPlan";
 
@@ -17,6 +18,7 @@ type Stack = ReturnType<typeof setupCommands>[number];
 type Props = {
   stack: Stack;
   profiles: string[];
+  provider?: string;
   remote: boolean;
   split?: boolean;
   starter: boolean;
@@ -35,13 +37,17 @@ export function StackPanel({
   working,
   existing,
   changeStarter,
+  provider,
+  changeProvider,
 }: Props & {
   close: () => void;
   working: (value: boolean) => void;
   existing?: () => void;
+  changeProvider?: (id: string) => void;
   changeStarter?: (value: boolean) => void;
 }) {
   const [state, setState] = useState<"ready" | "running" | "existing">();
+  const [hasProvider, installed] = useState(false);
   const [error, fail] = useState("");
   const [pending, setPending] = useState<Action>();
   const [attempted, tried] = useState(false);
@@ -51,6 +57,21 @@ export function StackPanel({
   const running = state === "running";
   const found = state === "existing";
   const aiOnly = ai && profiles.length === 1;
+  const hermesOnly = profiles.length === 1 && profiles[0] === "hermes";
+  const setupProvider =
+    remote &&
+    ((running && profiles.includes("hermes")) || (found && hasProvider));
+  const title = running
+    ? hermesOnly
+      ? "Hermes is running"
+      : aiOnly
+        ? "Hermes and Ollama are running"
+        : "Your tools are running"
+    : found
+      ? "Logios is already installed"
+      : aiOnly
+        ? "Hermes + Ollama"
+        : tools.join(" · ");
   async function run(action: Action) {
     if (!bridge || pending || (remote && !validHost(stack.host))) return;
     working(true);
@@ -66,6 +87,7 @@ export function StackPanel({
         split: split ? "yes" : "no",
       });
       if (action === "aiInstall" && result.error !== "Cancelled.") tried(true);
+      installed(result.hermes === "yes");
       setState(result.state === "opened" ? undefined : result.state);
       fail(result.error ?? "");
     } catch {
@@ -82,43 +104,60 @@ export function StackPanel({
   const label = remote ? stack.host : "Docker on this Mac";
   return (
     <>
-      <Card className="text-center grid gap-2">
-        <div className="max-w-[240px] mx-auto w-full">
-          <SetupArt
-            scene={
-              running
-                ? "status"
-                : found
-                  ? "connect"
-                  : ready
-                    ? "install"
-                    : "check"
-            }
+      {changeProvider && provider && !running && !found ? (
+        <>
+          <HermesProvider
+            value={provider}
+            disabled={!!pending || attempted}
+            change={changeProvider}
           />
-        </div>
-        <h3 className="text-xl font-medium">
-          {running
-            ? aiOnly
-              ? "Hermes and Ollama are running"
-              : "Your tools are running"
-            : found
-              ? "Logios is already installed"
-              : aiOnly
-                ? "Hermes + Ollama"
-                : tools.join(" · ")}
-        </h3>
-        <p className="text-sm text-t2 [overflow-wrap:anywhere]">
-          {label}
-          {!running && !found && " · Port " + (split ? 19887 : 8787)}
-        </p>
-      </Card>
+          {ai ? null : (
+            <p className="text-sm text-t2">
+              {provider === "openai-codex"
+                ? "After installation, sign in with a device code. Hermes uses your ChatGPT plan on the server."
+                : "Choose a model privately in Terminal after installation. Your provider’s usage charges may apply."}
+            </p>
+          )}
+        </>
+      ) : (
+        <Card className="text-center grid gap-2">
+          <div className="max-w-[240px] mx-auto w-full">
+            <SetupArt
+              connected={running}
+              scene={
+                running
+                  ? "status"
+                  : found
+                    ? "connect"
+                    : ready
+                      ? "install"
+                      : "check"
+              }
+            />
+          </div>
+          <h3 className="text-xl font-medium">{title}</h3>
+          <p className="text-sm text-t2 [overflow-wrap:anywhere]">
+            {label}
+            {!running && !found && " · Port " + (split ? 19887 : 8787)}
+          </p>
+        </Card>
+      )}
       {running || found ? (
         <>
-          <p className="text-t2">
-            {found
-              ? "Keep your current installation and open its dashboard."
-              : "Switch between dashboards at the top of the window. Each machine keeps its own data."}
-          </p>
+          {setupProvider ? (
+            <HermesSignIn
+              host={stack.host}
+              provider={provider && provider !== "ollama" ? provider : "all"}
+            />
+          ) : (
+            <p className="text-t2">
+              {found
+                ? profiles.includes("hermes")
+                  ? "This installation doesn’t include standalone Hermes. Open its dashboard to check existing providers, or enable Hermes with a provider in the Docker setup wizard."
+                  : "Keep your current installation and open its dashboard."
+                : "Switch between dashboards at the top of the window. Each machine keeps its own data."}
+            </p>
+          )}
           <OpenStack host={stack.host} local={!remote} close={close} />
           {running && ai && (
             <p className="text-sm text-t2">
@@ -137,7 +176,9 @@ export function StackPanel({
           <p className="text-t2">
             {ready
               ? "Checks passed. Review the install on your Mac to start."
-              : "This creates a private Docker dashboard. Existing installations stay unchanged."}
+              : changeProvider
+                ? "Includes a private dashboard on port 8787. Existing installations stay unchanged."
+                : "This creates a private Docker dashboard. Existing installations stay unchanged."}
           </p>
           {ai && changeStarter && (
             <label className="flex items-start gap-3 cursor-pointer">
@@ -205,7 +246,11 @@ export function StackPanel({
                 {ready ? (
                   <>
                     <Check size={16} />
-                    {aiOnly ? "Install Hermes and Ollama" : "Install tools"}
+                    {aiOnly
+                      ? "Install Hermes and Ollama"
+                      : hermesOnly
+                        ? "Install Hermes"
+                        : "Install tools"}
                   </>
                 ) : attempted ? (
                   "Check server status"

@@ -13,9 +13,13 @@ import sys
 import time
 
 from installer import docker_endpoint
-from installer.apps import GROUPS, SERVICES, app_ports, port_env, app_health
+from installer.apps import GROUPS, SERVICES, app_ports, conflicting_ai, port_env, app_health
 
 root = Path(__file__).resolve().parent
+if sys.argv[1:2] == ["hermes"]:
+    from installer.hermes import main
+
+    sys.exit(main(sys.argv[2:]))
 if sys.argv[1:3] == ["agent", "services"]:
     from installer.services import main
 
@@ -136,6 +140,8 @@ if args.command == "install":
         )
     if not set(selection.split(",")) <= set(SERVICES) and selection != "core":
         sys.exit("Unknown service")
+    if conflicting_ai(selection.split(",")):
+        sys.exit("Choose hermes or ai, not both.")
     overrides = {}
     for name in (
         "LOGIOS_PORT",
@@ -210,6 +216,8 @@ def configure(selection):
     ):
         sys.exit("Choose core or a selection of " + ",".join(SERVICES))
     updated = "" if selection == "core" else selection
+    if conflicting_ai(updated.split(",")):
+        sys.exit("Choose hermes or ai, not both.")
     removed = set(env["COMPOSE_PROFILES"].split(",")) - set(updated.split(","))
     groups = GROUPS
     stop = [name for group in removed for name in groups.get(group, [])]

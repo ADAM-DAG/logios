@@ -44,6 +44,9 @@ pub fn profile(id: &str) -> bool {
 }
 pub fn managed(id: &str) -> V {
     match id {
+        "hermes" if profile("hermes") => {
+            json!({"url":"http://hermes-provider:8642","secret":env::var("HERMES_KEY").ok()})
+        }
         "hermes" if profile("ai") => {
             json!({"url":"http://hermes:8642","secret":env::var("HERMES_KEY").ok()})
         }

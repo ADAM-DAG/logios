@@ -250,6 +250,7 @@ h1 {
     position: static;
   }
 }
+#hermesCommand,
 #snippet {
   max-height: 36vh;
   overflow-y: auto;
@@ -336,6 +337,7 @@ small {
 #options label {
   padding-block: 13px;
 }
+#providerRow,
 #starterRow {
   padding-left: 51px;
 }

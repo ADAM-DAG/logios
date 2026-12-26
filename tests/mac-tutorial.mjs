@@ -105,6 +105,7 @@ try {
   );
   await page.setViewportSize({ width: 390, height: 420 });
   await click("ChatGPT");
+  await click("Use ChatGPT on this Mac");
   const signIn = page.getByRole("link", { name: "Continue with ChatGPT" });
   await signIn.waitFor();
   const bounds = await signIn.boundingBox();
@@ -148,6 +149,12 @@ try {
   }
   await page.setViewportSize({ width: 1100, height: 760 });
   await click("ChatGPT");
+  await shot("chatgpt-machine");
+  await click("Use ChatGPT on a server");
+  await heading("Choose your server");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await click("Use ChatGPT on this Mac");
   await page.getByRole("link", { name: "Continue with ChatGPT" }).waitFor();
   await shot("first-chatgpt");
   await click("Cancel");
@@ -200,6 +207,27 @@ try {
   await serverName.fill("ssh sam@workshop");
   await click("Check connection and hardware");
   await click("Review server install");
+  await shot("server-provider");
+  await click("Check install plan");
+  assert.equal(
+    await page.evaluate(() => window.installCalls.at(-1).profiles),
+    "hermes",
+  );
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Install Hermes", exact: true })
+    .waitFor();
+  await page.getByLabel("Other Hermes providers").selectOption("openrouter");
+  assert.equal(
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Install Hermes", exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(await page.getByText("Download starter models").count(), 0);
+  await click("Check install plan");
+  await page.getByRole("button", { name: /Local models with Ollama/ }).click();
   await click("Check install plan");
   assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1)), {
     action: "aiPlan",

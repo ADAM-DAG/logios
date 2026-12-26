@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Button, Card, Sheet } from "@/ui";
 import { ProviderIcon } from "@/ui/ProviderIcon";
+import { defaultProvider, HermesSignIn, providerName } from "./HermesProvider";
 import { icons } from "@/lib/services";
 import { machineBridge, OpenStack } from "./Machines";
 import type { AI } from "./Models";
@@ -23,7 +24,12 @@ import {
 
 export type SetupModel = AI["models"][number];
 type MachineState =
-  "checking" | "installing" | "existing" | "running" | "uncertain";
+  | "checking"
+  | "installing"
+  | "existing"
+  | "existingHermes"
+  | "running"
+  | "uncertain";
 export function assistantName(id: string) {
   return (
     (
@@ -80,7 +86,8 @@ export function SetupRun({
       !["model", "keep"].includes(tasks[t.id]),
   );
   const pending = targets.some(
-    (t) => !["running", "existing"].includes(progress[t.target]),
+    (t) =>
+      !["running", "existing", "existingHermes"].includes(progress[t.target]),
   );
   const uncertain = targets.some((t) => progress[t.target] === "uncertain");
   const bridge = machineBridge();
@@ -135,7 +142,10 @@ export function SetupRun({
     warn("");
     try {
       for (const { target, services } of targets) {
-        if (!bridge || ["running", "existing"].includes(progress[target]))
+        if (
+          !bridge ||
+          ["running", "existing", "existingHermes"].includes(progress[target])
+        )
           continue;
         const update = (state: MachineState) =>
           setProgress((prev) => ({ ...prev, [target]: state }));
@@ -157,7 +167,7 @@ export function SetupRun({
           });
           if (result.error) throw Error(result.error);
           if (result.state === "existing") {
-            update("existing");
+            update(result.hermes === "yes" ? "existingHermes" : "existing");
             continue;
           }
           if (result.state === "ready" && !checkOnly) {
@@ -300,7 +310,7 @@ export function SetupRun({
                     <p role="status" className="text-sm text-t2">
                       {state === "running"
                         ? "Dashboard running. Open it to finish account setup."
-                        : state === "existing"
+                        : state === "existing" || state === "existingHermes"
                           ? "An installation already exists. No tools were added."
                           : state === "installing"
                             ? "Installing tools…"
@@ -312,6 +322,23 @@ export function SetupRun({
                                   ? "Logios will check Docker and ask before installing."
                                   : "Use the manual install guide on the tools list."}
                     </p>
+                    {services.includes("hermes") &&
+                      state !== "existing" &&
+                      ((state === "running" || state === "existingHermes") &&
+                      !saving ? (
+                        <HermesSignIn
+                          host={draft.host}
+                          provider={draft.hermesProvider ?? defaultProvider}
+                        />
+                      ) : (
+                        <p className="text-sm text-t2">
+                          Hermes ·{" "}
+                          {providerName(
+                            draft.hermesProvider ?? defaultProvider,
+                          )}
+                          . Sign in on the server after installation.
+                        </p>
+                      ))}
                     {services.includes("ai") && (
                       <p className="text-sm text-t2">
                         Includes Hermes and Ollama.{" "}
@@ -331,7 +358,9 @@ export function SetupRun({
                       </a>
                     )}
                     {!saving &&
-                      (state === "running" || state === "existing") && (
+                      (state === "running" ||
+                        state === "existing" ||
+                        state === "existingHermes") && (
                         <OpenStack
                           host={draft.host}
                           local={!remote}
@@ -417,7 +446,10 @@ export function SetupRun({
               )}
               {finished && (
                 <p role="status" className="text-ok">
-                  {Object.values(progress).includes("existing")
+                  {Object.values(progress).some(
+                    (state) =>
+                      state === "existing" || state === "existingHermes",
+                  )
                     ? "Existing installations were left unchanged."
                     : needsInput.length
                       ? "Approved changes applied. Finish the steps above."

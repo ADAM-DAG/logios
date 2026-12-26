@@ -24,6 +24,7 @@ import { icons } from "@/lib/services";
 import { usePhone } from "@/lib/media";
 import { page } from "@/lib/motion";
 import type { IntegrationItem } from "./Integration";
+import { HermesProvider, defaultProvider } from "./HermesProvider";
 import { PlanTarget } from "./StackPanel";
 import { Machines } from "./Machines";
 import { SetupRun, assistantName, type SetupModel } from "./SetupRun";
@@ -297,6 +298,7 @@ function Installs({
               open={reviewing === target}
               show={(v) => review(v ? target : "")}
               profiles={services}
+              provider={plan.hermesProvider ?? defaultProvider}
               starter={plan.starter && services.includes("ai")}
               split={target === "ssh" && commands.length > 1}
               stack={stack}
@@ -606,6 +608,18 @@ export function AgentSetup({
                       After connecting, select Dashboard dictation service in
                       the Mac menu.
                     </p>
+                  )}
+                  {chosen.hermes === "ssh" && chosen.ollama !== "ssh" && (
+                    <HermesProvider
+                      value={plan.hermesProvider ?? defaultProvider}
+                      change={(hermesProvider) => {
+                        const next = { ...plan, hermesProvider };
+                        change({
+                          ...next,
+                          starter: plan.starter && prepare(next, catalog).ai,
+                        });
+                      }}
+                    />
                   )}
                   {ai && (
                     <label className="flex gap-3 items-start">

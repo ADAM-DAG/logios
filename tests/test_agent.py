@@ -171,6 +171,19 @@ class PlanTests(unittest.TestCase):
         self.run_cli.assert_not_called()
 
     @patch("installer.agent.urllib.request.build_opener")
+    def test_hermes_without_local_models(self, opener):
+        self.assertIn("hermes", self.call("catalog")["services"])
+        self.assertFalse(self.call("plan", "--services", "ai,hermes")["ok"])
+        self.assertFalse(self.call("apply", "--services", "hermes", "--starter-models")["ok"])
+        self.run_cli.assert_not_called()
+        opener.return_value.open.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
+        self.run_cli.return_value = subprocess.CompletedProcess([], 0, "Hermes up\nChat unselected")
+        result = self.call("apply", "--services", "hermes", "--new-only")
+        self.assertEqual(result["checks"], {"Hermes": "up", "Dashboard": "up"})
+        self.assertIn("logios.py hermes", " ".join(result["next"]))
+        self.assertEqual([c.args[0] for c in self.run_cli.call_args_list], ["install", "check"])
+
+    @patch("installer.agent.urllib.request.build_opener")
     def test_apply_and_resume(self, opener):
         opener.return_value.open.return_value.__enter__.return_value.read.return_value = (
             b'{"ok":true}'

@@ -80,11 +80,11 @@ with tempfile.TemporaryDirectory(dir=base) as tmp:
 """
 
 
-def ssh_base(host, agent):
+def ssh_base(host, agent, *, interactive=False):
     validate_host(host)
     cmd = [
         "ssh",
-        "-T",
+        "-t" if interactive else "-T",
         "-o",
         "ConnectTimeout=12",
         "-o",
@@ -287,6 +287,7 @@ def dispatch(mode, args):
             [
                 f'LOGIOS_CONFIG="$HOME/.config/logios-{args.instance}"',
                 f"LOGIOS_PROJECT=logios-{args.instance}",
+                f"LOGIOS_WIZARD_INSTANCE={args.instance}",
             ]
         )
     # Hold the SSH connection after the wizard exits, until the user closes Terminal.

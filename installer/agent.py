@@ -12,9 +12,14 @@ import urllib.request
 
 from . import NETWORK_HINT, NO_NETWORK_RANGE
 from . import ROOT, available, checks, health, probe, settings, setup_state
-from .apps import APPS, SERVICES, app_ports, port_issues
+from .apps import APPS, SERVICES, app_ports, conflicting_ai, port_issues
 
-LABELS = {"ai": ("Hermes", "Ollama"), "voice": ("Dictation",), "automation": ("n8n",)}
+LABELS = {
+    "ai": ("Hermes", "Ollama"),
+    "hermes": ("Hermes",),
+    "voice": ("Dictation",),
+    "automation": ("n8n",),
+}
 
 
 LABELS.update({k: ("Installed " + app["name"],) for k, app in APPS.items()})
@@ -76,6 +81,11 @@ def handoff(plan, setup):
         todo.append(
             "Claim the private n8n owner account on first use. Add an API key to show workflows."
         )
+    if "hermes" in plan["services"] and setup["chat"] != "tested":
+        todo.append(
+            "Owner only: run python3 logios.py hermes on the target, choose a provider "
+            "and model, then select Hermes in AI defaults and run Test chat."
+        )
     if "ai" in plan["services"] and setup["chat"] not in ("tested", "off"):
         if setup["missingHermesStarter"]:
             todo.append(
@@ -95,6 +105,8 @@ def handoff(plan, setup):
 
 def selection(value):
     items = [] if value == "core" else value.split(",")
+    if conflicting_ai(items):
+        raise RuntimeError("Choose hermes or ai, not both.")
     if not set(items) <= set(SERVICES):
         raise RuntimeError(
             "Choose core or a comma-separated selection of " + ",".join(SERVICES) + "."
@@ -326,11 +338,14 @@ def main(argv):
             ):
                 raise RuntimeError("Use restore --into with a new instance name.")
         if agent and args.action == "catalog":
+            from .hermes import GROUPS as providers
+
             print(
                 json.dumps(
                     {
                         "ok": True,
                         "services": list(SERVICES),
+                        "hermes_providers": providers,
                         "apps": APPS,
                         "connections": "agent services catalog",
                     }

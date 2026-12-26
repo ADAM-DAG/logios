@@ -10,7 +10,7 @@ struct StackInstall: Equatable, Sendable {
   var label: String { local ? "Docker on this Mac" : host }
   var port: Int { split ? 19887 : 8787 }
   static let names = [
-    "ai": "Hermes and Ollama", "voice": "Dictation", "automation": "n8n",
+    "hermes": "Hermes", "ai": "Hermes and Ollama", "voice": "Dictation", "automation": "n8n",
     "gitea": "Gitea", "kuma": "Uptime Kuma", "vikunja": "Vikunja",
     "homeassistant": "Home Assistant", "restic": "Restic",
   ]
@@ -23,6 +23,7 @@ struct StackInstall: Equatable, Sendable {
       services.allSatisfy({ Self.names[$0] != nil }), Set(services).count == services.count,
       let choice = request["starter"], ["yes", "no"].contains(choice),
       choice == "no" || services.contains("ai"),
+      !services.contains("hermes") || !services.contains("ai"),
       request["split"] != "yes" || target == "ssh"
     else { throw AppFailure.generationFailed }
     host = value
@@ -34,6 +35,39 @@ struct StackInstall: Equatable, Sendable {
   static func validHost(_ value: String) -> Bool {
     value.count <= 255 &&
       value.wholeMatch(of: #/(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*/#) != nil
+  }
+
+  static let providers = [
+    "all", "openai-codex", "nous", "anthropic", "xai-oauth", "minimax-oauth",
+    "openrouter", "openai-api", "gemini", "deepseek", "custom", "lmstudio",
+    "bedrock", "vertex", "azure-foundry",
+  ]
+
+  static func python() throws -> String {
+    guard let python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+      .first(where: FileManager.default.isExecutableFile(atPath:))
+    else { throw AppFailure.generationFailed }
+    return python
+  }
+
+  // Terminal owns the TTY. Provider input, device codes and stdout never pass
+  // through the dashboard, the setup bridge or the installer's JSON reports.
+  static func hermesCommand(host: String, provider: String, archive: URL) throws -> String {
+    guard validHost(host), providers.contains(provider) else { throw AppFailure.generationFailed }
+    let entry = """
+      import sys
+      sys.path.insert(0,sys.argv[1])
+      from installer.hermes import main
+      sys.exit(main(sys.argv[2:]))
+      """
+    let args = [try python(), "-I", "-B", "-c", entry, archive.path, "--ssh", host, "--provider", provider]
+    let command = args.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
+    return """
+      #!/bin/sh
+      export PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin
+      echo 'Hermes on \(host) · \(provider)'
+      exec \(command)
+      """
   }
 
   func process(action: String, archive: URL, home: URL) throws -> Process {
@@ -48,9 +82,7 @@ struct StackInstall: Equatable, Sendable {
     case "openStack": args = ["open"]
     default: throw AppFailure.generationFailed
     }
-    guard let python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
-      .first(where: FileManager.default.isExecutableFile(atPath:))
-    else { throw AppFailure.generationFailed }
+    let python = try Self.python()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: python)
     process.arguments = ["-I", "-B", "-c", """
@@ -101,7 +133,10 @@ struct StackInstall: Equatable, Sendable {
     if process.terminationStatus == 3 { return ["error": "Install Python 3.9+ on this Mac."] }
     guard let plan = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { throw AppFailure.generationFailed }
-    if action == "aiPlan", plan["installed"] as? Bool == true { return ["state": "existing"] }
+    if action == "aiPlan", plan["installed"] as? Bool == true {
+      let current = plan["current"] as? [String] ?? []
+      return ["state": "existing", "hermes": current.contains("hermes") ? "yes" : "no"]
+    }
     guard process.terminationStatus == 0, plan["ok"] as? Bool == true,
       let services = plan["services"] as? [String], Set(services) == Set(profiles),
       (plan["ports"] as? [String: Any])?["dashboard"] as? Int == port
@@ -125,6 +160,7 @@ struct StackInstall: Equatable, Sendable {
     }
     guard plan["state"] as? String == "running",
       let checks = plan["checks"] as? [String: String], checks["Dashboard"] == "up",
+      !profiles.contains("hermes") || checks["Hermes"] == "up",
       !profiles.contains("ai") || (checks["Ollama"] == "up" && checks["Hermes"] == "up")
     else { return ["error": "Waiting for all services. Check status again."] }
     return ["state": "running"]

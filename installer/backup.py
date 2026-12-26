@@ -19,6 +19,7 @@ from .services import snapshot_time
 # project volume or the repository itself as backup input.
 DATA = {
     "ai": ("agent", "models"),
+    "hermes": ("provider-data",),
     "voice": ("speech",),
     "automation": ("workflows",),
     "gitea": ("git-data", "git-config"),

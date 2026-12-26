@@ -8,7 +8,7 @@
 
 **Machine switcher** — [Open a running dashboard](dictation/mac/Unified/Guide.md#switch-dashboards) in the Mac window from **Settings → Machines**. The planner checks and installs the chosen Docker tools on each target after approval. Accounts and data stay separate.
 
-**Linux AI from the Mac** — [Install Hermes and Ollama](dictation/mac/Unified/Guide.md#install-hermes-on-linux) directly from either provider screen. This path has been exercised with simulated SSH. Physical pairing, a real Docker install and model downloads still need verification.
+**Linux AI from the Mac** — Choose **ChatGPT → Use ChatGPT on a server** to [sign in through Hermes on Linux](dictation/mac/Unified/Guide.md#install-hermes-on-linux). Hermes can also use another provider or local Ollama. The Mac setup tests simulate SSH. The standalone gateway and model selection were checked offline with the pinned Hermes image. Live provider sign-in, physical pairing and a full Docker installation still need verification.
 
 This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 

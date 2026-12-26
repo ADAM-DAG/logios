@@ -58,10 +58,14 @@ struct UnifiedTest {
       try await wait(dashboard, for: "!!" + selector)
       _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
     }
-    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai")] {
+    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai"),("ssh","lab","hermes,ai")] {
       let invalid = try? StackInstall(request: ["target":target,"profiles":profiles,"starter":"no"], value:host)
       precondition(invalid == nil)
     }
+    let badStarter = try? StackInstall(request:["target":"ssh","profiles":"hermes","starter":"yes"],value:"lab")
+    precondition(badStarter == nil)
+    let badProvider = try? StackInstall.hermesCommand(host:"lab",provider:"openai-codex;echo",archive:URL(fileURLWithPath:"/tmp/unused"))
+    precondition(badProvider == nil)
     let split = try StackInstall(request:["target":"ssh","split":"yes","profiles":"ai,voice","starter":"yes"],value:"lab")
     precondition(split.port == 19887 && !split.local && split.starter)
     let mac = try StackInstall(request:["target":"mac","profiles":"kuma","starter":"no"],value:"")
@@ -81,6 +85,8 @@ struct UnifiedTest {
     try await wait(dashboard, for: "document.querySelector('.welcome-mark') && !document.querySelector('[data-intro]')")
     try await snapshot("start")
     try await click("ChatGPT")
+    try await snapshot("chatgpt-machine")
+    try await click("Use ChatGPT on this Mac")
     try await wait(dashboard, for: "document.body.innerText.includes('Continue with ChatGPT')")
     try await snapshot("assistant")
     try await click("Cancel")
@@ -116,13 +122,17 @@ struct UnifiedTest {
       try await wait(dashboard, for: "window.blockedInstall")
     }
     try await verifyPlanRequired()
+    try await Task.sleep(for: .milliseconds(350))
+    try await snapshot("hermes-provider")
     try await panelButton("Check install plan")
-    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes and Ollama')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes') && !!Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.trim() === 'Install Hermes')")
     try await snapshot("server-plan")
-    try await panelButton("Install Hermes and Ollama")
-    try await wait(dashboard, for: "document.body.innerText.includes('Hermes and Ollama are running')")
+    try await panelButton("Install Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('Hermes is running')")
     try await verifyPlanRequired()
     try await snapshot("server-connected")
+    try await panelButton("Sign in with ChatGPT")
+    try await wait(dashboard, for: "document.body.innerText.includes('Finish in Terminal')")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelectorAll('[role=dialog] input[type=checkbox]').item(1).click()")
     try await panelButton("Open in Logios")
     for _ in 0..<120 {

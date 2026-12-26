@@ -8,6 +8,7 @@ export type Plan = {
   defaultServer?: boolean;
   host: string;
   starter: boolean;
+  hermesProvider?: string;
 };
 export const emptyPlan: Plan = {
   choices: {},
@@ -289,7 +290,14 @@ export function prepare(plan: Plan, catalog: Tool[]) {
       ...new Set(
         selected
           .filter((t) => t.method.value === target)
-          .map((t) => profiles[t.id]),
+          .map((t) =>
+            t.id === "hermes" &&
+            target === "ssh" &&
+            choices.ollama !== "ssh" &&
+            plan.hermesProvider !== "ollama"
+              ? "hermes"
+              : profiles[t.id],
+          ),
       ),
     ];
     return services.length ? [{ target, services }] : [];
@@ -324,6 +332,12 @@ export function setupCommands(
       install: "python3 logios.py agent apply" + flags + " --new-only",
       status: "python3 logios.py agent status" + ssh,
       connect: "python3 logios.py connect" + ssh,
+      hermes: services.includes("hermes")
+        ? "python3 logios.py hermes" +
+          ssh +
+          " --provider " +
+          (plan.hermesProvider ?? "openai-codex")
+        : undefined,
     };
   });
 }
@@ -335,7 +349,9 @@ export function instructions(
 ) {
   const { selected, targets, remote, ai, cards, valid } = prepared;
   if (!valid) return "";
-  const commands = setupCommands(plan, prepared).map((cmd) => cmd.check);
+  const stacks = setupCommands(plan, prepared);
+  const commands = stacks.map((cmd) => cmd.check);
+  const signIn = stacks.find((cmd) => cmd.hermes)?.hermes;
   const has = (id: string) => selected.some((t) => t.id === id);
   return [
     "Set up these choices for my Logios Mac app. Use the answers below and ask only about missing details. Confirm the target and your access first.",
@@ -363,6 +379,9 @@ export function instructions(
     ...commands,
     targets.length &&
       "Check resources, ports, existing stacks and plan results. Stop on errors or conflicts. Never drop existing services or reconfigure without separate approval. After a successful plan and my approval, run the matching agent apply with the same flags and verify with agent status on each target. Keep access private. Guide me through the owner-only connect command and check which services can reach the Mac app. Do not expose ports or assume the dashboards sync.",
+    signIn &&
+      "After installing the standalone gateway, leave provider sign-in to me. I will run " +
+        signIn,
     ai &&
       "The AI stack includes Ollama and Hermes. " +
         (plan.starter

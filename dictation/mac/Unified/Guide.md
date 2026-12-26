@@ -19,7 +19,7 @@ The Logios mark appears on first setup. Click or press a key to skip the animati
 
 ### Set up with AI
 
-1. Choose **ChatGPT → Continue with ChatGPT** and approve in your browser. For **Hermes** or **Ollama**, choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing**. Use only a trusted Hermes profile with tools disabled.
+1. Choose **ChatGPT → Use ChatGPT on this Mac → Continue with ChatGPT** and approve in your browser. For [ChatGPT through Hermes on Linux](#install-hermes-on-linux), choose **Use ChatGPT on a server**. For **Hermes** or **Ollama**, choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing**. Use only a trusted Hermes profile with tools disabled.
 2. Pick a setup model and choose **Choose tools**. You can also describe a goal and choose **Suggest setup**. Review the draft, then continue. No goal is required.
 3. Pick your services, choose **Review setup**, and check the machine for each install. Use **Add instructions** for preferences such as “I already run Gitea”. Choose **Ask ChatGPT to set up** or the corresponding button for your provider.
 4. Review the plan. Logios can fill empty chat and mail defaults on this Mac. Mail is opt-in. Choose **Approve and set up** and confirm the checks and installation on each machine. Existing installations are left alone. If a check fails, review the machine and retry.
@@ -69,11 +69,13 @@ Choose **Open existing dashboard** at startup or **Settings → Machines** later
 
 ## Install Hermes on Linux
 
-1. In **Set up with AI** or **Settings**, choose **Hermes** or **Ollama → Install on server**. Use **Tailscale**, an SSH name or the pairing guide. Check the machine and choose **Review server install**.
-2. Use Python 3.9+ on both computers and Docker 28+ with Compose on Linux. Check the Docker disk and [licenses](../../../LICENSES.md). Enable **Download starter models** only if you want both Qwen models.
-3. Choose **Check install plan**. The Mac sends a temporary installer over SSH. Verify the host before approving **Install Hermes and Ollama**. This creates a separate Logios dashboard on Linux, using loopback port 8787. Existing installations are left alone. Terminal instructions are available on the same screen.
-4. Choose **Open in Logios**. In the server dashboard, open **AI defaults**, add a model if needed, save and run **Test chat**. A running service alone does not confirm model access.
-5. Your Mac settings stay separate. To use the Mac setup assistant, select an accessible provider on the Mac. Never expose the stack’s internal ports. If the install was interrupted, use **Check server status** before retrying.
+1. In setup, choose **ChatGPT → Use ChatGPT on a server** or **Hermes → Install on server**. Choose a trusted server, check the machine and select **Review server install**. Use Python 3.9+ on both computers and Docker 28+ with Compose on Linux.
+2. Choose **ChatGPT subscription**, **Another provider** or **Local models with Ollama**. Other providers include Claude, Nous, Gemini, APIs and your own endpoint. **All Hermes providers** opens the full [Hermes menu](https://hermesagent.com/docs/integrations/providers). Provider terms and costs apply. Only Ollama offers optional Qwen downloads.
+3. Choose **Check install plan**. Verify the host, [licenses](../../../LICENSES.md) and downloads before approving. A new install creates a private Linux dashboard on port 8787. Existing installations stay unchanged. For an interrupted installation, use **Check server status** before retrying.
+4. For a subscription or API, choose the sign-in button and approve opening Terminal. For ChatGPT, open the link shown by Hermes in your browser, enter the device code and approve the account. Choose a model in Terminal and approve restarting Hermes to apply it. The server stores its own credentials. Keep codes, login links and keys private.
+5. Choose **Open in Logios**. In the server dashboard, open **AI defaults**, choose **Hermes · default**, save and run **Test chat**. This sends a test to your provider. A running gateway alone does not confirm model access. The Mac app keeps its own settings.
+
+To change providers, repeat the server check for that standalone installation and choose **Choose another provider**. For an older Ollama installation, use the Docker setup wizard to switch to **Hermes with a provider**. This starts a separate Hermes profile and preserves local model data. Keep internal service ports private.
 
 ## Install a new stack only if needed
 

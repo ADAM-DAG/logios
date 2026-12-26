@@ -9,6 +9,7 @@ import {
 import { page } from "@/lib/motion";
 import { Button, Card } from "@/ui";
 import { SetupProviders, setupModels } from "./SetupProviders";
+import { ServerInstall } from "./ServerInstall";
 import { ChatGPTPlan } from "./ChatGPTPlan";
 import type { AI } from "./Models";
 import { prepare, suggestedPlan, type Plan, type Tool } from "./agentPlan";
@@ -157,7 +158,7 @@ export function SetupAssistant({
             </h1>
             {plan.defaultServer && plan.host && (
               <p className="text-center mb-5 text-t2 break-all">
-                New services on {plan.host} · Assistant on this Mac
+                New services on {plan.host}
               </p>
             )}
             <div className="grid gap-4 grid-cols-1">
@@ -285,15 +286,32 @@ export function SetupAssistant({
                   ) : !models.length ? (
                     <>
                       {provider === "chatgpt" && ai.plan ? (
-                        <Card className="grid gap-4">
-                          <h2 className="text-lg font-medium">
-                            Connect ChatGPT
+                        <Card flush className="overflow-hidden">
+                          <h2 className="text-lg font-medium px-4 pt-4 pb-3 border-b border-line">
+                            Where do you want to use ChatGPT?
                           </h2>
-                          <ChatGPTPlan
-                            prepareSignIn
-                            account={ai.plan}
-                            refresh={refresh}
-                          />
+                          <div
+                            className={
+                              "flex " +
+                              (plan.defaultServer
+                                ? "flex-col-reverse"
+                                : "flex-col")
+                            }
+                          >
+                            <ChatGPTPlan
+                              setup
+                              account={ai.plan}
+                              refresh={refresh}
+                            />
+                            <div className="border-t border-line" />
+                            <ServerInstall
+                              name="Hermes"
+                              chatGPT
+                              host={plan.server ? plan.host : ""}
+                              disabled={busy}
+                              existing={() => pick("hermes")}
+                            />
+                          </div>
                         </Card>
                       ) : (
                         connect(provider)
@@ -331,6 +349,15 @@ export function SetupAssistant({
                           ))}
                         </select>
                       </label>
+                      {provider === "chatgpt" && (
+                        <ServerInstall
+                          name="Hermes"
+                          chatGPT
+                          host={plan.server ? plan.host : ""}
+                          disabled={busy}
+                          existing={() => pick("hermes")}
+                        />
+                      )}
                       {provider === "hermes" && (
                         <label className="flex gap-2 items-start text-sm text-warn">
                           <input

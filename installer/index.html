@@ -61,6 +61,25 @@
             </div>
             <div class="card" id="options">
               <h2>Services<span id="count"></span></h2>
+              <label>
+                <i data-icon="Bot"></i>
+                <span
+                  >Hermes with a provider<small
+                    >Use ChatGPT, another account or your own endpoint</small
+                  ></span
+                >
+                <input type="checkbox" value="hermes" />
+              </label>
+              <label id="providerRow" hidden>
+                <span
+                  >Hermes provider
+                  <select id="provider"></select>
+                  <small
+                    >Sign in privately in Terminal after installation. No local
+                    models needed.</small
+                  >
+                </span>
+              </label>
               <label
                 ><i data-icon="Boxes"></i
                 ><span
@@ -252,6 +271,12 @@
                 ></label
               >
               <div id="agentServices" hidden>
+                <label
+                  >Hermes with a provider<input type="checkbox" value="hermes"
+                /></label>
+                <label id="agentProviderRow" hidden
+                  >Hermes provider<select id="agentProvider"></select
+                ></label>
                 <label>Local AI<input type="checkbox" value="ai" /></label>
                 <label id="agentStarterRow"
                   >Download starter models<input
@@ -349,6 +374,15 @@
           <h1 id="title" tabindex="-1" aria-live="polite">Setting up Logios</h1>
         </div>
         <p id="status"></p>
+        <div class="card" id="hermesSetup" hidden>
+          <h2>Connect Hermes</h2>
+          <p id="hermesHint"></p>
+          <pre id="hermesCommand"></pre>
+          <p>
+            Follow the private prompts, choose a model and approve the Hermes
+            restart. In AI defaults, select Hermes · default and run Test chat.
+          </p>
+        </div>
         <div class="card" id="health" hidden></div>
         <div class="card" id="firstRun" hidden></div>
         <details id="log" class="card" open>

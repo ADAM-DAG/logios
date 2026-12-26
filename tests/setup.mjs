@@ -193,6 +193,26 @@ try {
       await page.locator("#options [value=ai]").check();
       assert.ok(!(await page.locator("#starter").isChecked()));
       await page.locator("#starter").check();
+      await page.locator("#options [value=hermes]").check();
+      assert.equal(
+        await page.locator("#provider").inputValue(),
+        "openai-codex",
+      );
+      assert.ok(await page.locator("#starterRow").isHidden());
+      assert.ok(!(await page.locator("#starter").isChecked()));
+      assert.ok(!(await page.locator("#options [value=ai]").isChecked()));
+      await page.locator("#provider").selectOption("custom");
+      assert.match(
+        await page.locator("#summary").innerText(),
+        /Custom API endpoint/,
+      );
+      await page.screenshot({
+        path: "build/hermes-provider.png",
+        animations: "disabled",
+      });
+      await page.locator("#options [value=ai]").check();
+      assert.ok(await page.locator("#providerRow").isHidden());
+      await page.locator("#starter").check();
       await page.screenshot({
         path: "build/services.png",
         animations: "disabled",
@@ -329,6 +349,12 @@ try {
     );
     await page.locator("#agent").click();
     assert.ok(await page.locator("#agentServices [value=voice]").isChecked());
+    await page.locator("#agentServices [value=hermes]").check();
+    await page.locator("#agentProvider").selectOption("gemini");
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /--services hermes,voice,kuma[\s\S]*hermes --provider gemini/,
+    );
     await page.locator("#agentServices [value=ai]").check();
     await page.locator("#agentStarter").check();
     assert.match(

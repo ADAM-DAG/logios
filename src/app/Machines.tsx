@@ -14,6 +14,7 @@ import { SetupArt } from "./SetupArt";
 
 type Response = {
   error?: string;
+  hermes?: "yes" | "no";
   state?: "ready" | "running" | "existing" | "opened";
   hosts?: string[];
   startup?: string;
@@ -27,6 +28,40 @@ export function machineBridge() {
       webkit?: { messageHandlers?: { linuxSetup?: Bridge } };
     }
   ).webkit?.messageHandlers?.linuxSetup;
+}
+
+export function ChatGPTMachine({
+  server = false,
+  disabled,
+  open,
+}: {
+  server?: boolean;
+  disabled: boolean;
+  open: () => void;
+}) {
+  const Icon = server ? Server : Laptop;
+  const title = server ? "Use ChatGPT on a server" : "Use ChatGPT on this Mac";
+  return (
+    <Button
+      variant="ghost"
+      aria-label={title}
+      size="md"
+      className="w-full h-auto py-3.5 px-4 gap-3 justify-start text-left whitespace-normal rounded-none text-t1"
+      onClick={open}
+      disabled={disabled}
+    >
+      <Icon className="shrink-0" size={20} />
+      <span className="flex-1 min-w-0">
+        <span className="block text-base">{title}</span>
+        <span className="block text-sm text-t2 font-normal">
+          {server
+            ? "Sign in through Hermes on Linux. Works with your Mac off."
+            : "Connect your plan directly to the Mac app."}
+        </span>
+      </span>
+      <ChevronRight className="shrink-0 text-t2" size={16} />
+    </Button>
+  );
 }
 
 export function OpenStack({

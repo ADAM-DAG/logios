@@ -58,6 +58,24 @@ services:
         condition: service_completed_successfully
       ollama:
         condition: service_started
+  seed-provider:
+    image: node:24-bookworm-slim
+    profiles: [hermes]
+    volumes: [provider-data:/opt/data, "./deploy/hermes-provider.yaml:/defaults.yaml:ro"]
+    command: ["sh", "-ec", "test -e /opt/data/config.yaml || cp /defaults.yaml /opt/data/config.yaml"]
+  hermes-provider:
+    image: nousresearch/hermes-agent:v1.0.8
+    profiles: [hermes]
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${LOGIOS_HERMES_KEY:-}
+    volumes: [provider-data:/opt/data]
+    depends_on:
+      seed-provider:
+        condition: service_completed_successfully
   n8n:
     image: docker.n8n.io/n8nio/n8n:3.6.8
     profiles: [automation]
@@ -151,5 +169,6 @@ volumes:
   board:
   models:
   agent:
+  provider-data:
   workflows:
   speech:
