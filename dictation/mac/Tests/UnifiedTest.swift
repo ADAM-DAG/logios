@@ -59,6 +59,7 @@ struct UnifiedTest {
     try await wait(dashboard, for: "document.body.innerText.includes('Code from the laptop')")
     let script = try String(contentsOf: helper.home.appendingPathComponent("logios-pair.py"), encoding: .utf8)
     precondition(script.contains("ssh-ed25519") && !script.contains("PRIVATE KEY"))
+    try await click("Change method")
     try await click("This Mac")
     try await click("Set up with my AI agent")
     try await wait(dashboard, for: "document.body.innerText.includes('What would you like AI to help with?')")

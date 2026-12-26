@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button, Card, Kbd, Mark, Wordmark } from "@/ui";
 import { page } from "@/lib/motion";
+import { guideTitles, isGuide, type ServerStage } from "./ServerGuide";
 import { AgentSetup } from "./AgentSetup";
 import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
@@ -86,6 +87,13 @@ export function SetupTour({
   error: string;
 }) {
   const [step, setStep] = useState<Step>(start);
+  const [serverStage, setServerStage] = useState<ServerStage>(
+    plan.host ? "ssh" : "choose",
+  );
+  const guide =
+    step === "machines" && plan.server && isGuide(serverStage)
+      ? serverStage
+      : null;
   const [draft, setDraft] = useState("");
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -99,7 +107,7 @@ export function SetupTour({
   useEffect(() => {
     scroll.current?.scrollTo(0, 0);
     title.current?.focus({ preventScroll: true });
-  }, [step]);
+  }, [step, guide]);
 
   async function pin() {
     if (blocked || !draft.trim() || pinned) return;
@@ -210,7 +218,7 @@ export function SetupTour({
                 : "max-w-[520px] py-9 sm:py-12 gap-5")
             }
           >
-            {lesson >= 0 && (
+            {!guide && lesson >= 0 && (
               <div
                 className={
                   "flex items-center gap-3 text-sm text-t2 " +
@@ -236,10 +244,12 @@ export function SetupTour({
               tabIndex={-1}
               className="text-2xl sm:text-3xl font-semibold tracking-tight focus-visible:outline-none"
             >
-              {titles[step]}
+              {guide ? guideTitles[guide] : titles[step]}
             </h1>
             {agent && (
               <AgentSetup
+                serverStage={serverStage}
+                setServerStage={setServerStage}
                 items={items}
                 step={agent}
                 go={setStep}

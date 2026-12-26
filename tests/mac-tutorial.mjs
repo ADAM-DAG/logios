@@ -42,6 +42,7 @@ try {
     page.getByRole("heading", { name, exact: true }).waitFor();
   const shot = async (label) => {
     if (!process.env.TUTORIAL_SHOTS) return;
+    await page.mouse.move(1, 1);
     await page.waitForTimeout(330);
     await page.screenshot({
       path: join(process.env.TUTORIAL_SHOTS, label + ".png"),
@@ -119,13 +120,32 @@ try {
   await click("Mac + Linux server");
   await shot("server-choices");
   await click("Set up a spare computer");
+  await heading("Create an Ubuntu USB");
+  await page.getByText(/Flashing erases the selected USB stick/).waitFor();
+  assert.equal(await page.getByText(/both drives|entire disk/).count(), 0);
   await shot("usb");
+  await click("Download Ubuntu Server LTS");
+  assert.equal(
+    await button("Download Ubuntu Server LTS").getAttribute("aria-pressed"),
+    "true",
+  );
   await click("Copy task for my agent");
   await button("Task copied").waitFor();
   assert.match(await page.evaluate(() => window.copied), /signed checksums/);
   await click("My USB is ready");
   await page.getByText(/entire disk erases/).waitFor();
+  await shot("install");
+  await click("Back");
+  await heading("Create an Ubuntu USB");
+  assert.equal(
+    await button("Download Ubuntu Server LTS").getAttribute("aria-pressed"),
+    "true",
+  );
+  await click("My USB is ready");
   await click("Linux is installed");
+  await heading("Prepare the Linux computer");
+  await click("Back");
+  await heading("Install Ubuntu on the laptop");
   await click("Change method");
   await page.evaluate(() => {
     window.webkit = {
@@ -354,6 +374,13 @@ try {
     const startButton = await button("Set up with my AI agent").boundingBox();
     assert(startButton && startButton.y + startButton.height <= 700);
     await click("Mac + Linux server");
+    await click("Set up a spare computer");
+    await fits();
+    await shot("usb-" + width);
+    await click("My USB is ready");
+    await fits();
+    await shot("install-" + width);
+    await click("Change method");
     await click("I already have Linux");
     await fits();
     await shot("linux-" + width);

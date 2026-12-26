@@ -17,6 +17,7 @@ import {
 import { Button, Card } from "@/ui";
 import { icons } from "@/lib/services";
 import type { IntegrationItem } from "./Integration";
+import { isGuide, type ServerStage } from "./ServerGuide";
 import { ServerSetup } from "./ServerSetup";
 import { Example, MachineMap } from "./SetupExamples";
 import {
@@ -119,6 +120,8 @@ function Next({
 }
 
 export function AgentSetup({
+  serverStage,
+  setServerStage,
   items,
   step,
   go,
@@ -127,6 +130,8 @@ export function AgentSetup({
   open,
   tutorial,
 }: {
+  serverStage: ServerStage;
+  setServerStage: (stage: ServerStage) => void;
   items: IntegrationItem[];
   step: AgentStep;
   go: (step: AgentStep) => void;
@@ -164,31 +169,43 @@ export function AgentSetup({
   }
 
   if (step === "machines") {
+    const guided = plan.server && isGuide(serverStage);
     const invalid = plan.server && (!canPlan || !validHost(plan.host));
     return (
       <>
-        <div className="grid md:grid-cols-2 gap-5 md:content-start">
-          <div className="grid content-start gap-3">
-            <Choice
-              icon={Laptop}
-              name="This Mac"
-              detail="Run tools locally or connect services you already use."
-              active={!plan.server}
-              select={() => {
-                setCanPlan(true);
-                change(withoutServer(plan, catalog));
-              }}
-            />
-            <Choice
-              icon={Server}
-              name="Mac + Linux server"
-              detail="Run dictation, AI models or plugins on your server."
-              active={plan.server}
-              select={() => change({ ...plan, server: true })}
-            />
-          </div>
+        <div
+          className={
+            guided
+              ? "grid gap-5 md:gap-x-10 md:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] md:grid-rows-[auto_1fr]"
+              : "grid md:grid-cols-2 gap-5 md:content-start"
+          }
+        >
+          {!guided && (
+            <div className="grid content-start gap-3">
+              <Choice
+                icon={Laptop}
+                name="This Mac"
+                detail="Run tools locally or connect services you already use."
+                active={!plan.server}
+                select={() => {
+                  setCanPlan(true);
+                  setServerStage("choose");
+                  change(withoutServer(plan, catalog));
+                }}
+              />
+              <Choice
+                icon={Server}
+                name="Mac + Linux server"
+                detail="Run dictation, AI models or plugins on your server."
+                active={plan.server}
+                select={() => change({ ...plan, server: true })}
+              />
+            </div>
+          )}
           {plan.server ? (
             <ServerSetup
+              stage={serverStage}
+              setStage={setServerStage}
               host={plan.host}
               update={(host) => change({ ...plan, host })}
               ready={setCanPlan}
@@ -215,20 +232,22 @@ export function AgentSetup({
             </p>
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
-          <Button variant="ghost" size="md" onClick={tutorial}>
-            <BookOpen size={16} />
-            Walk me through it
-          </Button>
-          <Button variant="ghost" size="md" onClick={() => open("models")}>
-            <MessageCircle size={16} />
-            AI defaults
-          </Button>
-          <Button variant="ghost" size="md" onClick={() => open()}>
-            <Settings size={16} />
-            Settings
-          </Button>
-        </div>
+        {!guided && (
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5 pt-4 border-t border-line">
+            <Button variant="ghost" size="md" onClick={tutorial}>
+              <BookOpen size={16} />
+              Walk me through it
+            </Button>
+            <Button variant="ghost" size="md" onClick={() => open("models")}>
+              <MessageCircle size={16} />
+              AI defaults
+            </Button>
+            <Button variant="ghost" size="md" onClick={() => open()}>
+              <Settings size={16} />
+              Settings
+            </Button>
+          </div>
+        )}
       </>
     );
   }

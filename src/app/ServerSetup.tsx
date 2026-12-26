@@ -1,21 +1,24 @@
 import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import {
-  ArrowRight,
+  ArrowLeft,
   Bot,
   Check,
   ChevronRight,
   ExternalLink,
-  HardDrive,
   KeyRound,
   Laptop,
-  LockKeyhole,
   Server,
-  Terminal,
-  Usb,
 } from "lucide-react";
 import { Card, Button } from "@/ui";
 import { rise } from "@/lib/motion";
+import {
+  Action,
+  Transfer,
+  GuideProgress,
+  UbuntuGuide,
+  type ServerStage as Stage,
+} from "./ServerGuide";
 import { validHost } from "./agentPlan";
 
 type Inventory = {
@@ -44,7 +47,6 @@ type Bridge = {
     value: string;
   }) => Promise<Response>;
 };
-type Stage = "choose" | "usb" | "install" | "linux" | "code" | "ssh";
 
 const tasks = {
   usb: "Help me prepare a spare computer for Ubuntu Server LTS. Check the hardware with me and locate the matching official Ubuntu image and signed checksums. With approval, download and verify them on my Mac. Leave USB writing, backups and disk selection to me.",
@@ -221,50 +223,16 @@ const paths = [
     "Use a saved name or server address.",
   ],
 ] as const;
-const guide = {
-  usb: [
-    Usb,
-    "Create an Ubuntu USB",
-    "On your Mac",
-    "Download Ubuntu Server LTS for the spare computer. Use the 64-bit PC image for most Intel or AMD laptops.",
-    "Back up both drives first. Writing the USB erases it.",
-  ],
-  install: [
-    HardDrive,
-    "Install Ubuntu Server",
-    "On the spare computer",
-    "Plug in power and Ethernet if possible. Boot from the USB, select the network and review the target disk. Create a username and select Install OpenSSH server. Remove the USB when prompted and restart.",
-    "Using the entire disk erases its files. Confirm the disk yourself.",
-  ],
-  linux: [
-    Terminal,
-    "Prepare the laptop",
-    "On the Linux computer",
-    "Sign in as a regular user. Connect both computers to the same trusted home network. You'll need Python 3 and a writable USB drive or another private way to transfer one file.",
-    "",
-  ],
-  code: [
-    LockKeyhole,
-    "Pair this Mac",
-    "On the Linux computer",
-    "Open a terminal in the folder with logios-pair.py. Run the command below without sudo. Approve SSH setup if needed, then match the Mac key ID before allowing access.",
-    "",
-  ],
-  ssh: [
-    Server,
-    "Check the server",
-    "On your Mac",
-    "Use an SSH shortcut or a username and address. The check uses your existing SSH keys and reads system information.",
-    "",
-  ],
-} as const;
-
 export function ServerSetup({
+  stage,
+  setStage,
   host,
   update,
   ready,
 }: {
   host: string;
+  stage: Stage;
+  setStage: (next: Stage) => void;
   update: (host: string) => void;
   ready: (ok: boolean) => void;
 }) {
@@ -276,7 +244,7 @@ export function ServerSetup({
       mounted.current = false;
     };
   }, []);
-  const [stage, setStage] = useState<Stage>(host ? "ssh" : "choose");
+  const [fromUsb, setFromUsb] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
@@ -288,6 +256,7 @@ export function ServerSetup({
     }
   ).webkit?.messageHandlers?.linuxSetup;
   function go(next: Stage) {
+    if (stage === "choose") setFromUsb(next === "usb");
     setError("");
     setCode("");
     setReport(undefined);
@@ -350,258 +319,269 @@ export function ServerSetup({
         ))}
       </Card>
     );
-  const [Icon, title, where, body, warning] = guide[stage];
+  const previous =
+    stage === "install"
+      ? "usb"
+      : stage === "linux" && fromUsb
+        ? "install"
+        : stage === "code"
+          ? "linux"
+          : "choose";
   const valid = validHost(host);
   return (
     <>
-      <motion.div
-        key={stage}
-        variants={rise}
-        initial="hidden"
-        animate="show"
-        className="grid min-w-0 gap-4 md:col-start-2 md:row-span-2 md:row-start-1 content-start"
-      >
-        <div className="flex justify-between gap-2 items-center">
-          <h2 className="flex gap-2 items-center font-medium text-lg">
-            <Icon size={20} />
-            {title}
-          </h2>
-          <Button variant="ghost" disabled={busy} onClick={() => go("choose")}>
-            Change method
-          </Button>
-        </div>
-        {stage !== "ssh" && (
-          <p className="text-t2">
-            <b className="text-t1 font-medium">{where}. </b>
-            {body}
-          </p>
-        )}
-        {warning && <p className="text-sm text-warn">{warning}</p>}
-        {stage === "usb" && (
-          <>
-            <p>
-              Open a USB imaging tool, select the downloaded ISO, then check the
-              USB name and size before writing it. Copying the ISO as a file
-              won’t make it bootable.
-            </p>
-            <a
-              className="inline-flex items-center gap-2 underline"
-              target="_blank"
-              rel="noreferrer"
-              href="https://ubuntu.com/download/server"
-            >
-              Download Ubuntu Server <ExternalLink size={15} />
-            </a>
-            <a
-              className="inline-flex items-center gap-2 underline"
-              target="_blank"
-              rel="noreferrer"
-              href="https://documentation.ubuntu.com/desktop/en/latest/how-to/create-a-bootable-usb-stick/"
-            >
-              How to write the USB <ExternalLink size={15} />
-            </a>
-            <Button size="md" className="h-10" onClick={() => go("install")}>
-              My USB is ready <ArrowRight size={16} />
-            </Button>
-          </>
-        )}
-        {stage === "install" && (
-          <>
-            <details className="text-sm text-t2">
-              <summary className="cursor-pointer">
-                How do I boot from USB?
-              </summary>
-              <p className="mt-2">
-                Insert the drive and turn on the laptop. Press the boot menu key
-                shown at startup, often F12 or Esc. Choose the USB drive. If the
-                installer cannot see your disk or network, stop and check the
-                laptop’s guide.
-              </p>
-            </details>
-            <a
-              className="inline-flex items-center gap-2 underline"
-              target="_blank"
-              rel="noreferrer"
-              href="https://documentation.ubuntu.com/server/tutorial/basic-installation/"
-            >
-              Ubuntu installation guide <ExternalLink size={15} />
-            </a>
-            <Button size="md" className="h-10" onClick={() => go("linux")}>
-              Linux is installed <ArrowRight size={16} />
-            </Button>
-          </>
-        )}
-        {stage === "linux" && (
-          <>
-            <p>
-              On your Mac, save the helper and transfer it to Linux. It expires
-              in 30 minutes.
-            </p>
-            {bridge ? (
+      {stage !== "ssh" && (
+        <div className="grid gap-3 self-start">
+          <Transfer stage={stage} />
+          <div className="flex items-center justify-between">
+            {previous !== "choose" && (
               <Button
-                size="md"
-                className="h-10"
+                variant="ghost"
                 disabled={busy}
-                onClick={() => run("export")}
+                onClick={() => go(previous)}
               >
-                Save pairing helper
+                <ArrowLeft size={14} /> Back
               </Button>
-            ) : (
-              <p className="text-t2">
-                Open the Logios Mac app to pair by code.
-              </p>
             )}
-            <details className="text-sm text-t2">
-              <summary className="cursor-pointer">
-                Set up SSH manually on Ubuntu
-              </summary>
-              <p className="mt-2">
-                Run each line on the laptop. The last two show your username and
-                addresses.
-              </p>
-              <pre className="my-2 whitespace-pre-wrap break-words text-t1">
-                {
-                  "sudo apt install openssh-server\nsudo systemctl enable --now ssh\nwhoami\nhostname -I"
-                }
-              </pre>
-              <a
-                className="underline"
-                target="_blank"
-                rel="noreferrer"
-                href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/"
-              >
-                Set up SSH keys
-              </a>
-            </details>
             <Button
               variant="ghost"
-              size="md"
               disabled={busy}
-              onClick={() => go("ssh")}
+              onClick={() => go("choose")}
             >
-              Enter an SSH address instead
+              Change method
             </Button>
-          </>
-        )}
-        {stage === "code" && (
-          <>
-            <details className="text-sm text-t2">
-              <summary className="cursor-pointer">
-                Using a USB drive without a desktop?
-              </summary>
-              <p className="mt-2">
-                Save the helper at the top of a writable USB drive. On Linux,
-                run <code>lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS</code> to
-                identify its partition. If unsure, stop and ask your agent.
-              </p>
-              <p className="mt-2">
-                If mounted, use <code>cd</code> followed by its mount point.
-                Otherwise replace sdb1 below with the USB partition you
-                identified.
-              </p>
-              <pre className="my-2 whitespace-pre-wrap break-words text-t1">
-                {
-                  "mkdir ~/logios-usb\nsudo mount -o ro,nosuid,nodev /dev/sdb1 ~/logios-usb\ncd ~/logios-usb"
-                }
-              </pre>
-              <p>
-                After pairing, run <code>cd ~</code> and{" "}
-                <code>sudo umount ~/logios-usb</code> before removing it.
-              </p>
-            </details>
-            <code className="bg-fill rounded-md p-3">
-              python3 -I logios-pair.py
-            </code>
-            <p>
-              Mac key ID <code className="select-all">{id}</code>
-            </p>
-            <p className="text-sm text-t2">
-              Pairing gives this Mac ongoing SSH access. Keep the helper open
-              and the code private.
-            </p>
-            <label className="grid gap-2">
-              Code from the laptop
-              <input
-                autoComplete="off"
-                inputMode="numeric"
+          </div>
+        </div>
+      )}
+      <GuideProgress>
+        <motion.div
+          key={stage}
+          variants={rise}
+          initial="hidden"
+          animate="show"
+          className="grid min-w-0 gap-4 md:col-start-2 md:row-span-2 md:row-start-1 content-start"
+        >
+          {stage === "ssh" && (
+            <div className="flex justify-between gap-2 items-center">
+              <h2 className="flex gap-2 items-center font-medium text-lg">
+                <Server size={20} />
+                Check the server
+              </h2>
+              <Button
+                variant="ghost"
                 disabled={busy}
-                value={code}
-                onChange={(e) => {
-                  setError("");
-                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
-                }}
-                className="w-full text-center tabular-nums text-2xl tracking-[.35em] border border-line-2 bg-bg rounded-md py-2"
-                placeholder="000000"
-              />
-            </label>
-            <Button
-              size="md"
-              className="h-10"
-              disabled={busy || code.length !== 6}
-              onClick={() => run("pair", code)}
-            >
-              {busy ? "Connecting…" : "Pair and check"}
-            </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => go("linux")}>
-              Save a new helper
-            </Button>
-          </>
-        )}
-        {stage === "ssh" && (
-          <>
-            <label className="grid gap-1.5">
-              Server address
-              <input
-                value={host}
-                disabled={busy}
-                aria-label="SSH host"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                aria-invalid={!!host && !valid}
-                aria-describedby="host-hint"
-                placeholder="sam@192.168.1.42"
-                className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-2.5"
-                onChange={(e) => {
-                  setReport(undefined);
-                  setError("");
-                  update(e.target.value.trim());
-                }}
-              />
-              <span
-                id="host-hint"
-                className={
-                  "text-sm " + (host && !valid ? "text-warn" : "text-t2")
-                }
+                onClick={() => go("choose")}
               >
-                {host && !valid
-                  ? "Enter an SSH alias or user@host without a port, spaces or password."
-                  : "SSH alias or user@host. No passwords."}
-              </span>
-            </label>
-            {report && <Findings data={report} />}
-            {bridge && (
+                Change method
+              </Button>
+            </div>
+          )}
+          {(stage === "usb" || stage === "install") && (
+            <UbuntuGuide stage={stage} go={go} />
+          )}
+          {stage === "linux" && (
+            <>
+              <ol>
+                <Action number={1} title="Connect both computers">
+                  <p>
+                    Use the same trusted home network. Wi-Fi and Ethernet both
+                    work.
+                  </p>
+                </Action>
+                <Action number={2} title="Sign in on Linux">
+                  <p>
+                    Use your regular account. In Terminal, run{" "}
+                    <code>python3 --version</code> to check for Python 3.
+                  </p>
+                </Action>
+                <Action number={3} title="Save the helper on this Mac">
+                  <p>
+                    Choose a writable USB stick or transfer the file privately.
+                    The helper expires after 30 minutes.
+                  </p>
+                </Action>
+              </ol>
+              {bridge ? (
+                <Button
+                  size="md"
+                  variant="solid"
+                  className="h-11"
+                  disabled={busy}
+                  onClick={() => run("export")}
+                >
+                  Save pairing helper
+                </Button>
+              ) : (
+                <p className="text-t2">
+                  Open the Logios Mac app to pair by code.
+                </p>
+              )}
+              <details className="text-sm text-t2">
+                <summary className="cursor-pointer">
+                  Set up SSH manually on Ubuntu
+                </summary>
+                <p className="mt-2">
+                  Run each line on the laptop. The last two show your username
+                  and addresses.
+                </p>
+                <pre className="my-2 whitespace-pre-wrap break-words text-t1">
+                  {
+                    "sudo apt install openssh-server\nsudo systemctl enable --now ssh\nwhoami\nhostname -I"
+                  }
+                </pre>
+                <a
+                  className="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  href="https://documentation.ubuntu.com/server/how-to/security/openssh-server/"
+                >
+                  Set up SSH keys
+                </a>
+              </details>
+              <Button
+                variant="ghost"
+                size="md"
+                disabled={busy}
+                onClick={() => go("ssh")}
+              >
+                Enter an SSH address instead
+              </Button>
+            </>
+          )}
+          {stage === "code" && (
+            <>
+              <ol>
+                <Action number={1} title="Run the helper on Linux">
+                  <p>
+                    Transfer logios-pair.py to Linux. Open Terminal in its
+                    folder and run this command without sudo.
+                  </p>
+                  <code className="bg-card rounded-md px-3 py-2 text-t1 select-all">
+                    python3 -I logios-pair.py
+                  </code>
+                  <details className="text-sm text-t2">
+                    <summary className="cursor-pointer">
+                      Using a USB drive without a desktop?
+                    </summary>
+                    <p className="mt-2">
+                      Save the helper at the top of a writable USB drive. On
+                      Linux, run{" "}
+                      <code>lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS</code> to
+                      identify its partition. If unsure, stop and ask your
+                      agent.
+                    </p>
+                    <p className="mt-2">
+                      If mounted, use <code>cd</code> followed by its mount
+                      point. Otherwise replace sdb1 below with the USB partition
+                      you identified.
+                    </p>
+                    <pre className="my-2 whitespace-pre-wrap break-words text-t1">
+                      {
+                        "mkdir ~/logios-usb\nsudo mount -o ro,nosuid,nodev /dev/sdb1 ~/logios-usb\ncd ~/logios-usb"
+                      }
+                    </pre>
+                    <p>
+                      After pairing, run <code>cd ~</code> and{" "}
+                      <code>sudo umount ~/logios-usb</code> before removing it.
+                    </p>
+                  </details>
+                </Action>
+                <Action number={2} title="Match the Mac key ID">
+                  <p>
+                    Approve SSH setup if needed. Only allow access if the laptop
+                    shows this ID.
+                  </p>
+                  <code className="select-all text-t1 tracking-wide">{id}</code>
+                </Action>
+                <Action number={3} title="Enter the private code">
+                  <p>
+                    Leave the helper open. Pairing grants this Mac ongoing SSH
+                    access.
+                  </p>
+                  <label className="grid gap-2">
+                    Code from the laptop
+                    <input
+                      autoComplete="off"
+                      inputMode="numeric"
+                      disabled={busy}
+                      value={code}
+                      onChange={(e) => {
+                        setError("");
+                        setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      }}
+                      className="w-full text-t1 text-center tabular-nums text-2xl tracking-[.35em] border border-line-2 bg-bg rounded-md py-2"
+                      placeholder="000000"
+                    />
+                  </label>
+                </Action>
+              </ol>
               <Button
                 size="md"
-                className="h-10"
-                disabled={!valid || busy}
-                onClick={() => run("check", host)}
+                variant="solid"
+                className="h-11"
+                disabled={busy || code.length !== 6}
+                onClick={() => run("pair", code)}
               >
-                {busy
-                  ? "Checking…"
-                  : report
-                    ? "Check again"
-                    : "Check connection and hardware"}
+                {busy ? "Connecting…" : "Pair and check"}
               </Button>
-            )}
-          </>
-        )}
-        {error && (
-          <p className="text-warn text-sm" role="alert">
-            {error}
-          </p>
-        )}
-      </motion.div>
+            </>
+          )}
+          {stage === "ssh" && (
+            <>
+              <label className="grid gap-1.5">
+                Server address
+                <input
+                  value={host}
+                  disabled={busy}
+                  aria-label="SSH host"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-invalid={!!host && !valid}
+                  aria-describedby="host-hint"
+                  placeholder="sam@192.168.1.42"
+                  className="min-w-0 w-full border border-line-2 bg-card rounded-md px-3 py-2.5"
+                  onChange={(e) => {
+                    setReport(undefined);
+                    setError("");
+                    update(e.target.value.trim());
+                  }}
+                />
+                <span
+                  id="host-hint"
+                  className={
+                    "text-sm " + (host && !valid ? "text-warn" : "text-t2")
+                  }
+                >
+                  {host && !valid
+                    ? "Enter an SSH alias or user@host without a port, spaces or password."
+                    : "SSH alias or user@host. No passwords."}
+                </span>
+              </label>
+              {report && <Findings data={report} />}
+              {bridge && (
+                <Button
+                  size="md"
+                  className="h-10"
+                  disabled={!valid || busy}
+                  onClick={() => run("check", host)}
+                >
+                  {busy
+                    ? "Checking…"
+                    : report
+                      ? "Check again"
+                      : "Check connection and hardware"}
+                </Button>
+              )}
+            </>
+          )}
+          {error && (
+            <p className="text-warn text-sm" role="alert">
+              {error}
+            </p>
+          )}
+        </motion.div>
+      </GuideProgress>
       <AgentTask
         key={stage + host + !!report}
         stage={stage}
