@@ -1,13 +1,25 @@
 import type { IntegrationItem } from "./Integration";
 
-export const agentSteps = ["agent", "configure", "review"] as const;
+export const agentSteps = [
+  "welcome",
+  "machines",
+  "plugins",
+  "configure",
+  "review",
+] as const;
 export type AgentStep = (typeof agentSteps)[number];
 export type Plan = {
   choices: Record<string, string>;
+  server: boolean;
   host: string;
   starter: boolean;
 };
-export const emptyPlan: Plan = { choices: {}, host: "", starter: false };
+export const emptyPlan: Plan = {
+  choices: {},
+  server: false,
+  host: "",
+  starter: false,
+};
 
 // These are the installable profiles in "logios.py agent catalog".
 // A connector by itself never implies permission to install its service.
@@ -23,11 +35,11 @@ const profiles: Record<string, string> = {
   restic: "restic",
 };
 const options = {
-  existing: "Connect existing service",
+  existing: "Connect an existing service",
   mac: "Install on this Mac",
   ssh: "Install on Linux server",
   apple: "Apple Intelligence on this Mac",
-  provider: "Use a connected model",
+  provider: "Use my connected AI model",
   local: "Whisper on this Mac",
   read: "Read-only inbox",
   send: "Replies from a trusted iPhone",
@@ -49,36 +61,36 @@ const special: Record<string, Method[]> = {
   custom: ["link", "health", "json", "template"],
 };
 
-const shortDescriptions: Record<string, string> = {
-  compatible: "LM Studio or a hosted API",
-  github: "Review pull requests",
-  gitea: "Self-hosted Git repositories",
-  restic: "Track recent backups",
-  proxmox: "Virtual machines and containers",
-  homeassistant: "Smart devices and sensors",
-  kuma: "Monitor service uptime",
-  enkrio: "Tasks and checklists",
-  custom: "Link, health check or JSON card",
-};
-const order = [
-  "models",
-  "writing",
-  "speech",
-  "ollama",
-  "hermes",
-  "compatible",
-  "mail",
-  "enkrio",
-  "vikunja",
-  "github",
-  "gitea",
-  "n8n",
-  "homeassistant",
-  "kuma",
-  "restic",
-  "proxmox",
-  "custom",
+export const aiTools = ["models", "writing", "speech"];
+const providers = ["ollama", "hermes", "compatible"];
+export const groups = [
+  { title: "AI providers", ids: providers },
+  { title: "Mail and tasks", ids: ["mail", "enkrio", "vikunja"] },
+  { title: "Code and automation", ids: ["github", "gitea", "n8n", "custom"] },
+  {
+    title: "Home and servers",
+    ids: ["homeassistant", "kuma", "restic", "proxmox"],
+  },
 ];
+const shortDescriptions: Record<string, string> = {
+  speech: "Turn speech into text wherever you type.",
+  ollama: "Run AI models on your own hardware.",
+  hermes: "Chat through an agent that uses your AI provider.",
+  compatible: "Use LM Studio, llama.cpp or a hosted AI service.",
+  mail: "Read recent messages from an IMAP inbox.",
+  github: "See open pull requests for a repository.",
+  gitea: "Track pull requests on your own Git server.",
+  restic: "See when your last backup ran and if it’s overdue.",
+  proxmox: "Check your servers, virtual machines and containers.",
+  homeassistant: "Check devices and sensors around your home.",
+  kuma: "See which sites are down and their recent uptime.",
+  enkrio: "See your Enkrio tasks and checklists in Logios.",
+  vikunja: "Keep track of deadlines and overdue tasks.",
+  n8n: "See which of your automated workflows are active.",
+  custom: "Add a link, check a service or show data from an API.",
+};
+const order = [...aiTools, ...groups.flatMap((g) => g.ids)];
+
 export function tools(items: IntegrationItem[]) {
   // Only catalog entries. Saved cards can have private or untrusted names.
   return [
@@ -86,13 +98,13 @@ export function tools(items: IntegrationItem[]) {
       id: "models",
       name: "AI chat",
       card: false,
-      detail: "Choose a chat model",
+      detail: "Ask questions, draft replies and work through ideas.",
     },
     {
       id: "writing",
       name: "Typo Bouncer",
       card: false,
-      detail: "Proofread selected text",
+      detail: "Correct selected text without leaving your app.",
     },
     ...items
       .filter((item) => !item.id.startsWith("custom-"))
@@ -115,6 +127,16 @@ export function tools(items: IntegrationItem[]) {
 }
 export type Tool = ReturnType<typeof tools>[number];
 
+// Removing a target must not move any of its pending installs onto the Mac.
+export function withoutServer(plan: Plan, catalog: Tool[]): Plan {
+  const choices = { ...plan.choices };
+  for (const tool of catalog) {
+    if (choices[tool.id] === "ssh") choices[tool.id] = "existing";
+  }
+  const next = { ...plan, choices, host: "", server: false };
+  return { ...next, starter: plan.starter && prepare(next, catalog).ai };
+}
+
 // Match installer.remote.validate_host. No URLs, shell options or credentials.
 export function validHost(host: string) {
   return (
@@ -123,9 +145,19 @@ export function validHost(host: string) {
   );
 }
 
+// Include the chat provider as a connection until the user chooses
+// a specific installation. Never infer an install from an AI preference.
+export function effectiveChoices(plan: Plan) {
+  const preferred = plan.choices.models;
+  return providers.includes(preferred)
+    ? { [preferred]: "existing", ...plan.choices }
+    : plan.choices;
+}
+
 export function prepare(plan: Plan, catalog: Tool[]) {
+  const choices = effectiveChoices(plan);
   const selected = catalog.flatMap((tool) => {
-    const method = tool.methods.find((m) => m.value === plan.choices[tool.id]);
+    const method = tool.methods.find((m) => m.value === choices[tool.id]);
     return method ? [{ ...tool, method }] : [];
   });
   const targets = (["mac", "ssh"] as const).flatMap((target) => {
@@ -141,7 +173,8 @@ export function prepare(plan: Plan, catalog: Tool[]) {
   const remote = targets.some((t) => t.target === "ssh");
   const ai = targets.some((t) => t.services.includes("ai"));
   const cards = selected.filter((t) => t.card).map((t) => t.id);
-  const valid = selected.length > 0 && (!remote || validHost(plan.host));
+  const valid =
+    selected.length > 0 && (!remote || (plan.server && validHost(plan.host)));
   return { selected, targets, remote, ai, cards, valid };
 }
 

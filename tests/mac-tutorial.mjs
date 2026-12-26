@@ -54,30 +54,47 @@ try {
         .evaluate((node) => node.scrollWidth <= node.clientWidth),
     );
   await page.goto(link.href);
-  await heading("Welcome to Logios");
+  await heading("What would you like AI to help with?");
   assert.equal(
     await page.getByText("Your services", { exact: true }).isVisible(),
     false,
   );
   await shot("welcome");
-  await click(/Set up with my AI agent/);
+  // A dashboard without AI can still use any plugin.
+  await click("Set up with my AI agent");
+  await click("Choose plugins");
+  assert(await button("Set up tools").isDisabled());
+  await click("GitHub");
+  await click("Set up tools");
+  await click("Review plan");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  const onlyPlugin = await page.evaluate(() => window.copied);
+  assert.match(onlyPlugin, /GitHub/);
+  assert.doesNotMatch(onlyPlugin, /AI chat|Whisper|agent plan|--ssh/);
+  await click("Plugins");
+  await click("GitHub");
+  await click("AI tools");
+  await click("Typo Bouncer");
+  await shot("proofread");
+  await page.getByLabel("Typo Bouncer preference").selectOption("provider");
+  await click("Typo Bouncer");
+  await click("Dictation");
+  await shot("dictation");
+  await page.getByLabel("Dictation preference").selectOption("existing");
+  await click("Dictation");
+  await click("AI chat");
+  await page.getByLabel("AI chat preference").selectOption("ollama");
+  await shot("chat");
+  await click("Set up with my AI agent");
+  await heading("Where will your tools run?");
+  await shot("mac");
+  await click("Mac + Linux server");
   const pick = (name, value) =>
     page.getByRole("combobox", { name, exact: true }).selectOption(value);
   const picker = page.locator(
     'main[aria-label="Logios setup"] button[aria-pressed]',
   );
-  await heading("What would you like to use?");
-  assert(await button("Continue").isDisabled());
-  assert.equal(await picker.count(), 17);
-  for (const name of ["AI chat", "Ollama", "Uptime Kuma", "Custom plugin"])
-    await click(name);
-  await shot("agent");
-  await click("Continue");
-  await pick("AI chat", "ollama");
-  await pick("Ollama", "ssh");
-  await pick("Uptime Kuma", "mac");
-  await pick("Custom plugin", "json");
-
   const host = page.getByLabel("SSH host");
   for (const bad of [
     "",
@@ -89,9 +106,21 @@ try {
     "x".repeat(256),
   ]) {
     await host.fill(bad);
-    assert(await button("Review plan").isDisabled());
+    assert(await button("Choose plugins").isDisabled());
   }
   await host.fill("dev@home-server");
+  await shot("machines");
+  await click("Choose plugins");
+  await heading("Choose your plugins");
+  assert.equal(await picker.count(), 14);
+  assert.equal(await button("Ollama").getAttribute("aria-pressed"), "true");
+  for (const name of ["Uptime Kuma", "Custom plugin"]) await click(name);
+  await shot("plugins");
+  await click("Set up tools");
+  await pick("AI chat", "ollama");
+  await pick("Ollama", "ssh");
+  await pick("Uptime Kuma", "mac");
+  await pick("Custom plugin", "json");
   await page.getByRole("checkbox").check();
   await page
     .getByRole("main", { name: "Logios setup" })
@@ -136,7 +165,17 @@ try {
   assert(service("save", "custom-demo").ok);
   assert(service("list").services.some((s) => s.id === "custom-demo"));
   await click("Back");
+  await click("Back");
+  await click("Back");
   assert.equal(await host.inputValue(), "dev@home-server");
+  await click("This Mac");
+  await click("Choose plugins");
+  await click("Set up tools");
+  assert.equal(
+    await page.getByRole("combobox", { name: "Ollama" }).inputValue(),
+    "existing",
+  );
+  assert.equal(await page.locator("option[value=ssh]").count(), 0);
   await pick("AI chat", "chat");
   await pick("Ollama", "existing");
   assert(!(await host.isVisible()));
@@ -151,7 +190,7 @@ try {
   await click("Back");
   for (const name of ["Ollama", "Uptime Kuma", "Custom plugin"])
     await click(name);
-  await click("Continue");
+  await click("Continue without plugins");
   await click("Review plan");
   await page.evaluate(() => {
     window.denyClipboard = true;
@@ -166,7 +205,6 @@ try {
   await click("Open settings");
   await page.locator("#setting-models[open]").waitFor();
   await click("Setup tour");
-  await click(/Walk me through it/);
   await heading("Pin your first note");
   assert(await button("Pin to Home").isDisabled());
   await page
@@ -187,20 +225,25 @@ try {
   await click(/Custom plugin/);
   await page.locator("#setting-custom").getByLabel("Service name").waitFor();
   await click("Use my AI agent");
-  await heading("What would you like to use?");
-  assert.equal(await picker.count(), 17);
+  await heading("What would you like AI to help with?");
+  assert.equal(await picker.count(), 3);
   assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
   await page.evaluate(() => {
     window.denyClipboard = false;
   });
-  for (const width of [390, 320]) {
+  for (const width of [820, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
     await fits();
-    await shot("agent-" + width);
-    await click("Gitea");
-    await click("Continue");
-    await pick("Gitea", "ssh");
+    await shot("welcome-" + width);
+    await click("Set up with my AI agent");
+    await click("Mac + Linux server");
     await host.fill("a".repeat(255));
+    await fits();
+    await click("Choose plugins");
+    await click("Gitea");
+    await fits();
+    await click("Set up tools");
+    await pick("Gitea", "ssh");
     await fits();
     await click("Review plan");
     await fits();
@@ -208,8 +251,8 @@ try {
     await click("Back");
     await click("Gitea");
     await click("Back");
-    await fits();
-    await shot("welcome-" + width);
+    await click("This Mac");
+    await click("Back");
     await click(/Walk me through it/);
     await fits();
     await click("Skip this step");
@@ -219,15 +262,14 @@ try {
     await click("Back");
     await click("Back");
     await click("Back");
-    await click(/Set up with my AI agent/);
   }
   await click("Skip setup");
   await page.getByAltText("My first <note> & reminder").waitFor();
   await page.reload();
   await page.getByLabel("Quick note text").waitFor();
   await page.getByLabel("Services", { exact: true }).click();
-  await click("Setup tour");
-  await heading("Welcome to Logios");
+  await click("Use my AI agent");
+  await heading("What would you like AI to help with?");
   await click("Go straight to settings");
   await page.getByText("Your services", { exact: true }).waitFor();
   const ticket = execFileSync(binary, ["ticket"], {

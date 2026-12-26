@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   tools,
+  withoutServer,
   prepare,
   instructions,
   emptyPlan,
@@ -20,7 +21,7 @@ const catalog = tools([
   { id: "custom-example", name: "Private saved card", detail: "Account name" },
 ]);
 const prompt = (values) => {
-  const plan = { ...emptyPlan, ...values };
+  const plan = { ...emptyPlan, server: true, ...values };
   return instructions(plan, prepare(plan, catalog), "55555");
 };
 
@@ -79,4 +80,39 @@ test("Never silently change hosts or include deselected answers", () => {
   assert.match(existing, /Read-only inbox/);
   assert.match(existing, /Whisper/);
   assert.doesNotMatch(existing, /old-host|--ssh|agent plan|--starter-models/);
+});
+
+test("Leaving the server clears installs without scheduling local replacements", () => {
+  const plan = {
+    server: true,
+    host: "home-server",
+    starter: true,
+    choices: { ollama: "ssh", speech: "ssh", gitea: "mac", github: "existing" },
+  };
+  const local = withoutServer(plan, catalog);
+  assert.equal(local.host, "");
+  assert.equal(local.server, false);
+  assert.equal(local.starter, false);
+  assert.equal(local.choices.speech, "existing");
+  assert.deepEqual(prepare(local, catalog).targets, [
+    { target: "mac", services: ["gitea"] },
+  ]);
+  assert.equal(prompt({ ...plan, server: false }), "");
+  assert.doesNotMatch(prompt(local), /home-server|--ssh|--starter-models/);
+});
+
+test("Choosing a chat model includes its connection without scheduling a download", () => {
+  const plan = { ...emptyPlan, choices: { models: "ollama" } };
+  const result = prepare(plan, catalog);
+  assert.deepEqual(
+    result.selected.map((t) => t.id),
+    ["models", "ollama"],
+  );
+  assert.deepEqual(result.targets, []);
+  assert.deepEqual(
+    prepare({ ...plan, choices: { models: "chat" } }, catalog).selected.map(
+      (t) => t.id,
+    ),
+    ["models"],
+  );
 });

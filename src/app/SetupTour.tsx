@@ -3,8 +3,6 @@ import { motion, MotionConfig } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
-  Bot,
   Check,
   ChevronRight,
   Mail,
@@ -12,7 +10,6 @@ import {
   Mic,
   Pin,
   Plug,
-  Settings,
   SpellCheck,
 } from "lucide-react";
 import { Button, Card, Kbd, Mark, Wordmark } from "@/ui";
@@ -22,8 +19,8 @@ import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
-export type TourStart = "welcome" | "agent";
-type Step = TourStart | AgentStep | "note" | "writing" | "connect";
+export type TourStart = "welcome" | "note";
+type Step = AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
   {
@@ -52,9 +49,10 @@ const topics = [
   },
 ];
 const titles = {
-  welcome: "Welcome to Logios",
-  agent: "What would you like to use?",
-  configure: "How should your tools run?",
+  welcome: "What would you like AI to help with?",
+  machines: "Where will your tools run?",
+  plugins: "Choose your plugins",
+  configure: "Choose how each tool runs",
   review: "Review your setup",
   note: "Pin your first note",
   writing: "Write in any app",
@@ -119,8 +117,8 @@ export function SetupTour({
       >
         <div
           className={
-            "mx-auto flex min-h-full max-w-[920px] flex-col " +
-            (agent ? "py-4" : "py-6 sm:py-8")
+            "mx-auto flex min-h-full max-w-[960px] flex-col " +
+            (agent ? "py-5" : "py-6 sm:py-8")
           }
         >
           <header className="flex items-center justify-between gap-3">
@@ -141,6 +139,43 @@ export function SetupTour({
                 <ArrowLeft size={16} /> Back
               </Button>
             )}
+            {agent && (
+              <nav
+                aria-label="Setup progress"
+                className="hidden md:flex items-center gap-2"
+              >
+                {["AI tools", "Machines", "Plugins", "Details", "Review"].map(
+                  (label, i) => (
+                    <div key={label} className="flex items-center gap-2">
+                      {i > 0 && <span className="w-4 border-t border-line-2" />}
+                      <button
+                        disabled={i >= lesson}
+                        aria-current={i === lesson ? "step" : undefined}
+                        onClick={() => setStep(agentSteps[i])}
+                        className={
+                          "inline-flex gap-1.5 items-center text-sm py-1 " +
+                          (i === lesson
+                            ? "font-medium text-t1"
+                            : "text-t2 enabled:hover:text-t1")
+                        }
+                      >
+                        <span
+                          className={
+                            "flex items-center justify-center size-5 rounded-full text-xs " +
+                            (i === lesson
+                              ? "bg-white text-black"
+                              : "border border-line-2")
+                          }
+                        >
+                          {i < lesson ? <Check size={12} /> : i + 1}
+                        </span>
+                        {label}
+                      </button>
+                    </div>
+                  ),
+                )}
+              </nav>
+            )}
             {step !== "connect" && (
               <Button
                 variant="ghost"
@@ -159,21 +194,24 @@ export function SetupTour({
             variants={page}
             custom={1}
             className={
-              "mx-auto my-auto grid w-full " +
-              (step === "agent"
-                ? "pt-4 gap-4"
-                : agent
-                  ? "max-w-[640px] py-4 gap-4"
-                  : "max-w-[520px] py-9 sm:py-12 gap-5")
+              "mx-auto my-auto grid grid-cols-1 w-full " +
+              (agent
+                ? (step === "plugins" || step === "review"
+                    ? "gap-4 py-4 "
+                    : "gap-5 py-7 ") +
+                  (step === "configure" || step === "review"
+                    ? "max-w-[720px]"
+                    : "")
+                : "max-w-[520px] py-9 sm:py-12 gap-5")
             }
           >
-            {step === "welcome" && (
-              <div className="mb-1 flex justify-center">
-                <Mark size={76} />
-              </div>
-            )}
             {lesson >= 0 && (
-              <div className="flex items-center gap-3 text-sm text-t2">
+              <div
+                className={
+                  "flex items-center gap-3 text-sm text-t2 " +
+                  (agent ? "md:hidden" : "")
+                }
+              >
                 Step {lesson + 1} of {steps.length}
                 <div className="flex flex-1 gap-1.5" aria-hidden>
                   {steps.map((s, i) => (
@@ -191,81 +229,16 @@ export function SetupTour({
             <h1
               ref={title}
               tabIndex={-1}
-              className={
-                "text-2xl sm:text-3xl font-semibold tracking-tight focus-visible:outline-none " +
-                (step === "welcome" ? "text-center" : "")
-              }
+              className="text-2xl sm:text-3xl font-semibold tracking-tight focus-visible:outline-none"
             >
               {titles[step]}
             </h1>
-            {step === "welcome" && (
-              <>
-                <p className="mx-auto max-w-[400px] text-center text-lg text-t2">
-                  Keep notes, use writing tools and connect your services in one
-                  place. How would you like to start?
-                </p>
-                <div className="mt-3 grid gap-3">
-                  {(
-                    [
-                      [
-                        "agent",
-                        Bot,
-                        "Set up with my AI agent",
-                        "Choose your tools and make a plan for your agent.",
-                      ],
-                      [
-                        "note",
-                        BookOpen,
-                        "Walk me through it",
-                        "Try Logios in three steps. No accounts needed.",
-                      ],
-                    ] as const
-                  ).map(([id, Icon, label, detail]) => (
-                    <motion.button
-                      key={id}
-                      type="button"
-                      disabled={blocked}
-                      whileTap={{ scale: 0.985 }}
-                      onClick={() => setStep(id)}
-                      className={
-                        "flex items-center gap-4 rounded-xl px-5 py-5 text-left transition-colors " +
-                        (id === "agent"
-                          ? "bg-white text-black hover:bg-white/90"
-                          : "border border-line-2 bg-card hover:bg-card-hover")
-                      }
-                    >
-                      <Icon className="shrink-0" size={26} strokeWidth={1.7} />
-                      <span className="flex-1">
-                        <span className="block text-lg font-semibold">
-                          {label}
-                        </span>
-                        <span
-                          className={
-                            "mt-0.5 block " +
-                            (id === "agent" ? "text-black/70" : "text-t2")
-                          }
-                        >
-                          {detail}
-                        </span>
-                      </span>
-                      <ChevronRight className="shrink-0" size={19} />
-                    </motion.button>
-                  ))}
-                </div>
-                <button
-                  className="justify-self-center py-2 text-t2 hover:text-t1"
-                  onClick={() => open()}
-                >
-                  <Settings size={15} className="mr-2 inline" />
-                  Go straight to settings
-                </button>
-              </>
-            )}
             {agent && (
               <AgentSetup
                 items={items}
                 step={agent}
                 go={setStep}
+                tutorial={() => setStep("note")}
                 plan={plan}
                 change={change}
                 open={open}
