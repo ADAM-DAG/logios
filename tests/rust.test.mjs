@@ -106,8 +106,8 @@ native("Rust pairs one phone independently of the web dashboard", async (t) => {
   for (const [key, value] of Object.entries(input)) assert.equal(draft[key], value);
   const path = "mail/drafts/" + draft.id;
   assert.equal((await mobile(path, token, { action: "send", base: draft.base })).status, 403);
-  const saved = JSON.parse((await mobile("drafts", token)).data).drafts;
-  assert.deepEqual(saved, [draft]);
+  const savedDrafts = JSON.parse((await mobile("drafts", token)).data).drafts;
+  assert.deepEqual(savedDrafts, [draft]);
   const expired = pair();
   const state = join(home, "phone.json");
   const saved = JSON.parse(readFileSync(state, "utf8"));
