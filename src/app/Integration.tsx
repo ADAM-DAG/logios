@@ -25,6 +25,9 @@ export type IntegrationItem = {
   status: "unknown" | "up" | "down";
   detail: string;
   partial?: boolean;
+  docker?: boolean;
+  managed?: boolean;
+  bundled?: boolean;
   needsKey?: boolean;
   target?: Record<string, string>;
   shortcut?: boolean;

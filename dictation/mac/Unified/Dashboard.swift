@@ -17,6 +17,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
   private var connectionInput: Pipe?
   private(set) var stackView: WKWebView?
   private var stackPort: Int?
+  private var installingSpeech = false
   private var switcher: NSView?
   private var targets: [MachineButton] = []
   private var stackName = ""
@@ -272,13 +273,44 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
     _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
     defaultText: String?, initiatedByFrame frame: WKFrameInfo
   ) async -> String? {
-    guard prompt == "Logios Mail", let input = defaultText, !stopping, frame.isMainFrame,
+    guard let input = defaultText, !stopping, frame.isMainFrame,
       let window, window.isVisible, !webView.isHidden, let url = frame.request.url,
       let current = webView.url, webView === web || webView === stackView
     else { return nil }
     let remote = webView === stackView
     let expected = remote ? stackPort : port
     guard Self.isDashboard(url, port: expected), Self.isDashboard(current, port: expected) else { return nil }
+    if prompt == "Logios Dictation", remote, !connectedHost.isEmpty, let board = stackPort,
+      let stack = try? StackInstall(request: ["target": "ssh", "starter": "no"], value: connectedHost) {
+      // Only the active SSH tunnel chooses the destination. The page cannot
+      // supply a host, profile, port, executable or arbitrary installer action.
+      if input == "status" { return installingSpeech ? "busy" : "idle" }
+      guard input == "install", !installingSpeech else { return nil }
+      #if !LOGIOS_TEST
+      let alert = NSAlert()
+      alert.messageText = "Set up dictation on \(stack.label)?"
+      alert.informativeText = "Download Whisper and its speech model over SSH, then restart the dashboard if needed. This ends direct ChatGPT sessions. Other services keep running."
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: "Set up dictation")
+      guard alert.runModal() == .alertSecondButtonReturn, !stopping, stackView === webView,
+        !webView.isHidden, connection?.isRunning == true else { return nil }
+      #endif
+      installingSpeech = true
+      let home = companion.home
+      let archive = companion.executable.deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
+      Task {
+        let result = await Task.detached {
+          try? stack.run(action: "addDictation", archive: archive, home: home, dashboardPort: board)
+        }.value
+        installingSpeech = false
+        guard !stopping, stackView === webView else { return }
+        let state = result?["state"] ?? "error"
+        _ = try? await webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('logios:dictation',{detail:'\(state)'}))")
+      }
+      return "busy"
+    }
+    guard prompt == "Logios Mail" else { return nil }
     let approval = remote ? remoteMail : localMail
     return approval.confirm(input, machine: remote ? stackName : "This Mac")
   }
@@ -316,7 +348,7 @@ extension Dashboard {
     }
   }
 
-  func openStack(_ stack: StackInstall, archive: URL, models: Bool = false) async throws {
+  func openStack(_ stack: StackInstall, archive: URL, section: String? = nil) async throws {
     guard !stopping, let container = window?.contentView, let web else {
       throw AppFailure.generationFailed
     }
@@ -351,6 +383,7 @@ extension Dashboard {
     }
     // Never install the Mac message handler in a server-controlled document.
     let config = WKWebViewConfiguration()
+    if !stack.local { config.applicationNameForUserAgent = "LogiosServer/1" }
     config.websiteDataStore = .nonPersistent()
     let view = WKWebView(frame: .zero, configuration: config)
     stackPort = board
@@ -390,9 +423,9 @@ extension Dashboard {
     selectStack(true)
     web.evaluateJavaScript("window.dispatchEvent(new Event('logios:machines'))")
     var destination = link
-    if models, var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
+    if let section, ["models", "speech"].contains(section), var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
       let ticket = parts.fragment {
-      parts.fragment = ticket + "&models"
+      parts.fragment = ticket + "&" + section
       destination = parts.url ?? link
     }
     remoteMail = MailApproval()

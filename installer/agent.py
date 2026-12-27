@@ -221,6 +221,10 @@ def execute(args):
     plan = plan_install(args)
     if args.action == "plan" or not plan["ok"]:
         return plan
+    if args.action == "add-dictation":
+        from .voice import add_dictation
+
+        return add_dictation(plan)
     if args.action != "apply" and not plan["installed"]:
         return dict(plan, ok=False, state="absent", next="Run plan, then apply.")
     if args.action in ("backup", "verify-backup", "restore"):
@@ -310,6 +314,7 @@ def main(argv):
                 "plan",
                 "apply",
                 "update-dashboard",
+                "add-dictation",
                 "status",
                 "stop",
                 "backup",

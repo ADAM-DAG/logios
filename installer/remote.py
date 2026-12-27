@@ -162,7 +162,7 @@ def transfer(mode, args):
         timeout=None
         if mode == "agent" and args.action in ("backup", "verify-backup", "restore")
         else 8000
-        if save and mode != "native"
+        if (save and mode != "native") or (mode == "agent" and args.action == "add-dictation")
         else 120,
     )
     if run.returncode == 255:

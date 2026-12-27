@@ -71,7 +71,7 @@ struct StackInstall: Equatable, Sendable {
       """
   }
 
-  func process(action: String, archive: URL, home: URL) throws -> Process {
+  func process(action: String, archive: URL, home: URL, dashboardPort: Int? = nil) throws -> Process {
     var args: [String]
     switch action {
     case "aiPlan", "aiInstall", "aiResume":
@@ -79,6 +79,10 @@ struct StackInstall: Equatable, Sendable {
               "--port", String(port), action == "aiResume" ? "--resume-only" : "--new-only"]
       if split { args += ["--n8n-port", "19679"] }
       if starter { args.append("--starter-models") }
+    case "addDictation":
+      guard !local, let dashboardPort, (1024...65535).contains(dashboardPort)
+      else { throw AppFailure.generationFailed }
+      args = ["add-dictation", "--port", String(dashboardPort)]
     case "aiUpdate": args = ["update-dashboard"]
     case "aiStatus": args = ["status"]
     case "openStack": args = ["open"]
@@ -129,8 +133,8 @@ struct StackInstall: Equatable, Sendable {
     process.standardError = FileHandle.nullDevice
   }
 
-  func run(action: String, archive: URL, home: URL) throws -> [String: String] {
-    let process = try process(action: action, archive: archive, home: home)
+  func run(action: String, archive: URL, home: URL, dashboardPort: Int? = nil) throws -> [String: String] {
+    let process = try process(action: action, archive: archive, home: home, dashboardPort: dashboardPort)
     let pipe = Pipe()
     process.standardOutput = pipe
     try process.run()
@@ -139,6 +143,13 @@ struct StackInstall: Equatable, Sendable {
     if process.terminationStatus == 3 { return ["error": "Install Python 3.9+ on this Mac."] }
     guard let plan = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return ["error": "No response from the installer. Check the connection to " + label + "."] }
+    if action == "addDictation" {
+      let state = plan["state"] as? String ?? ""
+      if process.terminationStatus == 0, plan["ok"] as? Bool == true, state == "ready" {
+        return ["state": state]
+      }
+      return ["state": ["download", "model", "dashboard", "unavailable"].contains(state) ? state : "error"]
+    }
     let checks = plan["checks"] as? [String: String] ?? [:]
     let same = (plan["services"] as? [String]).map { Set($0) == Set(profiles) } == true
       && (plan["ports"] as? [String: Any])?["dashboard"] as? Int == port

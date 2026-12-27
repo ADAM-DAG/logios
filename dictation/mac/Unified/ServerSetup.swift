@@ -192,7 +192,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       #endif
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
       if action == "openStack" {
-        do { try await dashboard.openStack(install, archive: archive, models: request["section"] == "models") }
+        do { try await dashboard.openStack(install, archive: archive, section: request["section"]) }
         catch {
           return ["error": install.local ? "Start Docker and check that Logios is running on this Mac." :
             "Check SSH access, free tunnel ports and the running dashboard. For private HTTPS, use its configured address."]
