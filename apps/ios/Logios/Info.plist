@@ -15,7 +15,7 @@
 	<key>NSSupportsLiveActivities</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Logios listens while you dictate a message to Hermes.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Logios turns what you say into text for Hermes.</string>
-	<key>NSCameraUsageDescription</key><string>Logios sends the photos you take to Hermes.</string>
+	<key>NSCameraUsageDescription</key><string>Scan a pairing code from your Mac or take a photo to send to Hermes.</string>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key><true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

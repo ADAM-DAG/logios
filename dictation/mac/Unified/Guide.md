@@ -78,6 +78,12 @@ Choose **Open existing dashboard** at startup or **Settings → Machines & Stats
 - In **Settings → Machines & Stats → Open at launch**, pick a saved address to reconnect over a private SSH tunnel. Choose **This Mac** to stop reconnecting. In the setup guide you can also select **Open this dashboard on launch** when connecting.
 - If a connection fails, check SSH and the running dashboard, then click **Retry**. You can continue using this Mac while the server is offline. **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Quit Logios to end both sessions.
 
+## Pair your iPhone
+
+On a connected server with private iPhone access enabled, choose **Settings → Machines & Stats → Pair iPhone**. Connect your iPhone to the same Tailscale network, open Logios and tap **Scan QR Code**. Keep the code private. It works once for two minutes. Choose **New Code** to replace it.
+
+Mail and Hermes connect to the server even when your Mac is off. Scanning a new code replaces the previous iPhone. **Revoke Access** disconnects the phone and cancels any unused code. Already downloaded data remains on the phone.
+
 ## Use ChatGPT on Linux
 
 1. Choose **ChatGPT → Use ChatGPT on a server**. Use only a private server you control. Check the machine, review the plan and choose **Install dashboard**. This option needs neither Hermes nor Ollama. On an older dashboard, review any proposed update before approving it.

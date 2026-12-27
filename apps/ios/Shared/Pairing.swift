@@ -61,6 +61,31 @@ enum Pairing {
         guard http.statusCode == 200, (try? JSONDecoder().decode(Snapshot.self, from: data)) != nil else {
             throw ConnectionError(reason: "This address didn’t return a Logios dashboard. Check the address and server version.")
         }
+        try save(url, key)
+    }
+
+    static func scan(_ payload: String) async throws {
+        guard let invite = PhoneInvitation(payload) else {
+            throw ConnectionError(reason: "Scan the code shown by Pair iPhone in Logios.")
+        }
+        var request = URLRequest(url: invite.server.appending(path: "api/phone/claim"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["code": invite.code])
+        request.timeoutInterval = 12
+        let session = URLSession(configuration: .ephemeral, delegate: DirectConnection(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        struct Claim: Decodable { let token: String }
+        guard let http = response as? HTTPURLResponse, http.url == request.url,
+              http.statusCode == 200, let claim = try? JSONDecoder().decode(Claim.self, from: data),
+              claim.token.wholeMatch(of: /[a-f0-9]{64}/) != nil else {
+            throw ConnectionError(reason: "This code didn’t work. Choose New Code on your Mac and scan again.")
+        }
+        try save(invite.server, claim.token)
+    }
+
+    private static func save(_ url: URL, _ key: String) throws {
         var match = query
         match[kSecAttrAccount as String] = url.absoluteString
         let attrs: [String: Any] = [kSecValueData as String: Data(key.utf8),

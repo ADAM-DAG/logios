@@ -147,6 +147,7 @@ impl Store {
     }
     pub fn cli(&self, cmd: &str) -> Result<()> {
         match cmd {
+            "phone-pair" | "phone-revoke" => return phone::manage(self, cmd),
             "key" => println!("{}", self.owner()?),
             "ticket" => println!("{}", self.ticket()?),
             "rotate" => {

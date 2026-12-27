@@ -187,6 +187,8 @@ final class AppStore {
         return s
     }
 
+    var needsPairing = false
+
     @discardableResult
     func refresh() async -> Bool {
         if refreshing { return live }
@@ -200,6 +202,7 @@ final class AppStore {
             WidgetCenter.shared.reloadAllTimelines()
             return true
         } catch {
+            if (error as? URLError)?.code == .userAuthenticationRequired { needsPairing = true }
             offline = (error as? URLError).map { e in
                 switch e.code {
                 case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .dnsLookupFailed, .networkConnectionLost:

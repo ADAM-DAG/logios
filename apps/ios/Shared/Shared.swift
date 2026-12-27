@@ -78,6 +78,7 @@ enum Shared {
         req.timeoutInterval = timeout
         let (data, res) = try await URLSession.shared.data(for: req)
         if let http = res as? HTTPURLResponse, http.statusCode != 200 {
+            if http.statusCode == 401 { throw URLError(.userAuthenticationRequired) }
             throw URLError(.badServerResponse)
         }
         return (try JSONDecoder().decode(Snapshot.self, from: data), data)

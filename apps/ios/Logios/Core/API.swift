@@ -1,7 +1,6 @@
 import Foundation
 
-/// Client for the Hermes board server. Auth is Tailscale: the phone must be on
-/// the tailnet, and `tailscale serve` tells the server who is calling.
+/// The private server verifies the paired credential on every request.
 enum API {
     struct Failure: LocalizedError {
         var message: String

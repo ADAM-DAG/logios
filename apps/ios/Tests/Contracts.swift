@@ -1,9 +1,21 @@
 import Foundation
 
-// Compile with Shared/Models.swift and Logios/Core/{ChatMail,Inbox}.swift.
+// Compile with Shared/{Models,PhoneInvitation}.swift and Logios/Core/{ChatMail,Inbox}.swift.
 @main
 struct Contracts {
     static func main() throws {
+        let origin = "https://lab.example.ts.net:8444"
+        let code = String(repeating: "a", count: 64)
+        let payload = "logios-pair:1|\(origin)|\(code)"
+        precondition(PhoneInvitation(payload)?.server.absoluteString == origin)
+        precondition(PhoneInvitation(payload)?.code == code)
+        for bad in ["http://lab.example.ts.net:8444", "https://lab.example.ts.net:443",
+                    "https://user@lab.example.ts.net:8444", "https://lab.example.ts.net.evil.org:8444",
+                    origin + "/login", origin + "?query", origin + "#fragment"] {
+            precondition(PhoneInvitation("logios-pair:1|\(bad)|\(code)") == nil)
+        }
+        precondition(PhoneInvitation(String(payload.dropLast())) == nil)
+        precondition(PhoneInvitation(payload + "|extra") == nil)
         let decoder = JSONDecoder()
         let snapshot = try decoder.decode(Snapshot.self, from: Data(#"""
         {
@@ -47,6 +59,6 @@ struct Contracts {
         precondition(review.approvalTitle == "Allow once")
         review.confirm = false
         precondition(review.approvalTitle == nil)
-        print("Snapshot, drafts, inbox filters and Hermes review checks passed")
+        print("Pairing, snapshot, drafts, inbox filters and Hermes review checks passed")
     }
 }

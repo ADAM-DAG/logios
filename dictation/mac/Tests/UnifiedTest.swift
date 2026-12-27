@@ -214,6 +214,10 @@ struct UnifiedTest {
     try await MacTest.capture(window, "sharing")
     dashboard.finishSettings()
     dashboard.disconnectStack()
+    guard let invite = try PhoneInvite.request(host: "lab", archive: dashboard.archive, home: helper.home, revoke: false),
+          try invite.image().width > 20,
+          try PhoneInvite.request(host: "lab", archive: dashboard.archive, home: helper.home, revoke: true) == nil
+    else { throw AppFailure.generationFailed }
     let lab = try StackInstall(request: ["target":"ssh", "starter":"no"], value:"lab")
     try await dashboard.openStack(lab, archive: dashboard.archive)
     for _ in 0..<60 {

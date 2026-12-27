@@ -202,6 +202,9 @@ base = [
 if env.get("LOGIOS_DEFAULT_SUBNET"):
     base.extend(["-f", "deploy/networks.compose.yaml"])
 
+if env.get("LOGIOS_PHONE_HOST"):
+    base.extend(["-f", "deploy/phone.compose.yaml"])
+
 if env.get("LOGIOS_REPORT_DIR"):
     base.extend(["-f", "deploy/t3.compose.yaml"])
 

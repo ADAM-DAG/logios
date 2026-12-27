@@ -13,9 +13,10 @@ struct LogiosApp: App {
                 if paired {
                     RootView()
                 } else {
-                    ConnectionView { paired = true }
+                    ConnectionView { store.needsPairing = false; paired = true }
                 }
             }
+            .onChange(of: store.needsPairing) { _, expired in if expired { paired = false } }
             .environment(store)
             .preferredColorScheme(.dark)
             .tint(.white)

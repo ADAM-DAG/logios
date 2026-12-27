@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,12 +13,12 @@ const binary = process.env.LOGIOS_RUST_BINARY;
 const native = (name, fn) => test(name, { skip: !binary }, fn);
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
-async function board(t, settings = {}) {
+async function board(t, settings = {}, overrides = {}) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const PORT = String(socket.address().port);
   const home = mkdtempSync(join(tmpdir(), "logios-rust-contract-"));
-  const env = { PORT, LOGIOS_HOME: home, PATH: process.env.PATH };
+  const env = { PORT, LOGIOS_HOME: home, PATH: process.env.PATH, ...overrides };
   const save = (name, value) =>
     writeFileSync(join(home, name), JSON.stringify(value), { mode: 0o600 });
   save("settings.json", { plugins: {}, drafts: {}, status: {}, ...settings });
@@ -46,6 +46,60 @@ async function board(t, settings = {}) {
   });
   return { home, env, run, api };
 }
+
+native("Rust pairs one phone independently of the web dashboard", async (t) => {
+  const host = "board.example.ts.net:8444";
+  const { run, api, home } = await board(t, {}, { LOGIOS_PHONE_HOST: host });
+  const pair = () => {
+    const invite = JSON.parse(run("phone-pair"));
+    assert.equal(invite.origin, "https://" + host);
+    return invite.code;
+  };
+  const mobile = (path, token, body, extra) => new Promise((resolve, reject) => {
+    const headers = { host, ...extra };
+    if (token) headers.authorization = "Bearer " + token;
+    const req = request({
+      hostname: "127.0.0.1", port: 8788, path: "/api/" + path,
+      headers, method: body ? "POST" : "GET",
+    }, (res) => {
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, data }));
+    });
+    req.on("error", reject);
+    req.end(body && JSON.stringify(body));
+  });
+  const claim = (code) => mobile("phone/claim", null, { code });
+  const old = pair();
+  const code = pair();
+  assert.equal((await claim(old)).status, 401);
+  const claims = await Promise.all([claim(code), claim(code)]);
+  assert.deepEqual(claims.map((r) => r.status).sort(), [200, 401]);
+  const { token } = JSON.parse(claims.find((r) => r.status === 200).data);
+  assert.equal((await mobile("snapshot", run("key"))).status, 401);
+  assert.equal((await api("snapshot", null, "GET", { authorization: "Bearer " + token })).status, 401);
+  assert.equal((await mobile("login", token, {})).status, 404);
+  assert.equal((await mobile("mail/approve", token, {})).status, 404);
+  for (const extra of [{ origin: "https://" + host }, { cookie: "logios=test" }, { host: "localhost" }]) {
+    assert.equal((await mobile("snapshot", token, null, extra)).status, 403);
+  }
+  for (const path of ["snapshot", "mail/workspace", "chat/models"]) {
+    assert.equal((await mobile(path, token)).status, 200);
+  }
+  const expired = pair();
+  const state = join(home, "phone.json");
+  const saved = JSON.parse(readFileSync(state, "utf8"));
+  writeFileSync(state, JSON.stringify({ ...saved, expires: 0 }));
+  assert.equal((await claim(expired)).status, 401);
+  assert.equal((await mobile("snapshot", token)).status, 200);
+  const replacement = JSON.parse((await claim(pair())).data).token;
+  assert.equal((await mobile("snapshot", token)).status, 401);
+  assert.equal((await mobile("snapshot", replacement)).status, 200);
+  const pending = pair();
+  run("phone-revoke");
+  assert.equal((await claim(pending)).status, 401);
+  assert.equal((await mobile("snapshot", replacement)).status, 401);
+});
 
 native("Rust rejects unsigned, modified, expired and replayed draft actions", async (t) => {
   const id = "b".repeat(32);

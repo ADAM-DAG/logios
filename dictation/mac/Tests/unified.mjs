@@ -64,6 +64,11 @@ set -eu
 while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
 case "$2" in
+  "docker exec logios-board-1 logios phone-pair")
+    echo '{"origin":"https://lab.example.ts.net:8444","code":"${"a".repeat(64)}","expires":${Date.now()+120000}}'
+    exit 0 ;;
+  "docker exec logios-board-1 logios phone-revoke")
+    exit 0 ;;
   *"logios_hermes_models"*)
     echo '{"provider":"nous","current":"studio/medium","models":["studio/medium","studio/small","studio/large","studio/fast","studio/reasoning"]}'
     exit 0 ;;

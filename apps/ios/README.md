@@ -4,10 +4,16 @@ The dashboard uses SwiftUI, iOS 26 or newer, Swift 6, Xcode and XcodeGen. It inc
 
 ## Connect
 
-1. Set up a private trusted HTTPS origin as described in the [server guide](../../README.md). Verify the web sign-in from Safari on the phone.
+1. For one-scan pairing on the default Linux stack, enable the private endpoint below. An existing private HTTPS dashboard also supports manual connection.
 2. In this directory run `xcodegen generate` and open the generated project. Build the Logios scheme for Simulator to inspect the pairing screen.
 3. For a device, replace `org.example.logios` throughout this directory with a unique reverse-domain ID before generation. Set your team on both targets and register the same App Group in both. Configure the Push Notifications capability for the signed targets. Without push entitlements, remove the aps-environment entries from both entitlements files for a local build. Build and run on your phone.
-4. Enter the private origin and the key from `python3 logios.py key`. The app and widget use the shared group for Keychain access. Use the gear on Home to reconnect. Use a separate install for a different owner. Cached snapshots, chats and drafts can survive a change of server.
+4. On the connected Mac, choose **Settings → Machines & Stats → Pair iPhone**. On the iPhone, connect to the same Tailscale network and choose **Scan QR Code** in Logios. For a separate, manually configured HTTPS dashboard, choose **Connect manually** and enter its origin and the key from `python3 logios.py key`. The app and widget use the shared group for Keychain access. Use the gear on Home to reconnect. Use a separate install for a different owner. Cached snapshots, chats and drafts can survive a change of server.
+
+## Private phone endpoint
+
+On the Linux host, enable HTTPS in your tailnet, restrict tailnet access to your devices and make sure ports 18784 and 8444 are available. Add `LOGIOS_PHONE_HOST=machine.tailnet.ts.net:8444` to the private stack.env with your actual Tailscale DNS name. Run `python3 logios.py update-dashboard` with this version, then `tailscale serve --bg --https=8444 http://127.0.0.1:18784`. Keep Funnel off. No change to the Mac tunnel or dashboard origin is necessary.
+
+The QR code expires after two minutes. Keep it private. Requesting another invalidates the unused code. Successful pairing replaces the previous phone. **Revoke Access** invalidates both the phone credential and any pending code. It leaves local caches and separate mail signing approvals intact. To turn off the endpoint, revoke access first, then run `tailscale serve --https=8444 off`, remove the phone host setting and update the dashboard again.
 
 ## Optional notifications and live updates
 
@@ -21,7 +27,7 @@ The server supports text and photo chat, rendered Home widgets, multiple inboxes
 
 ## Mail and Hermes on iPhone
 
-A fresh installation opens the connection form before starting dashboard requests. Use the dashboard’s private HTTPS origin and enter your access key on the phone. The Mac app’s local SSH tunnel is only accessible from the Mac.
+A fresh installation opens the scanner setup before making dashboard requests. After pairing, the iPhone contacts the server directly, even while the Mac is asleep.
 
 In Mail, use the filter button to switch inboxes and create or edit shared groups. Long-press a message to move it between Need you and FYI. Open formatted drafts, files and multi-recipient drafts on the Mac to make changes or send.
 
@@ -30,6 +36,6 @@ Expand a Hermes search result to read a message or thread, draft a reply, or mar
 For the offline compatibility checks, run these commands from this directory on the Mac.
 
 ```sh
-swiftc -swift-version 6 Shared/Models.swift Logios/Core/ChatMail.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
+swiftc -swift-version 6 Shared/Models.swift Shared/PhoneInvitation.swift Logios/Core/ChatMail.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
 "${TMPDIR:-/tmp}/logios-contracts"
 ```
