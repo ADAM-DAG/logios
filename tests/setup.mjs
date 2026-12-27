@@ -9,15 +9,19 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 
 let chatWorks = false;
-const model = createServer((req, res) => {
+const model = createServer(async (req, res) => {
   if (req.url === "/v1/chat/completions") {
+    let body = "";
+    for await (const chunk of req) body += chunk;
     res.setHeader("Content-Type", "application/json");
     return res.end(
       JSON.stringify({
         choices: [
           {
             message: {
-              content: chatWorks ? "LOGIOS" : "Provider not signed in",
+              content: body.includes("Create a compact static widget")
+                ? "<h1>Daily focus</h1><p>Finish the first draft</p>"
+                : chatWorks ? "LOGIOS" : "Provider not signed in",
             },
           },
         ],
@@ -634,22 +638,13 @@ try {
       await page.getByText("Save schedule").click();
       await page.getByText("Saved", { exact: true }).waitFor();
       await page.locator("summary").filter({ hasText: "Home widgets" }).click();
-      await page.getByLabel("Widget name").fill("Daily focus");
-      await page
-        .getByLabel("Widget text")
-        .fill("<h1>Focus</h1><p>Finish the first draft</p>");
-      await page.waitForFunction(
-        () =>
-          document.querySelector('img[alt="Widget preview"]')?.naturalWidth ===
-          1092,
-      );
-      await page.getByText("Light", { exact: true }).click();
-      await page.getByText("Dark", { exact: true }).waitFor();
-      await page.getByText("Add to Home").click();
-      await page.getByText("Daily focus", { exact: true }).waitFor();
-      await page.getByLabel("Hide Daily focus").click();
-      await page.getByLabel("Show Daily focus").click();
-      await page.getByLabel("Hide Daily focus").waitFor();
+      await page.getByLabel("Describe your widget").fill("Remind me to finish the first draft.");
+      const enableWidgets = page.getByLabel(/Use .* for Home widgets/);
+      if (await enableWidgets.isVisible()) await enableWidgets.check();
+      await page.getByRole("button", { name: "Create widget" }).click();
+      await page.getByLabel("Remove Daily focus from Home").click();
+      await page.getByLabel("Restore Daily focus").click();
+      await page.getByLabel("Remove Daily focus from Home").waitFor();
       await page.screenshot({ path: "build/wizard-preferences.png" });
       await page.getByText("Open dashboard").click();
       await page.waitForFunction(

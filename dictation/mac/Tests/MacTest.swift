@@ -253,7 +253,7 @@ enum MacTest {
       (() => {
         if (document.querySelector('[data-splash], [role=dialog]')) return false
         const row = Array.from(document.querySelectorAll('button')).find(b =>
-          ['Add an inbox', 'Open inbox'].includes(b.innerText.trim()))
+          ['Add an inbox', 'Compose email'].includes(b.innerText.trim()))
         if (!row) return false
         row.scrollIntoView({block:'center', behavior:'instant'})
         const box = row.getBoundingClientRect()
@@ -295,6 +295,14 @@ enum MacTest {
     precondition(dashboard.settingsVisible && controller.hub.pane == .models)
     precondition(server.frame.minX == MacSettings.sidebarWidth)
     try await capture(panel, "server-models", web: server)
+    let cards = try await server.evaluateJavaScript("""
+      prompt('Logios Home cards', JSON.stringify({column:'Side',layout:{
+        order:['Shortcuts','Machines','Monitoring','Limits','Usage','Inbox'],hidden:['Limits']
+      }})) === 'ok' && prompt('Logios Home cards', '{"column":"route"}') === null
+      """)
+    precondition(cards as? Bool == true)
+    precondition(DashboardCards.initial(host: dashboard.connectedHost, defaults: controller.prefs).contains("Shortcuts"))
+    precondition(DashboardCards.initial(host: nil, defaults: controller.prefs) == "{}")
     let shown = try await server.evaluateJavaScript("prompt('Logios Settings', 'hermes')")
     precondition(shown as? String == "ok" && controller.hub.pane == .hermes)
     let catalog = try HermesCatalog.request(host: "lab", archive: dashboard.archive, home: dashboard.companion.home)

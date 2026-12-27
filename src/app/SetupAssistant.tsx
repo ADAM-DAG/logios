@@ -37,6 +37,7 @@ export function SetupAssistant({
   ai,
   initialProvider,
   initialGoal,
+  quickSetup,
   initialModel,
   editor,
   done,
@@ -55,6 +56,7 @@ export function SetupAssistant({
   ai: AI;
   initialProvider: string;
   initialGoal?: string;
+  quickSetup?: { times: string[] };
   initialModel?: string;
   editor: SetupEditor;
   done: () => void;
@@ -71,14 +73,38 @@ export function SetupAssistant({
   apply: (id: string, chat: boolean, mail: boolean) => Promise<void>;
 }) {
   const [provider, pick] = useState(initialProvider);
+  const [changeProvider, showProviders] = useState(
+    !quickSetup || !initialModel,
+  );
   const [model, select] = useState(initialModel ?? "");
-  const [goal, edit] = useState(initialGoal ?? "");
+  // Only public feature names go into a suggested request. Private service
+  // labels, addresses and account data never leave the dashboard.
+  const [goal, edit] = useState(() => {
+    if (!quickSetup || initialGoal) return initialGoal ?? "";
+    const missing = (id: string) =>
+      catalog.some((t) => t.id === id && !t.configured);
+    const needs = [
+      ai.routes.chat === "off" && "AI chat",
+      missing("mail") && "an inbox",
+      ai.routes.mail === "off" && "mail summaries and reply drafts",
+      missing("enkrio") && "Enkrio tasks",
+      missing("github") && "GitHub pull requests",
+      missing("speech") && "dictation",
+      missing("kuma") && "uptime monitoring",
+    ]
+      .filter((item): item is string => !!item)
+      .slice(0, 3);
+    return needs.length
+      ? "Help me set up " + new Intl.ListFormat("en").format(needs) + "."
+      : "";
+  });
   const [confirmed, confirm] = useState(false);
   const [issue, warn] = useState("");
   const [busy, wait] = useState(false);
   const [chat, setChat] = useState(false);
   const [mail, setMail] = useState(false);
   const [draft, preview] = useState<Plan>();
+  const [defaultsSaved, saved] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const models = setupModels(ai, provider);
@@ -100,6 +126,15 @@ export function SetupAssistant({
       wait(true);
       try {
         await apply(selected.id, !!offerChat && chat, !!offerMail && mail);
+        // Keep the remaining connections and private draft values available.
+        if (!macApp) {
+          setMail(false);
+          setChat(false);
+          saved(true);
+          warn("");
+          wait(false);
+          return;
+        }
       } catch (e) {
         warn((e as Error).message);
         wait(false);
@@ -119,6 +154,7 @@ export function SetupAssistant({
     const controller = new AbortController();
     pending.current = controller;
     wait(true);
+    saved(false);
     setMail(false);
     setChat(false);
     warn("");
@@ -196,29 +232,46 @@ export function SetupAssistant({
               </p>
             )}
             <div className="grid gap-4 grid-cols-1">
-              <div
-                role="group"
-                aria-label="Setup assistant"
-                className={
-                  provider
-                    ? "flex rounded-lg p-1 bg-card border border-line"
-                    : "grid grid-cols-1 sm:grid-cols-2 gap-3"
-                }
-              >
-                <SetupProviders
-                  ai={ai}
-                  selected={provider}
-                  busy={busy}
-                  pick={(id) => {
-                    if (provider === id) return;
-                    pick(id);
-                    select("");
-                    confirm(false);
-                    preview(undefined);
-                    warn("");
-                  }}
-                />
-              </div>
+              {quickSetup && !draft && !initialGoal && (
+                <section className="grid gap-2">
+                  <h2 className="text-sm text-t2">
+                    Suggested for your dashboard
+                  </h2>
+                  <SetupActions
+                    draft={plan}
+                    catalog={catalog}
+                    ai={ai}
+                    busy={busy}
+                    editor={editor}
+                    quick={quickSetup}
+                  />
+                </section>
+              )}
+              {(changeProvider || !models.length) && (
+                <div
+                  role="group"
+                  aria-label="Setup assistant"
+                  className={
+                    provider
+                      ? "flex rounded-lg p-1 bg-card border border-line"
+                      : "grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  }
+                >
+                  <SetupProviders
+                    ai={ai}
+                    selected={provider}
+                    busy={busy}
+                    pick={(id) => {
+                      if (provider === id) return;
+                      pick(id);
+                      select("");
+                      confirm(false);
+                      preview(undefined);
+                      warn("");
+                    }}
+                  />
+                </div>
+              )}
               {provider && (
                 <motion.div
                   key={provider + !!draft}
@@ -286,23 +339,38 @@ export function SetupAssistant({
                           {issue}
                         </p>
                       )}
+                      {defaultsSaved && (
+                        <p role="status" className="text-sm text-ok">
+                          AI defaults saved
+                        </p>
+                      )}
                       <div className="flex gap-2 flex-wrap">
-                        <Button
-                          size="md"
-                          variant="solid"
-                          className="h-10"
-                          disabled={busy}
-                          onClick={approve}
-                        >
-                          {macApp
-                            ? chat || mail
-                              ? "Save AI defaults and review"
-                              : "Review and edit"
-                            : chat || mail
-                              ? "Save AI defaults"
-                              : "Done"}{" "}
-                          <ArrowRight size={15} />
-                        </Button>
+                        {!macApp && defaultsSaved && (
+                          <Button
+                            size="md"
+                            className="h-10"
+                            variant="solid"
+                            onClick={back}
+                          >
+                            Finish setup
+                          </Button>
+                        )}
+                        {(macApp || chat || mail) && (
+                          <Button
+                            size="md"
+                            variant="solid"
+                            className="h-10"
+                            disabled={busy}
+                            onClick={approve}
+                          >
+                            {macApp
+                              ? chat || mail
+                                ? "Save AI defaults and review"
+                                : "Review and edit"
+                              : "Save AI defaults"}{" "}
+                            <ArrowRight size={15} />
+                          </Button>
+                        )}
                         <Button
                           size="md"
                           className="h-10"
@@ -369,9 +437,25 @@ export function SetupAssistant({
                     </>
                   ) : (
                     <>
-                      <label className="text-sm text-t2 grid gap-2">
-                        Setup model
+                      <div className="grid gap-2">
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor="setup-model"
+                            className="text-sm text-t2"
+                          >
+                            Setup model
+                          </label>
+                          {!changeProvider && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => showProviders(true)}
+                            >
+                              Change provider
+                            </Button>
+                          )}
+                        </div>
                         <select
+                          id="setup-model"
                           className="text-t1 bg-card p-3 border border-line-2 rounded-lg min-w-0 w-full"
                           value={selected?.id ?? ""}
                           disabled={busy}
@@ -390,7 +474,7 @@ export function SetupAssistant({
                             </option>
                           ))}
                         </select>
-                      </label>
+                      </div>
                       {macApp && provider === "chatgpt" && (
                         <ServerInstall
                           name="ChatGPT"
@@ -402,8 +486,8 @@ export function SetupAssistant({
                       )}
                       {provider === "hermes" && !externalHermes && (
                         <p className="text-sm text-t2">
-                          Ask Hermes about your inboxes in chat. It can sort mail and save drafts.
-                          Only you can send or delete.
+                          Ask Hermes about your inboxes in chat. It can sort
+                          mail and save drafts. Only you can send or delete.
                         </p>
                       )}
                       {externalHermes && (
@@ -432,20 +516,22 @@ export function SetupAssistant({
                           placeholder="Set up Gmail, draft replies and track my GitHub pull requests…"
                         />
                       </label>
-                      <div className="flex gap-2 flex-wrap">
-                        {samples
-                          .filter((s) => macApp || !s.includes("dictation"))
-                          .map((s) => (
-                            <Button
-                              disabled={busy}
-                              className="whitespace-normal h-auto py-2"
-                              key={s}
-                              onClick={() => edit(s)}
-                            >
-                              {s}
-                            </Button>
-                          ))}
-                      </div>
+                      {!quickSetup && (
+                        <div className="flex gap-2 flex-wrap">
+                          {samples
+                            .filter((s) => macApp || !s.includes("dictation"))
+                            .map((s) => (
+                              <Button
+                                disabled={busy}
+                                className="whitespace-normal h-auto py-2"
+                                key={s}
+                                onClick={() => edit(s)}
+                              >
+                                {s}
+                              </Button>
+                            ))}
+                        </div>
+                      )}
                       <p className="text-sm text-t2">
                         Only your request and the Logios feature list go to this
                         model. Leave out passwords, keys and private details.

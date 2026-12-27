@@ -1,306 +1,299 @@
-import { ArrowUp, Eye, EyeOff, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Button } from "@/ui";
+import {
+  ArrowLeft,
+  ArrowRight,
+  GripVertical,
+  Minus,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { AI } from "@/app/Models";
+import { json } from "@/lib/api";
+import { Button, Card } from "@/ui";
+import { SizePicker, WidgetRequest } from "./WidgetRequest";
 
-type Widget = { size?: string; id: string; title: string; version: string };
-type Layout = { widgets: Widget[]; home: { id: string; size: string }[] };
-function Preview({ html, size }: { html: string; size: string }) {
-  const [url, setUrl] = useState("");
-  const [light, switchLight] = useState(false);
-  const [failed, fail] = useState(false);
-  useEffect(() => {
-    const abort = new AbortController();
-    let blob = "";
-    const timer = setTimeout(async () => {
-      try {
-        const r = await fetch("/api/widgets/preview", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            html,
-            size,
-            scheme: light ? "light" : "dark",
-          }),
-          signal: abort.signal,
-        });
-        if (!r.ok) throw Error();
-        const data = await r.blob();
-        if (abort.signal.aborted) return;
-        blob = URL.createObjectURL(data);
-        setUrl(blob);
-        fail(false);
-      } catch {
-        if (!abort.signal.aborted) fail(true);
-      }
-    }, 320);
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-      if (blob) URL.revokeObjectURL(blob);
-    };
-  }, [html, size, light]);
-  return (
-    <div className="grid gap-2">
-      <div className="flex items-center justify-between text-xs text-t2">
-        Preview
-        <Button variant="ghost" onClick={() => switchLight(!light)}>
-          {light ? <Moon size={14} /> : <Sun size={14} />}
-          {light ? "Dark" : "Light"}
-        </Button>
-      </div>
-      {failed ? (
-        <span role="alert">Add visible text to preview.</span>
-      ) : (
-        url && (
-          <img
-            className="rounded-xl mx-auto max-w-full"
-            width={size === "small" ? 170 : 364}
-            alt="Widget preview"
-            src={url}
-          />
-        )
-      )}
-    </div>
-  );
-}
-export function Widgets({ edit = false }: { edit?: boolean }) {
+type Slot = { id: string; size: string };
+type Widget = Slot & { title: string; version: string };
+type Layout = { widgets: Widget[]; home: Slot[] };
+
+export function Widgets({
+  edit,
+  creating,
+  create,
+  close,
+  defaults,
+  refresh,
+}: {
+  creating?: boolean;
+  create?: () => void;
+  edit: boolean;
+  close?: () => void;
+  defaults?: AI;
+  refresh?: () => void;
+}) {
   const [board, set] = useState<Layout>();
-  const [current, select] = useState("");
+  const [current, select] = useState<Widget>();
   const [error, warn] = useState("");
   const [busy, working] = useState(false);
-  const [title, name] = useState("");
-  const [html, content] = useState("");
-  const [size, resize] = useState("medium");
-  async function request(path = "", method = "GET", body?: object) {
-    const res = await fetch("/api/widgets" + path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw Error();
-    return res.json();
-  }
-  async function load() {
-    try {
-      set(await request());
-      warn("");
-    } catch {
-      warn("Could not load widgets.");
-    }
-  }
+  const [drag, dragging] = useState("");
+  const generation = useRef(0);
+  const form = useRef<HTMLDivElement>(null);
+  const editing = !!defaults || !!creating || !!current;
+  const arranging = edit && !current;
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 60000);
+    async function load() {
+      const n = ++generation.current;
+      try {
+        const result = await json<Layout>("/api/widgets");
+        if (generation.current === n) {
+          set(result);
+          warn("");
+        }
+      } catch {
+        if (generation.current === n) warn("Could not load widgets.");
+      }
+    }
     const refresh = () => void load();
+    refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 60000);
     window.addEventListener("widgets-changed", refresh);
     return () => {
+      generation.current++;
       clearInterval(timer);
       window.removeEventListener("widgets-changed", refresh);
     };
   }, []);
-  function reset() {
-    select("");
-    name("");
-    content("");
-    resize("medium");
+  useEffect(() => {
+    if ((editing && close) || current) {
+      form.current?.scrollIntoView({ block: "nearest" });
+      form.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    }
+  }, [editing, current]);
+  useEffect(() => {
+    select(undefined);
+  }, [edit, creating]);
+  function finish() {
+    select(undefined);
+    close?.();
   }
-  async function update(id: string, method: string) {
+  async function save(items: Slot[], remove?: Widget) {
+    if (!board || busy) return;
+    if (remove && !confirm("Delete “" + remove.title + "” from all devices?"))
+      return;
     working(true);
+    warn("");
+    generation.current++;
     try {
-      if (method === "GET") {
-        const widget = await request("/" + id + "/source");
-        select(id);
-        name(widget.title);
-        content(widget.html);
-        resize(
-          board?.home.find((x) => x.id === id)?.size || widget.size || "medium",
-        );
-      } else {
-        await request("/" + id, method, { title, html, size });
-        reset();
-        await load();
-      }
+      const result = remove
+        ? await json<Layout>("/api/widgets/" + remove.id, { method: "DELETE" })
+        : await json<Layout>("/api/home/widgets", {
+            method: "PUT",
+            body: JSON.stringify({ items }),
+          });
+      generation.current++;
+      set(result);
+      if (current && !result.home.some((slot) => slot.id === current.id))
+        select(undefined);
     } catch {
-      warn(
-        "Could not update this widget. Include some visible text and try again.",
-      );
+      warn("Could not save your layout. Try again.");
     } finally {
       working(false);
     }
   }
-  async function arrange(w: Widget, move = false) {
-    if (!board) return;
+  function move(from: number, to: number) {
+    if (!board || from === to || from < 0 || to < 0 || to >= board.home.length)
+      return;
     const items = [...board.home];
-    const index = items.findIndex((i) => i.id === w.id);
-    if (move && index > 0)
-      [items[index - 1], items[index]] = [items[index], items[index - 1]];
-    else if (index >= 0) items.splice(index, 1);
-    else items.push({ id: w.id, size: w.size || "medium" });
-    working(true);
-    try {
-      const result = await fetch("/api/home/widgets", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
-      });
-      if (!result.ok) throw Error();
-      set(await result.json());
-      warn("");
-    } catch {
-      warn("Could not save your layout. Refresh and try again.");
-    } finally {
-      working(false);
-    }
+    const [item] = items.splice(from, 1);
+    items.splice(to, 0, item);
+    void save(items);
   }
-  const rank = (widget: Widget) => {
-    const index = board?.home.findIndex((i) => i.id === widget.id) ?? -1;
-    return index < 0 ? Infinity : index;
-  };
-  if (!edit && !board?.home.length) return null;
-  if (!edit)
-    return (
-      <div className="flex flex-wrap gap-3 items-start">
-        {board?.home.map(({ id, size }) => {
-          const w = board.widgets.find((x) => x.id === id);
-          return (
-            w && (
-              <img
-                className="rounded-2xl max-w-full"
-                key={id}
-                width={size === "small" ? 170 : 364}
-                alt={w.title}
-                src={
-                  "/api/widgets/" +
-                  id +
-                  "/image?family=" +
-                  size +
-                  "&scheme=dark&v=" +
-                  w.version
-                }
-              />
-            )
-          );
-        })}
-      </div>
-    );
-  const field = "rounded-md bg-bg border border-line p-2 w-full text-base";
+  if (!editing && !edit && !board?.home.length) return null;
+  const hidden =
+    board?.widgets.filter((w) => !board.home.some((i) => i.id === w.id)) ?? [];
+  const controls = (
+    <div ref={form} className="grid gap-3 min-w-0">
+      <WidgetRequest
+        key={current?.id}
+        defaults={defaults}
+        refresh={refresh}
+        widget={current}
+        busy={busy}
+        working={working}
+        saved={finish}
+        cancel={current || close ? finish : undefined}
+      />
+    </div>
+  );
   return (
-    <div className="grid gap-3">
-      {board &&
-        [...board.widgets]
-          .sort((a, b) => rank(a) - rank(b))
-          .map((w) => {
-            const position = board.home.findIndex((i) => i.id === w.id);
+    <div className="grid grid-cols-1 gap-3">
+      {arranging && create && (
+        <div className="flex items-center justify-between">
+          <h2 className="font-medium">Home widgets</h2>
+          <Button size="md" disabled={busy} onClick={create}>
+            <Plus size={14} />
+            Add widget
+          </Button>
+        </div>
+      )}
+      {editing && (defaults ? controls : <Card>{controls}</Card>)}
+      {error && (
+        <p role="alert" className="text-sm text-warn">
+          {error}
+        </p>
+      )}
+      {arranging && !!board?.home.length && (
+        <p className="text-sm text-t2">
+          Drag to reorder. Removing a widget keeps it available to restore.
+        </p>
+      )}
+      {!!board?.home.length && (
+        <div className="@container/widgets flex flex-wrap gap-3 items-start">
+          {board.home.map(({ id, size }, index) => {
+            const w = board.widgets.find((x) => x.id === id);
+            if (!w) return null;
+            const start = () => select({ ...w, size });
             return (
-              <div key={w.id} className="flex items-center gap-2">
-                <span className="truncate flex-1">{w.title}</span>
-                {position > 0 && (
-                  <Button
-                    disabled={busy}
-                    aria-label={"Move " + w.title + " up"}
-                    onClick={() => arrange(w, true)}
-                  >
-                    <ArrowUp size={14} />
-                  </Button>
+              <div
+                key={id}
+                className={
+                  "max-w-full grid gap-2 " +
+                  (size === "small"
+                    ? "w-[170px]"
+                    : "w-[364px] @min-[560px]/widgets:max-w-[calc(50%-6px)]") +
+                  (drag === id ? " opacity-50" : "")
+                }
+                draggable={arranging && !busy}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/plain", id);
+                  dragging(id);
+                }}
+                onDragEnd={() => dragging("")}
+                onDragOver={(e) => {
+                  if (drag) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  if (!drag) return;
+                  e.preventDefault();
+                  move(
+                    board.home.findIndex((w) => w.id === drag),
+                    index,
+                  );
+                  dragging("");
+                }}
+              >
+                <button
+                  aria-label={"Edit " + w.title}
+                  disabled={busy}
+                  onClick={start}
+                  className={
+                    "relative rounded-2xl overflow-hidden " +
+                    (arranging ? "cursor-grab" : "hover:ring-1 ring-line-2")
+                  }
+                >
+                  <img
+                    draggable={false}
+                    className="w-full"
+                    alt={w.title}
+                    src={
+                      "/api/widgets/" +
+                      id +
+                      "/image?family=" +
+                      size +
+                      "&scheme=dark&v=" +
+                      w.version
+                    }
+                  />
+                  {arranging && (
+                    <GripVertical
+                      size={18}
+                      className="absolute top-2 right-2 text-t2"
+                    />
+                  )}
+                </button>
+                {arranging && (
+                  <>
+                    <div className="flex gap-1 items-center flex-wrap">
+                      <Button
+                        disabled={busy || index === 0}
+                        aria-label={"Move " + w.title + " earlier"}
+                        onClick={() => move(index, index - 1)}
+                      >
+                        <ArrowLeft size={14} />
+                      </Button>
+                      <Button
+                        disabled={busy || index === board.home.length - 1}
+                        aria-label={"Move " + w.title + " later"}
+                        onClick={() => move(index, index + 1)}
+                      >
+                        <ArrowRight size={14} />
+                      </Button>
+                      <SizePicker
+                        size={size}
+                        label={"Size of " + w.title}
+                        disabled={busy}
+                        change={(value) =>
+                          save(
+                            board.home.map((x) =>
+                              x.id === id ? { id, size: value } : x,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <Button disabled={busy} onClick={start}>
+                        <Pencil size={13} />
+                        Edit
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        aria-label={"Remove " + w.title + " from Home"}
+                        onClick={() =>
+                          save(board.home.filter((x) => x.id !== id))
+                        }
+                      >
+                        <Minus size={13} />
+                        Remove
+                      </Button>
+                    </div>
+                  </>
                 )}
-                <Button
-                  disabled={busy}
-                  aria-label={(position >= 0 ? "Hide " : "Show ") + w.title}
-                  onClick={() => arrange(w)}
-                >
-                  {position >= 0 ? <Eye size={14} /> : <EyeOff size={14} />}
-                </Button>
-                <Button disabled={busy} onClick={() => update(w.id, "GET")}>
-                  Edit
-                </Button>
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm("Delete this widget from all devices?"))
-                      void update(w.id, "DELETE");
-                  }}
-                >
-                  Delete
-                </Button>
               </div>
             );
           })}
-      <form
-        className="grid gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void update(current || crypto.randomUUID(), "PUT");
-        }}
-      >
-        {!html && !current && (
-          <div className="flex gap-2 flex-wrap items-center">
-            <span className="text-t2">Start with</span>
-            <Button
-              onClick={() => {
-                name("Focus");
-                content(
-                  "<small>Today</small>\n<h1>Focus</h1>\n<p>Finish the first draft</p>",
-                );
-              }}
-            >
-              Focus note
-            </Button>
-            <Button
-              onClick={() => {
-                name("Checklist");
-                content(
-                  "<h2>Checklist</h2>\n<li>Review inbox</li>\n<li>Plan tomorrow</li>",
-                );
-              }}
-            >
-              List
-            </Button>
-          </div>
-        )}
-        <input
-          aria-label="Widget name"
-          required
-          maxLength={60}
-          className={field}
-          placeholder="Widget name"
-          value={title}
-          onChange={(e) => name(e.target.value)}
-        />
-        <textarea
-          className={field + " font-mono"}
-          required
-          aria-label="Widget text"
-          maxLength={16000}
-          rows={3}
-          value={html}
-          onChange={(e) => content(e.target.value)}
-          placeholder={"<h1>Focus</h1>\n<p>Finish the first draft</p>"}
-        />
-        <p className="text-sm text-t2">
-          Use plain text or simple tags like h1, p, small and li. Keep it short
-          to fit the image.
-        </p>
-        {html.trim() && <Preview html={html} size={size} />}
-        <div className="flex gap-2 items-center flex-wrap">
-          <select
-            className={field + " flex-1 min-w-24"}
-            aria-label="Size"
-            value={size}
-            onChange={(e) => resize(e.target.value)}
-          >
-            <option value="small">Small</option>
-            <option value="medium">Medium</option>
-            <option value="large">Large</option>
-          </select>
-          {current && <Button onClick={reset}>Cancel</Button>}
-          <Button type="submit" disabled={busy} variant="solid" size="md">
-            {current ? "Save widget" : "Add to Home"}
-          </Button>
         </div>
-      </form>
-      {error && <p role="alert">{error}</p>}
+      )}
+      {arranging && board && hidden.length > 0 && (
+        <div className="grid gap-2 min-w-0">
+          <h3 className="text-sm text-t2">Removed from Home</h3>
+          {hidden.map((w) => (
+            <div className="flex gap-2 items-center" key={w.id}>
+              <span className="truncate min-w-0 flex-1 text-sm">{w.title}</span>
+              <Button
+                disabled={busy}
+                aria-label={"Restore " + w.title}
+                onClick={() =>
+                  save([...board.home, { id: w.id, size: w.size }])
+                }
+              >
+                <Plus size={14} />
+                Restore
+              </Button>
+              <Button
+                disabled={busy}
+                aria-label={"Delete " + w.title + " everywhere"}
+                onClick={() => save([], w)}
+              >
+                <Trash2 size={14} />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

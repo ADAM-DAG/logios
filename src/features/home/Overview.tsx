@@ -1,11 +1,13 @@
 import {
   ArrowUpRight,
-  Bell,
+  PenLine,
+  FileText,
+  SlidersVertical,
   CalendarClock,
   ChevronRight,
   LayoutGrid,
   Mail,
-  MessageCircle,
+  Sparkles,
   RefreshCw,
   SlidersHorizontal,
   Terminal,
@@ -16,7 +18,13 @@ import { icons, dashboardBeta, settings, setupWithAI } from "@/lib/services";
 import { Card, CardHeader, Button, IconButton, Tip, AsciiMark } from "@/ui";
 import { useNow } from "./useNow";
 
-export function Day() {
+export function Day({
+  editing,
+  toggle,
+}: {
+  editing: boolean;
+  toggle: () => void;
+}) {
   const now = useNow(),
     refresh = useStore((s) => s.refresh),
     busy = useStore((s) => s.refreshing);
@@ -51,9 +59,15 @@ export function Day() {
         >
           <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
         </IconButton>
-        <IconButton label="Customize Home" onClick={() => settings("widgets")}>
-          <SlidersHorizontal size={16} />
-        </IconButton>
+        {editing ? (
+          <Button variant="solid" onClick={toggle}>
+            Done
+          </Button>
+        ) : (
+          <IconButton label="Customize Home" onClick={toggle}>
+            <SlidersHorizontal size={16} />
+          </IconButton>
+        )}
       </div>
     </div>
   );
@@ -245,57 +259,58 @@ export function Stack() {
   );
 }
 
-export function Shortcuts() {
+export function Shortcuts({ createWidget }: { createWidget: () => void }) {
   const o = useStore((s) => s.overview);
-  const open = useStore((s) => s.setChatOpen);
   const go = useStore((s) => s.go);
   if (!o) return null;
-  const has = (id: string) => o.services.some((s) => s.id === id);
-  const chat = o.chatStatus === "tested" || o.chatStatus === "untested";
+  const mail = o.services.some((s) => s.id === "mail");
   const rows = [
-    {
-      icon: MessageCircle,
-      title: chat ? "Ask a question" : "Connect AI",
-      action: () => (chat ? open(true) : settings("models")),
-    },
-    {
-      icon: Mail,
-      title: has("mail") ? "Open inbox" : "Add an inbox",
-      action: () => (has("mail") ? go("mail") : settings("mail")),
-    },
-    {
-      icon: CalendarClock,
-      title: o.schedule.times.length
-        ? "Daily briefings"
-        : "Schedule a briefing",
-      note: o.schedule.times.join(" · "),
-      action: () => settings("schedule"),
-    },
-    {
-      icon: Bell,
-      title: "Web notifications",
-      action: () => settings("notifications"),
-    },
-    {
-      icon: LayoutGrid,
-      title: "Edit Home widgets",
-      action: () => settings("widgets"),
-    },
-    ...(!o.reports
+    ...(mail && o.mailDesk
       ? [
           {
-            icon: Terminal,
-            title: "Connect T3 Code",
-            action: () => settings("reports"),
+            icon: PenLine,
+            title: "Compose email",
+            action: () => go("mail", "compose"),
+          },
+          {
+            icon: FileText,
+            title: "Review saved drafts",
+            action: () => go("mail", "drafts"),
+          },
+          {
+            icon: SlidersVertical,
+            title: "Inbox automation",
+            action: () => go("mail", "automation"),
           },
         ]
+      : !mail
+        ? [
+            {
+              icon: Mail,
+              title: "Add an inbox",
+              action: () => settings("mail"),
+            },
+          ]
+        : []),
+    { icon: LayoutGrid, title: "Create a widget", action: createWidget },
+    ...(o.schedule.times.length
+      ? []
+      : [
+          {
+            icon: CalendarClock,
+            title: "Schedule a briefing",
+            action: () => settings("schedule"),
+          },
+        ]),
+    ...(!o.chatRoute || o.chatRoute === "off"
+      ? [{ icon: Sparkles, title: "Set up AI", action: () => setupWithAI() }]
       : []),
   ];
   return (
     <Card flush>
       <CardHeader title="Shortcuts" className="mx-5 mt-5 mb-2" />
       <div className="pb-2">
-        {rows.map(({ title, icon: Icon, action, note }) => (
+        {rows.map(({ title, icon: Icon, action }) => (
           <button
             key={title}
             className="w-full flex items-center gap-3 px-5 py-3 hover:bg-card-hover text-sm"
@@ -303,10 +318,7 @@ export function Shortcuts() {
           >
             <Icon size={16} strokeWidth={1.6} className="text-t2" />
             {title}
-            <span className="text-xs text-t2 truncate ml-auto max-w-24">
-              {note}
-            </span>
-            <ChevronRight size={14} className="text-t3" />
+            <ChevronRight size={14} className="text-t3 ml-auto" />
           </button>
         ))}
       </div>
@@ -335,7 +347,19 @@ export function Connect({ mail = false }: { mail?: boolean }) {
         {mail ? "Add an inbox" : "Set up reports"}
         <ChevronRight size={14} />
       </Button>
-      {mail && <Button size="md" className="mt-2" onClick={() => setupWithAI({goal:"Connect my inbox and help me summarize email and draft replies."})}>Set up mail with AI</Button>}
+      {mail && (
+        <Button
+          size="md"
+          className="mt-2"
+          onClick={() =>
+            setupWithAI({
+              goal: "Connect my inbox and help me summarize email and draft replies.",
+            })
+          }
+        >
+          Set up mail with AI
+        </Button>
+      )}
       {mail && (
         <Button
           variant="ghost"

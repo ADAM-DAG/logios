@@ -104,6 +104,7 @@ interface UIState {
   chatOpen: boolean;
   paletteOpen: boolean;
   subscriptionsOpen: boolean;
+  mailAction?: "compose" | "drafts" | "automation";
   mailTab: MailTab;
   selectedMailId: string | null;
   /** Phone only: the reader is pushed over the list. */
@@ -115,7 +116,7 @@ interface UIState {
 }
 
 interface Actions {
-  go: (route: Route) => void;
+  go: (route: Route, mailAction?: UIState["mailAction"]) => void;
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
   setPaletteOpen: (open: boolean) => void;
@@ -215,9 +216,9 @@ export const useStore = create<Store>((set, get) => ({
   digestState: "idle",
   toasts: [],
 
-  go: (route) => {
+  go: (route, mailAction) => {
     if (location.hash !== `#/${route}`) history.replaceState(null, "", `#/${route}`);
-    set({ route });
+    set({ route, mailAction });
   },
   setChatOpen: (chatOpen) => set({ chatOpen }),
   toggleChat: () => set((s) => ({ chatOpen: !s.chatOpen })),

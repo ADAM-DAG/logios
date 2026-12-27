@@ -318,6 +318,20 @@ export function MailDesk({
   const group = data?.groups?.find(g => groupKey(g) === filter);
   const matches = (a: string) => group ? group.accounts.includes(a) : !filter || filter === a;
   const box = boxes.find(b => matches(b.id));
+  function newMessage() {
+    if (box) compose({ kind: "new", account: box.id, to: "", subject: "", text: "" });
+  }
+  const shortcut = useStore(s => s.mailAction);
+  useEffect(() => {
+    if (!shortcut || !data || useStore.getState().mailAction !== shortcut) return;
+    useStore.setState({ mailAction: undefined });
+    if (shortcut === "drafts") reset("Drafts", "");
+    if (shortcut === "automation") assistant(true);
+    if (shortcut === "compose") {
+      if (box) newMessage();
+      else toast("Connect an inbox to compose mail.");
+    }
+  }, [shortcut, data]);
   const globalView = folder === "History" || folder === "Focus";
   const switchInbox = (key: string) => reset(globalView ? "Inbox" : folder, key);
   useEffect(() => {
@@ -516,15 +530,7 @@ export function MailDesk({
           aria-label="Compose"
           disabled={!box}
           className="max-sm:px-2"
-          onClick={() =>
-            box && compose({
-              kind: "new",
-              account: box.id,
-              to: "",
-              subject: "",
-              text: "",
-            })
-          }
+          onClick={newMessage}
         >
           <PenLine size={15} />
           <span className="hidden sm:inline">Compose</span>

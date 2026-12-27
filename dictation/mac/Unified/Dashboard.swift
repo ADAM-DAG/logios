@@ -194,6 +194,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       #endif
       config.websiteDataStore = .nonPersistent()
       config.applicationNameForUserAgent = "LogiosMac/1 LogiosSettings/1"
+      restoreCards(config, host: nil)
       config.userContentController.addScriptMessageHandler(
         setup, contentWorld: .page, name: "linuxSetup")
       let view = WKWebView(frame: .zero, configuration: config)
@@ -488,6 +489,16 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     return alert.runModal() == .alertFirstButtonReturn
   }
 
+  // Seed the two layout lists before React mounts, without a synchronous
+  // round trip at startup or a privileged script handler on server pages.
+  private func restoreCards(_ config: WKWebViewConfiguration, host: String?) {
+    guard let defaults = hub?.owner.prefs else { return }
+    let initial = DashboardCards.initial(host: host, defaults: defaults)
+    config.userContentController.addUserScript(WKUserScript(
+      source: "window.logiosHomeCards = \(initial);",
+      injectionTime: .atDocumentStart, forMainFrameOnly: true))
+  }
+
   func webView(
     _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
     defaultText: String?, initiatedByFrame frame: WKFrameInfo
@@ -498,6 +509,10 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     let remote = webView === stackView
     let expected = remote ? stackPort : port
     guard Self.isDashboard(url, port: expected), Self.isDashboard(current, port: expected) else { return nil }
+    if prompt == "Logios Home cards", let defaults = hub?.owner.prefs {
+      return DashboardCards.save(input, host: remote ? connectedHost : nil, defaults: defaults)
+        ? "ok" : nil
+    }
     // A dashboard can only announce its own visible section or reveal a Mac
     // editor. It never gets a shortcut, host, permission or a settings setter.
     if prompt == "Logios Settings" {
@@ -612,6 +627,7 @@ extension Dashboard {
     #endif
     config.applicationNameForUserAgent = (stack.local ? "" : "LogiosServer/1 ") + "LogiosSettings/1"
     config.websiteDataStore = .nonPersistent()
+    restoreCards(config, host: stack.host)
     let view = WKWebView(frame: .zero, configuration: config)
     var destination = link
     if let section, ["models", "speech"].contains(section), var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
