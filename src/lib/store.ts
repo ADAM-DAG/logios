@@ -17,6 +17,7 @@ import type {
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 const SUBS_KEY = "hermes.subscriptions.v1";
+const MODEL_KEY = "hermes.model.v1";
 const CHAT_KEY = "hermes.chat.v1";
 const read = <T>(key: string, fallback: T): T => {
   try {
@@ -157,6 +158,7 @@ interface Actions {
   removeSubscription: (id: string) => void;
 
   model: string;
+  chooseModel: (model: string) => void;
   reviewDraftId?: string;
   dismissMailReview: (id: string) => void;
   sendChat: (text: string, images?: string[], model?: string, confirm?: boolean) => void;
@@ -466,7 +468,11 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
-  model: "",
+  model: read(MODEL_KEY, ""),
+  chooseModel: (model) => {
+    write(MODEL_KEY, model);
+    set({ model });
+  },
   sendChat: (text, images, model, confirm) => {
     if (!get().live) return;
     const trimmed = text.trim();

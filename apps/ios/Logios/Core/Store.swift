@@ -27,6 +27,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var images: [String]?
     /// Sent while Hermes was still answering; goes out when that reply ends.
     var queued: Bool?
+    var queuedModel: String?
     var mail: ChatMail?
 }
 
@@ -141,6 +142,7 @@ final class AppStore {
     var chatDraft = ""
 
     /// Models the chat can use, and his pick. Remembered between launches.
+    var loadingModels = false
     var chatModels: ChatModels?
     var chatModel: String? = UserDefaults.standard.string(forKey: "chatModel") {
         didSet { UserDefaults.standard.set(chatModel, forKey: "chatModel") }
@@ -640,11 +642,12 @@ final class AppStore {
     var hermesStreaming: Bool { streamingReply != nil }
 
     func loadChatModels() async {
+        guard !loadingModels else { return }
+        loadingModels = true
+        defer { loadingModels = false }
         guard let m = try? await API.chatModels() else { return }
         chatModels = m
         if let effort = chatEffort, !m.efforts.contains(effort) { chatEffort = nil }
-        // A pick that's no longer offered falls back to Hermes's default.
-        if let pick = chatModel, !m.models.contains(where: { $0.id == pick }) { chatModel = nil }
     }
 
     /// The model the next message goes to.
@@ -677,7 +680,7 @@ final class AppStore {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !images.isEmpty else { return }
         Haptics.tap()
-        let message = ChatMessage(role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb), queued: hermesStreaming ? true : nil)
+        let message = ChatMessage(role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb), queued: hermesStreaming ? true : nil, queuedModel: hermesStreaming ? (chatModel ?? "") : nil)
         chat.append(message)
         if hermesStreaming {
             queuedImages[message.id] = images.map(\.dataURL)
@@ -690,27 +693,30 @@ final class AppStore {
     /// Photos of queued messages, kept until they go out.
     @ObservationIgnored private var queuedImages: [String: [String]] = [:]
 
-    /// Everything sent while Hermes was answering goes out together as one message.
+    /// Merge only adjacent messages queued for the same model.
     private func sendQueued() {
         guard !hermesStreaming else { return }
         let waiting = chat.indices.filter { chat[$0].queued == true }
-        guard !waiting.isEmpty else { return }
+        guard let first = waiting.first else { return }
+        let choice = chat[first].queuedModel
         var texts: [String] = []
         var images: [String] = []
-        for i in waiting {
+        for i in waiting.prefix(while: { chat[$0].queuedModel == choice }) {
             chat[i].queued = nil
+            chat[i].queuedModel = nil
             if !chat[i].text.isEmpty { texts.append(chat[i].text) }
             images += queuedImages.removeValue(forKey: chat[i].id) ?? []
         }
-        startReply(texts.joined(separator: "\n\n"), images: Array(images.prefix(4)))
+        startReply(texts.joined(separator: "\n\n"), images: Array(images.prefix(4)), queuedModel: choice)
     }
 
-    private func startReply(_ text: String, images: [String], approval: String? = nil) {
+    private func startReply(_ text: String, images: [String], approval: String? = nil, queuedModel: String? = nil) {
         let last = chat.last { $0.role == .hermes && $0.runId != nil }
         let previous = approval ?? (last?.error == false ? last?.runId : nil)
-        let model = images.isEmpty || chatModels?.routes == nil ? chatModel : chatModels?.routes?.vision
+        let pick = queuedModel ?? chatModel
+        let model = images.isEmpty || chatModels?.routes == nil ? (pick == "" ? nil : pick) : chatModels?.routes?.vision
         let runId = UUID().uuidString.lowercased()
-        let selected = images.isEmpty ? activeChatModel : chatModels?.models.first { $0.id == model }
+        let selected = chatModels?.models.first { $0.id == (model ?? chatModels?.current) }
         let label = selected.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
         // A chat's first message gives it its own session on the board.
         // (His message is already in the chat here, so look for an answer, not for an empty chat.)

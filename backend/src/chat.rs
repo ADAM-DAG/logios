@@ -44,7 +44,10 @@ pub fn options(d: &V, list: &[V]) -> V {
                 format!("{prefix}:{name}")
             };
             let label = if primary {
-                "Hermes · default".to_owned()
+                s["picker"]["current"].as_str().map_or_else(
+                    || "Hermes · default".to_owned(),
+                    |name| format!("Hermes · {name} (default)"),
+                )
             } else {
                 format!("{} · {name}", st(&s["name"]))
             };
@@ -52,6 +55,9 @@ pub fn options(d: &V, list: &[V]) -> V {
                 local.push(id.clone())
             }
             models.push(json!({"name":name,"id":id,"label":label}));
+        }
+        if s["id"] == "hermes" {
+            models.extend_from_slice(arr(&s["picker"]["choices"]));
         }
     }
     let starter = format!("local:{chat_tag}");
@@ -189,6 +195,7 @@ struct Model {
     settings: V,
     route: String,
     name: String,
+    hermes_provider: Option<String>,
 }
 async fn select(a: &App, d: &V, task: &str, choice: Option<&str>) -> Result<Model> {
     let route = choice
@@ -212,6 +219,7 @@ async fn select(a: &App, d: &V, task: &str, choice: Option<&str>) -> Result<Mode
         id: id.into(),
         route: route.into(),
         name: st(&item["name"]).to_string(),
+        hermes_provider: item["hermesProvider"].as_str().map(str::to_owned),
         settings: config(d, id),
     })
 }
@@ -398,6 +406,11 @@ async fn generate(
     let mut body = json!({"model":m.name,"messages":[msg],"stream":publish.is_some()});
     if m.id == "hermes" {
         body["tool_choice"] = json!("none");
+        // Bare model names can be silently ignored by the OpenAI-compatible
+        // gateway. Resolve both fields from the server inventory, never the client.
+        if let Some(provider) = &m.hermes_provider {
+            body["provider"] = json!(provider);
+        }
     }
     if m.id == "ollama" {
         body["think"] = json!(false)

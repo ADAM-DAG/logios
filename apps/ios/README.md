@@ -31,6 +31,8 @@ A fresh installation opens the scanner setup before making dashboard requests. A
 
 In Mail, use the filter button to switch inboxes and create or edit shared groups. Long-press a message to move it between Need you and FYI. Open formatted drafts, files and multi-recipient drafts on the Mac to make changes or send.
 
+Tap the model name below **Hermes** to change the model for chat. The iPhone remembers your choice. Choose **Default** for tasks that need the dashboard’s approved chat route, including connected mail. Photos keep their own route.
+
 Expand a Hermes search result to read a message or thread, draft a reply, or mark mail done. Only the latest reply can request a one-time approval. Review the listed messages before confirming a status change. Search context and approvals expire on the server.
 
 For the offline compatibility checks, run these commands from this directory on the Mac.

@@ -430,3 +430,58 @@ native("setup suggestions stay private, require a model and cannot change existi
   for(let n=0;n<4;n++) assert.equal((await request({tasks})).status,422);
   assert.equal(calls.length,7);
 });
+
+native("Hermes picker uses the authenticated inventory and sends a provider with each explicit model", async (t) => {
+  const calls = [];
+  let catalogs = 0;
+  const provider = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/models")
+      return res.end(JSON.stringify({ data: [{ id: "hermes-agent" }, { id: "fast" }] }));
+    if (req.url === "/api/model/options?include_unconfigured=false") {
+      catalogs++;
+      return res.end(JSON.stringify({
+        provider: "nous", model: "openai/large",
+        providers: [
+          { slug: "other", authenticated: true, is_current: false, models: ["unexpected"] },
+          { slug: "nous", authenticated: true, is_current: true,
+            models: ["openai/large", "openai/small", "openai/small", "tiny:free", "fast", "off", "bad name", "fixture-key"],
+            unavailable_models: ["off"], pricing: { internal: "hidden" } },
+        ],
+      }));
+    }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { provider, model, tool_choice } = JSON.parse(raw);
+    calls.push([provider, model, tool_choice, req.headers["x-hermes-session-id"]]);
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => provider.close());
+  await once(provider, "listening");
+  const url = "http://127.0.0.1:" + provider.address().port;
+  const { api } = await board(t, {
+    plugins: { hermes: { url, secret: "fixture-key" } },
+    routes: { chat: "hermes", mail: "off", vision: "off" },
+  });
+  const catalog = await (await api("chat/models")).json();
+  assert.equal(catalog.current, "hermes");
+  assert.match(catalog.models[0].label, /openai\/large/);
+  const pick = "hermes:pick/nous/";
+  assert.deepEqual(catalog.models.map((m) => m.id), [
+    "hermes", "hermes:fast", pick + "openai/large", pick + "openai/small", pick + "tiny:free",
+  ]);
+  assert.doesNotMatch(JSON.stringify(catalog), /fixture-key|hidden|unexpected/);
+  const send = async (model) => (await api("chat", {
+    id: randomBytes(10).toString("hex"), text: "hello", session: "demo", model,
+  })).text();
+  assert.match(await send(pick + "openai/small"), /"failed":false/);
+  assert.match(await send(pick + "tiny:free"), /"failed":false/);
+  assert.match(await send(pick + "off"), /"failed":true/);
+  assert.match(await send("hermes:pick/other/unexpected"), /"failed":true/);
+  assert.deepEqual(calls, [
+    ["nous", "openai/small", "none", "logios-demo"],
+    ["nous", "tiny:free", "none", "logios-demo"],
+  ]);
+  assert.equal(catalogs, 1);
+  assert.equal((await (await api("chat/models")).json()).current, "hermes");
+});
