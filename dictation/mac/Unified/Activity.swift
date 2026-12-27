@@ -108,7 +108,7 @@ struct CodeView: View {
           }
         }
       }.padding(22).frame(maxWidth: 1120)
-    }.sheet(
+    }.boardSheet(
       isPresented: Binding(get: { board.thread != nil }, set: { if !$0 { board.thread = nil } })
     ) {
       if let row = board.thread { details(row) }
@@ -221,7 +221,7 @@ struct FleetView: View {
           Text("Tailscale isn’t reporting.").foregroundStyle(.secondary)
         }
       }.padding(22).frame(maxWidth: 1180)
-    }.sheet(
+    }.boardSheet(
       isPresented: Binding(get: { board.machine != nil }, set: { if !$0 { board.machine = nil } })
     ) {
       if let m = board.machine { details(m) }

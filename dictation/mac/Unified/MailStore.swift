@@ -169,6 +169,9 @@ final class MailStore {
   @ObservationIgnored weak var table: InboxTable?
   init(api: DashboardAPI) { self.api = api }
 
+  var unavailable: [String] {
+    gaps + scopedBoxes.filter { !$0["online"].flag }.map { $0["user"].text }
+  }
   private var scopedBoxes: [Payload] {
     if account.isEmpty { return boxes }
     let group = groups.first { $0.id == account }

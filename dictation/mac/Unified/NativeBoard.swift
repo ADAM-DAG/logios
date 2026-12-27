@@ -206,6 +206,7 @@ final class NativeBoard {
     serviceID = service
   }
   func go(_ destination: BoardPage) {
+    if page != destination { feedback = "" }
     page = destination
     voice.cancel()
     asking = false
@@ -330,8 +331,8 @@ struct BoardView: View {
         return .handled
       }
     )
-    .sheet(isPresented: $board.palette) { BoardPalette(board: board) }
-    .sheet(isPresented: $board.plans) { PlanEditor(board: board) }
+    .boardSheet(isPresented: $board.palette) { BoardPalette(board: board) }
+    .boardSheet(isPresented: $board.plans) { PlanEditor(board: board) }
   }
 
 }
@@ -354,6 +355,12 @@ struct BoardFeedback: View {
           board.feedback = ""
         }.labelStyle(.iconOnly)
       }.padding(10).background(.white.opacity(0.08))
+        .task(id: board.feedback) {
+          let message = board.feedback
+          guard !message.isEmpty else { return }
+          do { try await Task.sleep(for: .seconds(4)) } catch { return }
+          if board.feedback == message { board.feedback = "" }
+        }
     }
   }
 }
@@ -435,6 +442,20 @@ struct BoardCard<Content: View>: View {
 }
 
 extension View {
+  // Use an opaque neutral surface so the desktop tint cannot bleed into a sheet.
+  func boardSheet<Content: View>(
+    isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+    @ViewBuilder content: @escaping () -> Content
+  ) -> some View {
+    let graphite = Color(white: 0.095)
+    return sheet(isPresented: isPresented, onDismiss: onDismiss) {
+      content()
+        .background(graphite.ignoresSafeArea())
+        .presentationBackground(graphite)
+        .preferredColorScheme(.dark)
+    }
+  }
+
   func boardAction() -> some View {
     buttonStyle(ToolButtonStyle(inset: 12, active: true))
       .background(.white.opacity(0.078), in: Capsule())

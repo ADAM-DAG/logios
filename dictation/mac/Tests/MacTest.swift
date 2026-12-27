@@ -317,7 +317,9 @@ extension MacTest {
     }
     try await UnifiedTest.wait { !fixture.snapshot["threads"].list.isEmpty }
     try await capture(window, "activity")
+    fixture.feedback = "Defaults saved"
     fixture.go(.mail)
+    precondition(fixture.feedback.isEmpty)
     try await UnifiedTest.wait {
       store.rows.count == 288 && store.table?.numberOfRows == 288 && rendered == store.chosen
     }
@@ -382,6 +384,7 @@ extension MacTest {
     try await UnifiedTest.wait { store.rows.count == 6 }
     await store.change(store.rows, to: "open")
     precondition(store.rows.isEmpty)
+    try await capture(window, "mail-empty-done")
     await store.undo()
     precondition(store.rows.count == 6)
     store.folder = "Inbox"
@@ -421,7 +424,36 @@ extension MacTest {
       try await capture(window, "mail-split")
     }
     window.setContentSize(NSSize(width: 1100, height: 790))
+    store.query = ""
+    store.account = store.boxes[1].id
+    // A selected inbox has older mail and FYI messages, but nothing in Needs you.
+    store.workspace["rows"] = .array(store.workspace["rows"].list.map { $0.with(["bucket": "fyi"]) })
+    store.workspace["boxes"] = .array([
+      store.boxes[0].with(["online": .bool(false)]),
+      store.boxes[1].with(["cursor": "older"]),
+    ])
+    store.bucket = "needs"
+    try await UnifiedTest.wait { store.rows.isEmpty && !store.loading && !store.searching }
+    precondition(store.hasMore && store.unavailable.isEmpty)
+    try await capture(window, "mail-empty")
+    window.setContentSize(NSSize(width: 410, height: 630))
+    try await capture(window, "mail-empty-compact")
+    store.bucket = "all"
+    try await UnifiedTest.wait { !store.rows.isEmpty && store.table?.window === window }
+    store.query = "Absent from all subjects"
+    try await UnifiedTest.wait { store.rows.isEmpty }
+    window.setContentSize(NSSize(width: 1100, height: 790))
+    try await capture(window, "mail-empty-search")
+    store.compose()
+    try await UnifiedTest.wait { window.attachedSheet != nil }
+    guard let sheet = window.attachedSheet, store.draft?["account"].text == store.account else {
+      throw AppFailure.generationFailed
+    }
+    try await capture(sheet, "compose-sheet")
+    store.draft = nil
+    try await UnifiedTest.wait { window.attachedSheet == nil }
     precondition(fixture.error.isEmpty)
+    print("Empty mail, compact filters, recovery, new message sheet and sending account passed.")
     print(
       "Manual selection, Shift range, Done, Reopen, Undo, account filters and local and provider search passed."
     )

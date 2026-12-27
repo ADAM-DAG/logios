@@ -186,6 +186,8 @@ private struct DraftEditor: NSViewRepresentable {
   func makeNSView(context: Context) -> NSScrollView {
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
+    scroll.drawsBackground = false
+    editor.backgroundColor = NSColor(white: 0.135, alpha: 1)
     editor.isRichText = true
     editor.importsGraphics = false
     editor.allowsUndo = true

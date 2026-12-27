@@ -90,7 +90,7 @@ struct HomeView: View {
         }.padding(wide ? 26 : 15).frame(maxWidth: 1320).frame(maxWidth: .infinity)
       }
     }
-    .sheet(
+    .boardSheet(
       isPresented: Binding(
         get: { board.widgetEditor != nil }, set: { if !$0 { board.widgetEditor = nil } })
     ) {

@@ -258,17 +258,19 @@ struct InboxView: View {
             } else {
               FocusMail(board: board, store: store)
             }
-          }.frame(maxWidth: .infinity, maxHeight: .infinity).boardSurface()
+          }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).boardSurface()
         } else {
           HStack(spacing: 14) {
             if !narrow || !store.reading || store.selecting || store.active == nil {
-              list
+              list(compact: narrow)
                 .frame(width: narrow ? nil : min(398, max(308, geo.size.width * 0.335)))
                 .boardSurface(white: 0.078)
             }
             if !narrow || (store.reading && !store.selecting && store.active != nil) {
               Group {
-                if store.selecting {
+                if store.rows.isEmpty {
+                  emptyState
+                } else if store.selecting {
                   ContentUnavailableView(
                     "\(store.selection.count) selected", systemImage: "checkmark.circle",
                     description: Text("Click messages or Shift-click a range."))
@@ -295,9 +297,9 @@ struct InboxView: View {
         }
       }.padding(narrow ? 10 : 14)
     }
-    .sheet(isPresented: $store.groupEditor) { InboxGroups(store: store) }
-    .sheet(isPresented: $store.automation) { MailAutomation(store: store) }
-    .sheet(isPresented: Binding(get: { store.draft != nil }, set: { if !$0 { store.draft = nil } }))
+    .boardSheet(isPresented: $store.groupEditor) { InboxGroups(store: store) }
+    .boardSheet(isPresented: $store.automation) { MailAutomation(store: store) }
+    .boardSheet(isPresented: Binding(get: { store.draft != nil }, set: { if !$0 { store.draft = nil } }))
     {
       if let draft = store.draft { MailComposer(store: store, initial: draft) }
     }
@@ -321,7 +323,7 @@ struct InboxView: View {
         }.contentShape(Rectangle())
       }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
         .help("Switch folder").accessibilityLabel("Folder, \(store.folder)")
-      if !["History", "Focus"].contains(store.folder), !store.boxes.isEmpty {
+      if !["History", "Focus"].contains(store.folder), !store.rows.isEmpty {
         Text("\(store.rows.count)").monospacedDigit().foregroundStyle(.secondary)
           .accessibilityLabel("\(store.rows.count) messages")
       }
@@ -399,7 +401,7 @@ struct InboxView: View {
     }.onSubmit { Task { await store.search(reset: true) } }
   }
 
-  private var list: some View {
+  private func list(compact: Bool) -> some View {
     VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 11) {
         VStack(alignment: .leading, spacing: 1) {
@@ -407,12 +409,9 @@ struct InboxView: View {
           inboxMenu
         }.padding(.horizontal, 3)
         search
-        if !store.gaps.isEmpty || store.boxes.contains(where: { !$0["online"].flag }) {
-          Text(
-            "Unavailable · "
-              + (store.gaps + store.boxes.filter { !$0["online"].flag }.map { $0["user"].text })
-              .joined(separator: ", ")
-          ).font(.caption).foregroundStyle(.orange).lineLimit(3)
+        if !store.unavailable.isEmpty {
+          Text("Unavailable · " + store.unavailable.joined(separator: ", "))
+            .font(.caption).foregroundStyle(.orange).lineLimit(3)
         }
         if store.selecting {
           selectionBar
@@ -426,22 +425,22 @@ struct InboxView: View {
               Text(store.filter).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if !["Drafts", "Sent"].contains(store.folder) {
+            if !store.rows.isEmpty, !["Drafts", "Sent"].contains(store.folder) {
               Button("Select") {
                 store.selecting = true
                 store.anchor = nil
-              }.disabled(store.rows.isEmpty).buttonStyle(ToolButtonStyle(inset: 8))
+              }.buttonStyle(ToolButtonStyle(inset: 8))
             }
           }.font(.system(size: 12.5, weight: .medium)).frame(height: 30)
         }
       }.padding(.horizontal, 15).padding(.top, 14).padding(.bottom, 10)
       Divider().padding(.horizontal, 15)
       if store.rows.isEmpty {
-        ContentUnavailableView(
-          "No messages", systemImage: "tray",
-          description: Text(
-            store.query.isEmpty || store.folder == "Drafts"
-              ? "Try another folder or filter." : "Press Return to search your provider."))
+        if compact {
+          emptyState
+        } else {
+          Spacer(minLength: 0)
+        }
       } else {
         MailTableView(
           store: store, version: store.version, chosen: store.chosen, selecting: store.selecting,
@@ -449,12 +448,65 @@ struct InboxView: View {
         )
         .padding(.vertical, 7)
       }
-      if store.hasMore && store.folder != "Drafts" {
+      if store.hasMore && store.folder != "Drafts"
+        && (store.query.boardTrim.isEmpty || !store.term.isEmpty)
+      {
         Button("Load older mail") { Task { await store.search(reset: false) } }.disabled(
           store.searching
         ).buttonStyle(ToolButtonStyle(inset: 10)).padding(.bottom, 7)
       }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+  }
+
+  @ViewBuilder private var emptyState: some View {
+    Group {
+      if store.loading || store.searching {
+        ProgressView(store.searching ? "Searching…" : "Loading mail…")
+      } else if !store.query.boardTrim.isEmpty {
+        if store.term.isEmpty && store.folder != "Drafts" {
+          empty("No local matches", "magnifyingglass", "Search provider") {
+            Task { await store.search(reset: true) }
+          }
+        } else {
+          empty("No results", "magnifyingglass", "Clear search") {
+            store.query = ""
+            if store.provider { Task { await store.search(reset: true) } }
+          }
+        }
+      } else if store.filter != "All" {
+        empty("No matching messages", "line.3.horizontal.decrease", "Clear filter") {
+          store.filter = "All"
+        }
+      } else if !store.unavailable.isEmpty {
+        empty("Some mail is unavailable", "wifi.exclamationmark", "Try again") {
+          Task { await store.load(fresh: true) }
+        }
+      } else if store.folder == "Inbox" && store.bucket != "all" {
+        empty(
+          store.bucket == "needs" ? "Nothing needs your attention" : "No FYI messages",
+          "checkmark.circle", "Show all in Inbox"
+        ) { store.bucket = "all" }
+      } else if store.folder == "Drafts" || store.folder == "Inbox" {
+        empty(store.folder == "Drafts" ? "No drafts" : "Inbox is empty", "tray", "New message") {
+          store.compose()
+        }
+      } else {
+        empty("No messages in " + store.folder, "tray", "Back to Inbox") {
+          store.folder = "Inbox"
+        }
+      }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private func empty(
+    _ title: String, _ symbol: String, _ action: String, perform: @escaping () -> Void
+  ) -> some View {
+    VStack(spacing: 12) {
+      Image(systemName: symbol).font(.system(size: 32, weight: .light))
+        .foregroundStyle(.secondary).accessibilityHidden(true)
+      Text(title).font(.system(size: 17, weight: .medium)).multilineTextAlignment(.center)
+      Button(action, action: perform).boardAction()
+    }.padding(20)
   }
 
   private var selectionBar: some View {
