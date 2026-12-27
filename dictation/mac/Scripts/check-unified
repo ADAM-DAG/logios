@@ -24,6 +24,7 @@ xcrun swiftc "${opts[@]}" -emit-module -module-name BouncerCore -emit-library -s
   -emit-module-path "$work/BouncerCore.swiftmodule" "$v"/Packages/BouncerCore/Sources/BouncerCore/*.swift \
   -o "$work/libBouncerCore.a"
 xcrun swiftc "${opts[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D LOGIOS_TEST \
-  Sources/Transcription.swift Unified/*.swift "$v"/App/*.swift "$v"/App/*/*.swift \
-  Tests/UnifiedTest.swift -o "$work/unified-test"
-node Tests/unified.mjs "$work/unified-test" "$app/Contents/Helpers/logios" "$work/profile"
+  Sources/*.swift Unified/*.swift "$v"/App/*.swift "$v"/App/*/*.swift \
+  Tests/UnifiedTest.swift Tests/MacTest.swift -o "$work/unified-test"
+mkdir "$work/home"
+CFFIXED_USER_HOME="$work/home" node Tests/unified.mjs "$work/unified-test" "$app/Contents/Helpers/logios" "$work/profile"

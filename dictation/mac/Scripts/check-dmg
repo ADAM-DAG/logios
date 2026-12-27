@@ -1,0 +1,31 @@
+#!/bin/bash
+# Mount read-only, compare with the ZIP, then copy to a disposable Applications folder.
+set -euo pipefail
+umask 077
+if [[ $# != 2 || ! -f $1 || ! -f $2 ]]; then
+  echo "Usage: Scripts/check-dmg Logios-app.zip Logios-app.dmg" >&2
+  exit 1
+fi
+work=$(mktemp -d "$TMPDIR/logios-mount.XXXXXXXX")
+for file in "$1" "$2"; do
+  (cd "$(dirname "$file")" && shasum -a 256 -c "$(basename "$file").sha256")
+done
+ditto -x -k "$1" "$work/unzipped"
+codesign --verify --strict "$2"
+hdiutil verify -quiet "$2"
+# Let Disk Arbitration select a unique mount point. Recent macOS versions
+# can reject a custom mount point on removable storage.
+hdiutil attach -nobrowse -readonly -plist "$2" > "$work/attached.plist"
+volume=$(plutil -extract system-entities.0.mount-point raw "$work/attached.plist")
+trap 'hdiutil detach "$volume" -quiet' EXIT
+test "$(readlink "$volume/Applications")" = /Applications
+test -s "$volume/.DS_Store"
+test -s "$volume/.background.tiff"
+app="$volume/Logios.app"
+codesign --verify --deep --strict "$app"
+diff -qr "$app" "$work/unzipped/Logios.app"
+mkdir "$work/Applications"
+ditto "$app" "$work/Applications/Logios.app"
+codesign --verify --deep --strict "$work/Applications/Logios.app"
+echo "Verified $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") build $(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
+echo "Test copy: $work/Applications/Logios.app"

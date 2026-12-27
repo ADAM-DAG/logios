@@ -21,10 +21,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
 
   // Store only an explicitly approved SSH alias. No sign-in link survives a launch.
   static func startupHost(_ home: URL) -> String {
-    guard let data = try? Data(contentsOf: home.appendingPathComponent("startup-host.json")),
-      data.count < 1024, let host = try? JSONDecoder().decode(String.self, from: data),
-      StackInstall.validHost(host) else { return "" }
-    return host
+    MachineStore(home: home).preferred
   }
 
   private static func addresses() -> [String] {
@@ -69,21 +66,24 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     #endif
     let archive = dashboard.companion.executable.deletingLastPathComponent()
       .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
-    let saved = dashboard.companion.home.appendingPathComponent("dashboard-hosts.json")
-    func hosts() -> [String] {
-      guard let data = try? Data(contentsOf: saved), data.count <= 8192,
-        let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-      return values.filter(StackInstall.validHost)
-    }
+    let store = dashboard.machines
+    let preferred = store.preferred
+    func hosts() -> [String] { store.hosts }
     func saveHosts(_ values: [String]) throws {
-      try JSONEncoder().encode(Array(values.prefix(8))).write(to: saved, options: .atomic)
+      try store.saveHosts(values)
+      dashboard.objectWillChange.send()
     }
-    let startup = dashboard.companion.home.appendingPathComponent("startup-host.json")
-    let preferred = Self.startupHost(dashboard.companion.home)
     func setStartup(_ host: String) throws {
-      try JSONEncoder().encode(host).write(to: startup, options: .atomic)
+      try store.setStartup(host)
+      dashboard.objectWillChange.send()
     }
     switch action {
+    case "macShortcuts":
+      guard value.isEmpty, dashboard.web?.isHidden == false, let hub = dashboard.hub else {
+        throw AppFailure.generationFailed
+      }
+      hub.shortcuts()
+      return ["state": "opened"]
     case "listStacks":
       return ["hosts": hosts(), "startup": preferred, "connected": dashboard.connectedHost]
     case "startOnMac":

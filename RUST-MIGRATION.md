@@ -47,7 +47,16 @@ On Apple silicon with the macOS 27 SDK, package the combined app from the Mac da
 dictation/mac/Scripts/check
 dictation/mac/Scripts/build-unified /tmp/Logios-preview.zip /tmp/Logios-app.zip
 dictation/mac/Scripts/check-unified /tmp/Logios-app.zip
+
+# Optional drag-to-Applications installer from the same signed ZIP
+tools=$(mktemp -d "$TMPDIR/logios-tools.XXXXXXXX")
+python3.13 -m venv "$tools"
+"$tools/bin/python" -m pip install dmgbuild==2.0.0
+PATH="$tools/bin:$PATH" dictation/mac/Scripts/build-dmg /tmp/Logios-app.zip /tmp/Logios-app.dmg
+dictation/mac/Scripts/check-dmg /tmp/Logios-app.zip /tmp/Logios-app.dmg
 ~~~
+
+The DMG check verifies both checksums and ad hoc signatures, mounts the disk read-only, compares the bundles and copies the app to a temporary Applications folder. It leaves the installed app alone.
 
 ## Verification still needed
 

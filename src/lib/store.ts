@@ -158,6 +158,7 @@ interface Actions {
 
   model: string;
   reviewDraftId?: string;
+  dismissMailReview: (id: string) => void;
   sendChat: (text: string, images?: string[], model?: string, confirm?: boolean) => void;
   clearChat: () => void;
 
@@ -481,6 +482,16 @@ export const useStore = create<Store>((set, get) => ({
     write(CHAT_KEY, get().chat.slice(-80));
     followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model, previous, confirm));
   },
+  dismissMailReview: (id) => {
+    set((s) => ({
+      chat: s.chat.map((m) =>
+        m.id === id && m.mail?.statusAction
+          ? { ...m, mail: { ...m.mail, confirm: false, more: false } }
+          : m,
+      ),
+    }));
+    write(CHAT_KEY, get().chat.slice(-80));
+  },
   clearChat: () => {
     chatEpoch += 1;
     write(CHAT_KEY, []);
@@ -612,7 +623,11 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
     else if (e.type === "activity") patch((m) => ({ ...m, activity: e.label }));
     else if (e.type === "error") patch((m) => ({ ...withText(m, e.message), error: true }));
     else if (e.type === "state" || e.type === "done") {
-      if (e.done && e.mail) void get().refresh();
+      if (e.done && e.mail) {
+        if (e.mail.statusChange)
+          window.dispatchEvent(new CustomEvent("logios:mail-status", { detail: e.mail.statusChange }));
+        void get().refresh();
+      }
       // The whole reply so far: replaces what this page had, so a reconnect never doubles text.
       // A fresh reply with nothing yet keeps showing the dots.
       if (!find() && !e.text && !e.activity && !e.done) return;

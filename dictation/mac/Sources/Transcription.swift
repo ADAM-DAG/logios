@@ -144,10 +144,19 @@ enum Transcriber {
 
     var usesPair: Bool { self == .server || self == .auto }
   }
-  static let whisper = ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
-    .first(where: FileManager.default.isExecutableFile(atPath:))
-  static let model = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-    ".cache/whisper/ggml-small.bin")
+  static var whisper: String? {
+    ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"]
+      .first(where: FileManager.default.isExecutableFile(atPath:))
+  }
+  static var model: URL {
+    #if LOGIOS_UNIFIED
+    if let url = UserDefaults.standard.url(forKey: "whisperModel"), url.isFileURL {
+      return url
+    }
+    #endif
+    return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+      ".cache/whisper/ggml-small.bin")
+  }
   static var offlineReady: Bool {
     whisper != nil && FileManager.default.isReadableFile(atPath: model.path)
   }

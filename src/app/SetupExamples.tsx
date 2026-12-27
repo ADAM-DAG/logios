@@ -52,7 +52,7 @@ const samples = {
   writing: {
     title: "Typo Bouncer",
     icon: SpellCheck,
-    text: "Select text and press ⌃ ⌘ G to review corrections.",
+    text: "Select text and use your proofreading shortcut to review changes.",
     content: (
       <>
         <p className="text-t2">
@@ -72,7 +72,7 @@ const samples = {
   speech: {
     title: "Dictation",
     icon: Mic,
-    text: "Press ⌃ ⇧ Space to start and stop dictation.",
+    text: "Choose your dictation shortcut in Mac Settings.",
     content: (
       <>
         <div

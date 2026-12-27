@@ -1,3 +1,4 @@
+import { MacSettingsLink } from "./MacSettingsLink";
 import { Access } from "@/features/chat/Access";
 import { WebNotifications } from "./WebNotifications";
 import { FreeScout } from "./FreeScout";
@@ -180,12 +181,12 @@ export function Preferences({
         </Section>
         <Section id="access" title="Chat access" detail="Mail, machines and actions"><Access /></Section>
         {macApp && (
-          <Section id="writing" title="Dictation & Typo Bouncer" detail="">
+          <Section id="writing" title="Dictation & Typo Bouncer" detail="Mac shortcuts and speech">
             <div className="grid gap-2">
-              <strong>Dictate · ⌃⇧Space</strong>
+              <strong>Dictate on this Mac</strong>
               <p className="text-t2">
-                Choose Mac only in the Dictation menu or connect a speech
-                server.
+                Choose a shortcut and microphone in Mac Settings. Connect a
+                dashboard speech service here if you want to use one.
               </p>
               <Button
                 className="justify-self-start"
@@ -193,6 +194,7 @@ export function Preferences({
               >
                 Dictation settings
               </Button>
+              <div><MacSettingsLink /></div>
               <details>
                 <summary className="text-t2 cursor-pointer">
                   Install local Whisper
@@ -230,7 +232,7 @@ export function Preferences({
               </details>
             </div>
             <div className="grid gap-2 border-t border-line pt-3">
-              <strong>Proofread · ⌃⌘G</strong>
+              <strong>Proofread a selection</strong>
               <p className="text-t2">
                 Select text, then review the changes. Choose Apple Intelligence
                 or a connected model in Writing Model. Quitting resets this to

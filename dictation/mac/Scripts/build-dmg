@@ -1,0 +1,32 @@
+#!/bin/bash
+# Package an already checked combined ZIP, without Finder automation or an install.
+set -euo pipefail
+umask 077
+if [[ $# != 2 || ! -f $1 || ! -f $1.sha256 || -e $2 || -L $2 || -e $2.sha256 || -L $2.sha256 || $2 != *.dmg ]]; then
+  echo "Usage: Scripts/build-dmg Logios-app.zip new-output.dmg" >&2
+  exit 1
+fi
+command -v dmgbuild >/dev/null || { echo "Install dmgbuild 2.0.0 in a build virtual environment." >&2; exit 1; }
+input="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+cd "$(dirname "$0")"
+work=$(mktemp -d "$TMPDIR/logios-dmg.XXXXXXXX")
+app="$work/Logios.app"
+python3 - "$input" <<'PY'
+import hashlib, sys
+from pathlib import Path
+src = Path(sys.argv[1])
+if hashlib.sha256(src.read_bytes()).hexdigest() != Path(str(src) + ".sha256").read_text().split()[0]:
+    raise ValueError("Unexpected app checksum")
+PY
+ditto -x -k "$input" "$work"
+codesign --verify --deep --strict "$app"
+test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = app.logios.mac.beta
+version=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
+xcrun swift installer.swift "$work"
+dmgbuild -s disk_image.py -D "work=$work" "Logios Beta $version" "$output"
+codesign --sign - --timestamp=none "$output"
+codesign --verify --strict "$output"
+hdiutil verify "$output" -quiet
+(cd "$(dirname "$output")" && shasum -a 256 "$(basename "$output")" > "$output.sha256")
+echo "Built $output"

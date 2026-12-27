@@ -5,31 +5,97 @@ import FoundationModels
 import SwiftUI
 
 @MainActor
-final class MacHub: NSObject {
-  private let dashboard = Dashboard(.bundled)
-  private lazy var shortcut = GlobalHotkey { [weak self] in self?.proofread() }
+final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
+  unowned let owner: Dictation
+  let dashboard: Dashboard
+  private(set) var settingsWindow: NSWindow?
+  @Published var pane: MacPane = .shortcuts {
+    didSet { if pane != oldValue { owner.bindings.cancel() } }
+  }
+
+  init(_ owner: Dictation, dashboard: Dashboard = Dashboard(.bundled)) {
+    self.owner = owner
+    self.dashboard = dashboard
+    super.init()
+    dashboard.hub = self
+  }
+
+  func open(_ section: MacPane) {
+    pane = section
+    settings()
+  }
+
+  @objc func shortcuts() { open(.shortcuts) }
+  @objc func machines() { open(.machines) }
+  @objc func settings() {
+    if settingsWindow == nil {
+      let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 635),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+      panel.title = "Logios Settings"
+      panel.appearance = NSAppearance(named: .darkAqua)
+      panel.backgroundColor = .black
+      panel.isReleasedWhenClosed = false
+      panel.isRestorable = false
+      let host = NSHostingView(rootView: MacSettings(hub: self, keys: owner.bindings))
+      host.sizingOptions = []
+      panel.contentView = host
+      panel.contentMinSize = NSSize(width: 396, height: 400)
+      panel.delegate = self
+      panel.center()
+      #if !LOGIOS_TEST
+      panel.setFrameAutosaveName("MacSettings")
+      #endif
+      settingsWindow = panel
+    }
+    guard let settingsWindow else { return }
+    Dashboard.present(settingsWindow)
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) {
+    owner.refreshShortcuts()
+    objectWillChange.send()
+  }
+
+  func windowDidResignKey(_ notification: Notification) { owner.bindings.cancel() }
+  func windowWillClose(_ notification: Notification) { owner.bindings.cancel() }
+
+  @objc func guide() {
+    if let url = Bundle.main.url(forResource: "Logios guide", withExtension: "md") {
+      let editor = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+      NSWorkspace.shared.open([url], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+    }
+  }
+
   private lazy var apple = OnDeviceModel()
-  private var registered = false
-  private var selected: WritingModel?
+  @Published private(set) var selected: WritingModel?
   private var review: NSPanel?
   private var coordinator: ProofreadingCoordinator?
-  private var loading = false
+  @Published private(set) var loading = false
   private var dismissal: Task<Void, Never>?
 
   func start() {
-    registered = shortcut.register(.proofread)
     dashboard.show()
   }
 
   func stop() {
-    shortcut.unregister()
     coordinator?.cancel()
     dashboard.stop()
   }
 
   @objc func show() { dashboard.show() }
-  @objc private func setup() { dashboard.showSetup() }
-  @objc private func signIn() { dashboard.signIn() }
+  @objc func setup() { dashboard.showSetup() }
+  @objc func signIn() { dashboard.signIn() }
+
+  func addSettings(to menu: NSMenu) {
+    for (name, action, icon) in [
+      ("Keyboard Shortcuts…", #selector(shortcuts), "keyboard"),
+      ("Settings…", #selector(settings), "gearshape"),
+    ] {
+      let item = menu.addItem(withTitle: name, action: action, keyEquivalent: "")
+      item.target = self
+      item.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+    }
+  }
 
   func populate(_ menu: NSMenu) {
     @discardableResult
@@ -38,7 +104,9 @@ final class MacHub: NSObject {
       item.target = self
       return item
     }
-    row("Open Dashboard", #selector(show), in: menu)
+    row(owner.bindings.title(.dashboard), #selector(show), in: menu).image =
+      NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+    row("Machines…", #selector(machines), in: menu)
     row("Set Up Logios…", #selector(setup), in: menu)
     row("Sign In to Dashboard", #selector(signIn), in: menu)
     menu.addItem(.separator())
@@ -47,9 +115,9 @@ final class MacHub: NSObject {
       row("Cancel Proofreading", #selector(cancel), in: menu)
     } else {
       row(
-        registered ? "Proofread Selection    ⌃⌘G" : "Proofread Selection",
+        owner.bindings.title(.proofread),
         #selector(proofread), in: menu)
-      row("Improve Sentences", #selector(improve), in: menu)
+      row(owner.bindings.title(.improve), #selector(improve), in: menu)
     }
     let models = NSMenu()
     row("Writing Model · " + (selected?.label ?? "This Mac"), nil, in: menu).submenu = models
@@ -63,9 +131,9 @@ final class MacHub: NSObject {
     row("Dictation", nil, in: menu)
   }
 
-  @objc private func useApple() { selected = nil }
+  @objc func useApple() { selected = nil }
 
-  @objc private func choose() {
+  @objc func choose() {
     guard !loading else { return }
     loading = true
     Task {
@@ -102,12 +170,12 @@ final class MacHub: NSObject {
     }
   }
 
-  @objc private func proofread() { begin(.proofread) }
-  @objc private func improve() { begin(.improveSentences) }
+  @objc func proofread() { begin(.proofread) }
+  @objc func improve() { begin(.improveSentences) }
   @objc private func cancel() { coordinator?.cancel() }
 
   private func begin(_ command: Command) {
-    guard coordinator?.working != true, coordinator?.applying != true,
+    guard owner.bindings.recording == nil, coordinator?.working != true, coordinator?.applying != true,
       let source = NSWorkspace.shared.frontmostApplication
     else { return }
     guard AXIsProcessTrusted() else {

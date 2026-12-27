@@ -97,12 +97,35 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
         }
         let archive = false;
         let unavailable = false;
+        let github = false;
         send("* OK IMAP4rev1 ready");
         lines.on("line", (line) => {
           const [tag, cmd] = line.split(" ");
           commands.push(cmd);
           if (process.env.LOGIOS_ASK_MAIL) {
             if (cmd==="LOGIN") unavailable=line.includes("b@example.org");
+            // One of nine inboxes has more than a page of GitHub notifications.
+            // Include seen messages and unrelated repositories from the same sender.
+            if (cmd === "LOGIN") github = commands.includes("simulateGitHub") && line.includes("a@example.org");
+            if (github && cmd === "SEARCH" && line.includes('"github"')) {
+              assert(!line.includes("UNSEEN"));
+              const [, first, last] = line.match(/SEARCH (\d+):(\d+)/);
+              const ids = Array.from({length: +last - +first + 1}, (_, i) => +first + i);
+              send("* SEARCH " + ids.join(" "));
+              return send(tag + " OK SEARCH done");
+            }
+            if (!github && commands.includes("simulateGitHub") && cmd === "SEARCH" && line.includes('"github"')) {
+              send("* SEARCH");
+              return send(tag + " OK SEARCH done");
+            }
+            if (github && cmd === "FETCH") {
+              for (const n of line.split("FETCH ")[1].split(" ")[0].split(",")) {
+                const subject = n % 3 === 0 ? "[other/project] Update" : "[openai/codex] Review requested";
+                const mail = "Subject: " + subject + " #" + n + "\r\nFrom: GitHub <notifications@github.com>\r\nMessage-ID: <test-"+n+"@example.org>\r\nContent-Type: text/plain\r\n\r\nTest notification\r\n";
+                send("* "+n+" FETCH (UID "+(+n+41)+" FLAGS ("+(n%2?"\\Seen":"")+") RFC822.SIZE "+mail.length+" BODY[]<0> {"+mail.length+"}\r\n"+mail+")");
+              }
+              return send(tag + " OK FETCH done");
+            }
             if (cmd==="LIST") send('* LIST (\\Archive) "/" "Archive"');
             if (cmd==="EXAMINE") {
               if (unavailable && line.includes("Archive") && commands.includes("simulateOffline"))
@@ -144,7 +167,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
           }
           if (cmd === "EXAMINE" || cmd === "SELECT") {
             send("* FLAGS (\\Seen)");
-            send(archive ? "* 69 EXISTS" : "* 1 EXISTS");
+            send(archive ? "* 69 EXISTS" : github ? "* 11 EXISTS" : "* 1 EXISTS");
             send("* OK [UIDVALIDITY 13] valid");
           }
           if (cmd === "SEARCH") send("* SEARCH 1");

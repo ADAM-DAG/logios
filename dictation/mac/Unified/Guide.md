@@ -2,7 +2,15 @@
 
 This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signed and has no Apple notarization. Windows and WSL2 are untested.
 
-Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logios.app. They can compete for the same profile or keyboard shortcuts.
+## Install and open Logios
+
+1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
+2. Open the **Mac Beta 42 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
+3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
+
+**⌘,** opens **Logios → Settings…** for this Mac. The **Mac Settings** and **Shortcuts** buttons above every dashboard work even when a server is selected. In a narrow window look for the gear and keyboard. Settings inside a dashboard control the services on that machine.
+
+**⌘W** closes the window and leaves shortcuts active. Click Logios in the Dock, choose **Open Dashboard** from its menu bar icon or press **⌘0** in Logios to bring it back. **⌘Q** quits the app.
 
 ## Start here
 
@@ -13,7 +21,7 @@ The Logios mark appears on first setup. Click or press a key to skip the animati
 3. Pick your tools. **Mail in chat** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
 4. For manual setup, choose **Set up tools**, then **Set up** or **Connect** on a row. **Review** opens the Docker plan for a machine. You approve each installation separately.
 
-Use ⌘W to close the dashboard, click Logios in the Dock to reopen it, or use ⌘Q to quit. **Skip setup** opens Home immediately. Reopen the welcome screen from the Logios menu bar icon → **Set Up Logios…**. In Settings use **Setup planner** or **Resume setup**. Restarting clears the draft and keeps saved connections.
+**Skip setup** opens Home immediately. Reopen the welcome screen from the Logios menu bar icon → **Set Up Logios…**. In Settings use **Setup planner** or **Resume setup**. Restarting clears the draft and keeps saved connections.
 
 **Setup tour** covers notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
 
@@ -63,11 +71,12 @@ To reconnect after quitting, choose **I already have SSH access**, enter the exa
 
 ## Switch dashboards
 
-Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. To make the server your default, select **Open this dashboard on launch** before opening it. This starts checked when you install an assistant on the server you chose at welcome. Clear it for a one-time connection. For a saved host, choose **Startup options** first. After a successful connection, Logios remembers the SSH address and reconnects on launch. If the server is offline, you can still use this Mac. Choose **Settings → Machines → Start on this Mac** to stop reconnecting. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
+Choose **Open existing dashboard** at startup or **Mac Settings → Machines** at any time. For a server, enter a verified SSH alias or user@host and choose **Connect…**. For a local Docker stack choose **Docker on This Mac…**. Check the target in the Mac confirmation. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
 
-- The server name at the top identifies the active dashboard. Choose **Manage on Mac** for Mac settings, other machines and installation options. Use **Back to server** to return. You can use the server without setting up a second dashboard. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. The Mac menu still uses Mac settings.
-- **Remember this address** saves the SSH name on your Mac after a successful connection. Use **×** in Machines to forget it. No SSH keys, passwords or dashboard tickets are saved in that list.
-- **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Closing the window hides the app. Quit Logios to end both sessions. Connect one additional dashboard at a time.
+- The machine menu at the top switches between **This Mac** and the connected dashboard. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. You can use a server without configuring a second dashboard.
+- **Remember this address** saves the SSH name on this Mac after a successful connection. The list excludes passwords, keys and sign-in links. To forget an address, switch to **This Mac** and use **×** under **Settings → Machines** in that dashboard.
+- In **Mac Settings → Machines → Open at launch**, pick a saved address to reconnect over a private SSH tunnel. Choose **This Mac** to stop reconnecting. In the setup guide you can also select **Open this dashboard on launch** when connecting.
+- If a connection fails, check SSH and the running dashboard, then click **Retry**. You can continue using this Mac while the server is offline. **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Quit Logios to end both sessions.
 
 ## Use ChatGPT on Linux
 
@@ -120,7 +129,7 @@ Choose **Add another inbox**. Pick a different provider or reuse a previous serv
 
 Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
-Choose **All inboxes** or a single account. **All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
+Choose **All inboxes** or a single account. **All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Use ⌘F to focus search and the arrow keys to move through the message list. Unread, attachment and draft filters apply to loaded mail. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
 
 - Use commas between addresses. Choose **Cc** or **Bcc** beside To. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
 - Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.
@@ -140,6 +149,7 @@ Chat, email, photos and widgets start off. Discovery shows what is reachable. To
 
 - **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
 - **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
+- **Mark mail done** — Try “Mark all GitHub emails about Codex as done”. Review the matches and choose **Mark done**. Use **Undo** to reopen them or **Continue search** for older matches. This changes their status in Logios and leaves read flags, folders and drafts alone. Check **Ask → Chat access → Organize mail** if this is blocked.
 - **Mail in chat** — Choose **Ask Hermes** in Mail or use the normal chat. Try “What needs me in my inboxes?” or “Find email from Alex last week”. Logios shares matching excerpts with your chosen model in pages. Check coverage, expand results to read a message or thread, or choose **Continue search**. A request for all matches can review up to four pages at once. Choose a draft in chat to review it. Only you can send or delete. For optional background sorting, open **Mail → Inbox automation** and select an inbox. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight new items per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
 - **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
@@ -157,14 +167,24 @@ Choose **+ Custom** to make a shortcut, a health check or a JSON card without wr
 
 Open a saved card and choose **Share plugin template** to copy its JSON. Check names and mappings before sharing. In **+ Custom → Import plugin template**, paste the JSON and choose **Load template**. Review each field, supply your own trusted URL and optional credential, then save. Templates cannot supply destinations, credentials or executable code.
 
+## Keyboard shortcuts
+
+Press **⌘,** and choose **Shortcuts**. Click the current keys or **Record…**, then press a combination with Control, Option or Command. Changes apply immediately and persist when you quit. Escape cancels editing. Delete or the small × clears one shortcut. **Restore Defaults** sets Dictate to ⌃⇧Space and Proofread Selection to ⌃⌘G and clears other assignments. Hold Fn is a separate switch.
+
+If a combination is unavailable, choose different keys. Check **System Settings → Keyboard → Keyboard Shortcuts** and quit any other app using the same combination. Click **Retry** for shortcuts that failed at startup. Some apps intercept key presses before Logios can see them.
+
 ## Typo Bouncer
 
-Select text in another app and press **Control-Command-G** or choose **Proofread Selection** or **Improve Sentences** from the menu. Allow Accessibility when prompted and retry. Review the changes, then copy or apply them. Logios checks that the original field and selection still match before pasting.
+Select text in another app and press the Proofread shortcut (initially **Control-Command-G**) or choose **Proofread Selection** or **Improve Sentences** from the menu. Allow Accessibility when prompted and retry. Review the changes, then copy or apply them. Logios checks that the original field and selection still match before pasting.
 
-Apple Intelligence is the default. To use your own AI, connect Ollama, an OpenAI-compatible provider or ChatGPT in Settings. Choose **Writing Model → Choose Logios Model** in the menu and verify the provider address. Each request sends selected text to the provider you confirm. Switch back to **This Mac** at any time. Relaunching resets proofreading to this Mac. The standalone Typo Bouncer app remains independent.
+Apple Intelligence is the default. To use your own AI, connect Ollama, an OpenAI-compatible provider or ChatGPT in Settings. Choose **Mac Settings → Proofreading → Choose Logios Model…** and verify the provider address. Each request sends selected text to the provider you confirm. Switch back to **This Mac** at any time. Relaunching resets proofreading to this Mac. The standalone Typo Bouncer app remains independent.
 
 ## Dictation
 
-Use **Control-Shift-Space**, hold Fn if enabled, or choose **Start Dictation**. Allow microphone access the first time. Choose your engine in the menu. **Mac only** requires whisper-cli in a Homebrew bin directory and a local model at ~/.cache/whisper/ggml-small.bin. These are separate downloads. Apple Intelligence handles writing assistance, not speech recognition.
+In **Mac Settings → Dictation**, choose your engine, microphone and language. For **Mac only**, install whisper-cli with `brew install whisper-cpp`, download a compatible Whisper model and select its .bin file with **Choose Model…**. The default location is ~/.cache/whisper/ggml-small.bin. These are separate downloads. Apple Intelligence handles writing assistance.
+
+1. Open **Mac Settings → Permissions**. Microphone allows recording. Accessibility allows automatic paste and reading selected text for proofreading. Without automatic paste, use ⌘V. For Fn, allow Input Monitoring if Accessibility hasn’t already enabled it. Check the copy in Applications, restart if macOS asks and choose **Check Again**.
+2. Tap **Control-Shift-Space** once to start dictating and again to finish. You can also hold the combination while speaking, or choose **Start Dictation** in the menu bar. Escape cancels a recording.
+3. With **Hold Fn to dictate** on, hold Fn alone and release to finish. If it opens emoji, set the globe key action to **Do Nothing** in macOS Keyboard settings. Check the Wispr Flow option in **Shortcuts** if Fn is paused.
 
 For **Dashboard dictation service**, connect Dictation in dashboard settings and confirm the address in the Mac menu. Each recording goes to this provider until you change the mode. Re-select the service after changing its address. The two paired server modes use the existing Logios Dictation pairing and certificate. Choose Mac only to keep recordings local. The dictionary and pairing are shared with Logios Dictation. Audio sample storage is opt-in.
