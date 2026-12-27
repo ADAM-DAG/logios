@@ -1,7 +1,7 @@
 import { MailResult } from "./MailResult";
 import { PlanUsage } from "@/app/ChatGPTPlan";
 import { settings } from "@/lib/services";
-import { Square, ShieldCheck, Activity as Pulse, ListTodo, Plug } from "lucide-react";
+import { ChevronDown, Square, ShieldCheck, Activity as Pulse, ListTodo, Plug } from "lucide-react";
 import { AlertCircle, ArrowDown, Inbox, Mail, PenLine, RotateCw, SquarePen, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -484,11 +484,14 @@ export default function ChatPanel() {
   const [photoModel, setPhotoModel] = useState<{id: string; label: string}>();
   const [needsStarter, setNeedsStarter] = useState(false);
   const [planChat,setPlanChat]=useState(false);
-  const [defaults, setDefaults] = useState("AI defaults");
+  const [defaultId, setDefaultId] = useState("");
+  const [catalog, setCatalog] = useState<"loading" | "ready" | "failed">("loading");
+  const [refresh, reload] = useState(0);
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
   const activeModel = needsStarter && model === "hermes" ? "" : model;
-  const needsModel = live && !activeModel && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable");
+  const missing = !!activeModel && catalog === "ready" && !models.some((m) => m.id === activeModel);
+  const needsModel = live && (missing || (!activeModel && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable")));
   const offline = useStore(
     (s) =>
       s.syncError || !s.overview?.services.some((x) => aiServices.includes(x.id) && x.status === "up"),
@@ -496,23 +499,29 @@ export default function ChatPanel() {
   useEffect(() => {
     if (!open || !connected) return;
     const controller = new AbortController();
+    setCatalog("loading");
     fetch("/api/chat/models", { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
-        if (!Array.isArray(data.models)) return;
+        if (!Array.isArray(data.models) || !data.routes) throw Error();
+        setCatalog("ready");
+        setDefaultId(data.routes.chat);
         setModels(data.models);
         setPlanChat(data.routes.chat.startsWith("chatgpt:"));
         setNeedsStarter(!!data.needsStarter);
         if (data.needsStarter && useStore.getState().model === "hermes")
           useStore.setState({ model: "" });
         setPhotoModel(data.models.find((m: { id: string }) => m.id === data.routes.vision));
-        const label = (id: string) =>
-          data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
-        setDefaults("Chat · " + label(data.routes.chat) + " / Photos · " + label(data.routes.vision));
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted) setCatalog("failed"); });
     return () => controller.abort();
-  }, [open, connected, offline, chatStatus]);
+  }, [open, connected, offline, chatStatus, refresh]);
+  const label = (value: string) => value
+    .replace(/^Hermes · /, "")
+    .replace(/ \(default\)$/, "")
+    .replace(/^openai\/gpt-([0-9.]+)(.*)$/, (_, version, variant: string) =>
+      "GPT-" + version + variant.replace(/-([a-z])/g, (_, c: string) => " " + c.toUpperCase()));
+  const current = models.find((m) => m.id === (activeModel || defaultId));
   const setChatOpen = useStore((s) => s.setChatOpen);
   const queued = useQueue((q) => q.items);
   const phone = usePhone();
@@ -795,7 +804,7 @@ export default function ChatPanel() {
         )}
         {needsModel && connected && !offline && (
           <button className="block text-left text-sm px-4 py-2 text-t2 hover:text-t1" onClick={() => settings("models")}>
-            {chatStatus === "unavailable" ? "Chat model unavailable" : "No chat model selected"} · <span className="underline">Open AI defaults</span>
+            {missing || chatStatus === "unavailable" ? "Chat model unavailable" : "No chat model selected"} · <span className="underline">Open AI defaults</span>
           </button>
         )}
         {!connected && (
@@ -813,30 +822,37 @@ export default function ChatPanel() {
             </button>
           </div>
         )}
-        {models.some((m) => !(needsStarter && m.id === "hermes")) && (
-          <div className="px-4 pb-2 flex gap-2 items-center text-xs text-t2">
-            <label htmlFor="chat-model">Model</label>
-            <select
-              id="chat-model"
-              aria-label="Chat model"
-              className="min-w-0 max-w-[75%] text-ellipsis p-1 bg-card text-t1 rounded-md"
-              value={activeModel}
-              onChange={(event) => useStore.setState({ model: event.target.value })}
-            >
-              <option value="">{defaults}</option>
-              {activeModel && !models.some((m) => m.id === activeModel) && (
-                <option value={activeModel} disabled>
-                  Unavailable
-                </option>
-              )}
-              {models.map((m) => (
-                <option key={m.id} value={m.id} disabled={needsStarter && m.id === "hermes"}>
-                  {needsStarter && m.id === "hermes" ? m.label + " (download model)" : m.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" className="underline ml-auto" onClick={() => settings("models")}>
-              Defaults
+        {live && connected && (
+          <div className="flex shrink-0 items-center gap-2 px-4 pb-2 text-sm text-t2">
+            {models.length > 0 ? (
+              <label className="relative flex min-w-0 items-center gap-2 rounded-lg border border-line bg-card px-2.5 py-1.5 hover:bg-fill-2 focus-within:ring-1">
+                <span className="text-xs">Model</span>
+                <span className="truncate font-medium text-t1">
+                  {current ? label(current.label) : activeModel ? "Unavailable" : "Choose model"}
+                </span>
+                <ChevronDown size={14} className="shrink-0" />
+                <select
+                  id="chat-model"
+                  aria-label="Chat model"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  value={activeModel}
+                  onChange={(event) => useStore.getState().chooseModel(event.target.value)}
+                >
+                  <option value="">Default · {label(models.find((m) => m.id === defaultId)?.label ?? "Off")}</option>
+                  {missing && <option value={activeModel} disabled>Unavailable</option>}
+                  {models.filter((m) => m.id !== defaultId || m.id === activeModel).map((m) => (
+                    <option key={m.id} value={m.id} disabled={needsStarter && m.id === "hermes"}>
+                      {m.id.startsWith("hermes:pick/") ? label(m.label) : m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : catalog === "loading" ? <span>Loading models…</span> : null}
+            {catalog === "failed" && (
+              <button onClick={() => reload((n) => n + 1)} className="text-xs underline">Retry models</button>
+            )}
+            <button type="button" className="ml-auto shrink-0 text-xs hover:text-t1" onClick={() => settings("models")}>
+              AI defaults
             </button>
           </div>
         )}

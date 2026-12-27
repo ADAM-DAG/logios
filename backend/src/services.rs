@@ -307,6 +307,9 @@ pub async fn inspect(a: &App, d: &V, id: &str, s: &V, fresh: bool) -> V {
     .await;
     match check {
         Ok(Ok(v)) => {
+            if id == "hermes" && v["models"][0] == "hermes-agent" {
+                info["picker"] = hermes::picker(a, s, arr(&v["models"]), fresh).await;
+            }
             merge(&mut info, v);
             info["status"] = json!("up");
             info["latencyMs"] = json!(now() - start)
@@ -364,7 +367,7 @@ pub async fn all(a: &App, d: &V, fresh: bool) -> Vec<V> {
 }
 pub fn public(s: &V) -> V {
     let mut v = s.clone();
-    for k in ["models", "panel", "incomplete"] {
+    for k in ["models", "picker", "panel", "incomplete"] {
         remove(&mut v, k)
     }
     v

@@ -109,7 +109,11 @@ To change providers, repeat the server check for that standalone installation an
 
 ## Change the Hermes model
 
-With a provider-backed Hermes server connected by SSH, open **Settings → Hermes model** on your Mac. Search the provider catalog, select a model, choose **Use model…** and confirm. This changes every task routed to that Hermes instance and restarts only Hermes. Catalog entries may require provider access or incur usage charges. **AI defaults** controls which tasks use Hermes.
+In **Ask**, click **Model** above the message field. Choose an available model for your next chat messages. The change takes effect without restarting Hermes. Choose **Default** to return to the dashboard’s chat route. Photos, mail processing and widgets keep their own routes. Connected mail and dashboard actions require the approved default chat route.
+
+To keep a choice across Mac restarts, select it under **Settings → AI defaults** and save. For questions about your inbox, select the same model for chat and mail and review its permissions.
+
+To change the underlying gateway default on a provider-backed Hermes server connected by SSH, open **Settings → Hermes model** on your Mac. Search the provider catalog, select a model, choose **Use model…** and confirm. This changes every task routed to that Hermes instance and restarts only Hermes. Catalog entries may require provider access or incur usage charges. **AI defaults** controls which tasks use Hermes.
 
 ## Install a new stack only if needed
 

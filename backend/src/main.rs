@@ -29,6 +29,7 @@ mod chat;
 mod chatgpt;
 mod cli;
 mod control;
+mod hermes;
 mod history;
 mod import;
 mod mail;
