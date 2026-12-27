@@ -18,6 +18,7 @@ struct DraftsList: View {
                 List {
                     trustNote.listRowBackground(Palette.bg).listRowSeparator(.hidden)
                     ForEach(list) { d in
+                        let reviewed = store.review(d)
                         Button { open(d) } label: { DraftRow(draft: d) }
                             .buttonStyle(.plain)
                             .listRowBackground(Palette.bg)
@@ -25,22 +26,22 @@ struct DraftsList: View {
                             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 if !d.needsMac {
-                                    Button(role: .destructive) { store.deleteDraft(d.id) } label: { Label("Delete", systemImage: "trash") }
+                                    Button(role: .destructive) { Task { await store.act(on: reviewed, .delete) } } label: { Label("Delete", systemImage: "trash") }
                                         .tint(Palette.bad)
                                 }
                             }
                             .peek(press: .row(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)), open: { [store] in store.composing = .draft(d.id) }, actions: { [store, openURL] in
                                 if d.needsMac { return [] }
                                 var actions = [
-                                    PeekAction(title: "Send", icon: "arrow.up.circle") { store.sendDraft(d.id) },
+                                    PeekAction(title: "Send", icon: "arrow.up.circle") { Task { await store.act(on: reviewed, .send) } },
                                 ]
                                 if let url = d.url.flatMap(URL.init(string:)) {
                                     actions.append(PeekAction(title: "Open in Logios", icon: "arrow.up.forward.app") { openURL(url) })
                                 }
-                                actions.append(PeekAction(title: "Delete draft", icon: "trash", destructive: true) { store.deleteDraft(d.id) })
+                                actions.append(PeekAction(title: "Delete draft", icon: "trash", destructive: true) { Task { await store.act(on: reviewed, .delete) } })
                                 return actions
                             }) {
-                                DraftPreview(draft: d, text: store.draftText(d))
+                                DraftPreview(draft: d, text: reviewed.text)
                             }
                     }
                 }

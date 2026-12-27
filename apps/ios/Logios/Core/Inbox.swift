@@ -114,10 +114,39 @@ struct NewMail: Encodable, Equatable, Sendable {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a message first." }
         return fieldIssue
     }
-    func matches(_ d: MailDraft, from mailbox: String) -> Bool {
-        problem == nil && !d.needsMac && d.kind == .new && d.conversation == nil &&
+    func matches(_ d: MailDraft, from mailbox: String, replyingTo conversation: String? = nil) -> Bool {
+        problem == nil && !d.needsMac && !mailbox.isEmpty &&
+            d.kind == (conversation == nil ? .new : .reply) && d.conversation == conversation &&
+            (conversation == nil || d.id == conversation) &&
             d.id.wholeMatch(of: /[a-f0-9]{32}/) != nil && d.base.wholeMatch(of: /[a-f0-9]{64}/) != nil &&
             d.account == account && d.mailbox == mailbox && (d.from == nil || d.from == mailbox) &&
             d.to == to && d.subject == subject && d.text == text
     }
+}
+
+/// Only a reply with a known sender and recipient can go straight from Save to Send.
+struct ReplyReview: Equatable {
+    let conversation: String
+    let mailbox: String
+    let message: NewMail
+
+    init?(_ mail: Mail) {
+        guard let account = mail.account, let mailbox = mail.mailbox, !mailbox.isEmpty,
+              let text = mail.draft, mail.id.wholeMatch(of: /[a-f0-9]{32}/) != nil else { return nil }
+        let message = NewMail(account: account, to: mail.address, subject: mail.subject, text: text)
+        guard message.problem == nil else { return nil }
+        self.message = message
+        self.mailbox = mailbox
+        conversation = mail.id
+    }
+
+    func matches(_ saved: MailDraft) -> Bool {
+        message.matches(saved, from: mailbox, replyingTo: conversation)
+    }
+}
+
+/// Keep the exact revision and any unsaved edits shown when an action was offered.
+struct DraftReview: Equatable {
+    let draft: MailDraft
+    let text: String
 }

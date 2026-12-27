@@ -176,8 +176,10 @@ struct MailComposer: View {
             }
         }
         if draft?.needsMac != true {
+            let reviewed = draft.map(store.review)
+            let reply = mail
             ToolbarItem(placement: .confirmationAction) {
-                Button(action: send) {
+                Button(action: { send(reviewed, reply: reply) }) {
                     if working {
                         Spinner(size: 12, color: .black)
                     } else {
@@ -193,19 +195,17 @@ struct MailComposer: View {
         }
     }
 
-    private func send() {
+    private func send(_ reviewed: DraftReview?, reply: Mail?) {
         focus = nil
-        if let draft {
-            store.sendDraft(draft.id)
-            if store.leavingDrafts[draft.id] != nil { dismiss() }
-            return
-        }
-        guard let mail else { return }
+        guard !working else { return }
         working = true
         Task {
-            let ok = await store.sendReply(mail.id)
-            working = false
-            if ok { dismiss() }
+            defer { working = false }
+            if let reviewed {
+                if await store.act(on: reviewed, .send) { dismiss() }
+            } else if let reply, await store.sendReply(reply) {
+                dismiss()
+            }
         }
     }
 

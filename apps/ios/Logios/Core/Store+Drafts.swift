@@ -43,6 +43,8 @@ extension AppStore {
 
     func draftText(_ d: MailDraft) -> String { draftEdits[d.id] ?? d.text }
 
+    func review(_ d: MailDraft) -> DraftReview { DraftReview(draft: d, text: draftText(d)) }
+
     func isEdited(_ d: MailDraft) -> Bool {
         guard let e = draftEdits[d.id] else { return false }
         return e.trimmingCharacters(in: .whitespacesAndNewlines) != d.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,58 +157,44 @@ extension AppStore {
         }
     }
 
-    /// Sends the draft as he sees it, after a few seconds in which Undo takes it back.
-    func sendDraft(_ id: String) {
-        guard let d = draft(id), leavingDrafts[id] == nil else { return }
-        guard !d.needsMac else { show("Review this draft on your Mac."); return }
-        guard draftKeyTrusted != false else {
-            whenTrusted("This iPhone can't send yet: Logios doesn't trust it.") { [weak self] in self?.sendDraft(id) }
-            return
+    /// An open menu and a trust check can both outlive the displayed revision.
+    @discardableResult
+    func act(on reviewed: DraftReview, _ exit: DraftExit) async -> Bool {
+        let d = reviewed.draft
+        guard !d.needsMac else { show("Review this draft on your Mac."); return false }
+        if draftKeyTrusted != true { await registerDraftKey() }
+        guard !Task.isCancelled, api.pairing.current, leavingDrafts[d.id] == nil else { return false }
+        guard draftKeyTrusted == true else {
+            Haptics.error()
+            show("Trust this iPhone’s key on the server to change drafts.")
+            return false
         }
-        let body = isEdited(d) ? draftText(d).trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        if body?.isEmpty == true { return }
-        Haptics.tap()
-        leave(d, .send, body: body, message: "Sending to \(d.recipient)")
-    }
-
-    /// Deletes the draft in Logios, after the same Undo window.
-    func deleteDraft(_ id: String) {
-        guard let d = draft(id), leavingDrafts[id] == nil else { return }
-        guard !d.needsMac else { show("Review this draft on your Mac."); return }
-        guard draftKeyTrusted != false else {
-            whenTrusted("This iPhone can't change drafts yet: Logios doesn't trust it.") { [weak self] in self?.deleteDraft(id) }
-            return
+        guard draft(d.id).map(review) == reviewed, !revisingDrafts.contains(d.id) else {
+            show("This draft changed. Review it again.")
+            return false
         }
+        if exit == .send && reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        let body = exit == .send && reviewed.text != d.text ? reviewed.text : nil
         Haptics.tap()
-        leave(d, .delete, body: nil, message: "Draft deleted")
+        leave(d, exit, body: body, message: exit == .send ? "Sending to \(d.recipient)" : "Draft deleted")
+        return true
     }
 
     /// A reply written here with no draft in Logios yet: save it there, then send it like any draft.
     @discardableResult
-    func sendReply(_ mailId: String) async -> Bool {
-        if draftKeyTrusted == false { await registerDraftKey() }
-        guard draftKeyTrusted != false else {
+    func sendReply(_ mail: Mail) async -> Bool {
+        guard let reviewed = ReplyReview(mail) else {
+            show("Check the sender and reply in Drafts before sending.")
+            return false
+        }
+        if draftKeyTrusted != true { await registerDraftKey() }
+        guard draftKeyTrusted == true else {
             Haptics.error()
             show("This iPhone can't send yet: Logios doesn't trust it.")
             return false
         }
-        guard let saved = await saveDraft(mailId, quiet: true) else { return false }
-        sendDraft(saved.id)
-        return true
-    }
-
-    /// Logios said no to this phone last time it was asked: ask again (it may
-    /// have been trusted since), then go on or say why not.
-    private func whenTrusted(_ refusal: String, _ act: @escaping () -> Void) {
-        Task {
-            await registerDraftKey()
-            if draftKeyTrusted == false {
-                Haptics.error()
-                show(refusal)
-            } else {
-                act()
-            }
-        }
+        guard let saved = await saveDraft(mail.id, sending: reviewed) else { return false }
+        return await act(on: DraftReview(draft: saved, text: reviewed.message.text), .send)
     }
 
     private func leave(_ d: MailDraft, _ exit: DraftExit, body: String?, message: String) {
