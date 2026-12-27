@@ -60,7 +60,7 @@ struct MacSettings: View {
     let board = MacPane.allCases.filter {
       $0.destination != nil || ($0 == .hermes && dashboard.remoteVisible && !dashboard.connectedHost.isEmpty)
     }
-    return [("This Mac", local), ("Dashboard", dashboard.web == nil ? [] : board)]
+    return [("This Mac", local), ("Dashboard", dashboard.localBoard == nil ? [] : board)]
   }
 
   private var selection: Binding<MacPane> {
@@ -136,6 +136,8 @@ struct MacSettings: View {
               default: EmptyView()
               }
             }.formStyle(.grouped).scrollContentBackground(.hidden).id(hub.pane)
+          } else if let board = dashboard.active {
+            BoardSettings(board: board, pane: hub.pane).id(hub.pane)
           }
         }.frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading)
           .frame(maxWidth: .infinity).background(Color.black)
@@ -357,7 +359,7 @@ struct MacSettings: View {
       }
       if app.route == .connected {
         let target = prefs.string(forKey: "dictationHost") ?? ""
-        if target != dashboard.stackName || dashboard.stackView == nil {
+        if target != dashboard.stackName || dashboard.stackBoard == nil {
           Label("Reconnect to " + target + " to dictate.", systemImage: "exclamationmark.triangle")
           Button("Machines & Stats…") { hub.machines() }
         }

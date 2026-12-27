@@ -733,7 +733,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard bindings.recording == nil else { return }
     if (route == .mac && !Transcriber.offlineReady)
       || (route.usesPair && (route == .server || !Transcriber.offlineReady) && (try? Connection.load()) == nil)
-      || (route == .connected && (hub.dashboard.stackView == nil || prefs.string(forKey: "dictationHost") != hub.dashboard.stackName))
+      || (route == .connected && (hub.dashboard.stackBoard == nil || prefs.string(forKey: "dictationHost") != hub.dashboard.stackName))
       || (route == .dashboard && prefs.string(forKey: "speechProvider") == nil) {
       hub.open(.dictation)
       return

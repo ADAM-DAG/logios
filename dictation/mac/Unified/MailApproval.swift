@@ -1,63 +1,21 @@
 import AppKit
 import CryptoKit
-import WebKit
 
-private final class NoMailRedirect: NSObject, URLSessionTaskDelegate {
-  func urlSession(_ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
-  ) async -> URLRequest? { nil }
-}
-
-// The browser gets a normal HttpOnly session. Only this process holds the
-// per-view signing key. Never expose the local setup bridge to the server.
+// Each signed-in dashboard owns a separate approval key and authenticated transport.
 @MainActor
 final class MailApproval {
-  private var login: (port: Int, cookie: String)?
+  private(set) var api: DashboardAPI?
   private let key = P256.Signing.PrivateKey()
 
-  func open(_ view: WKWebView, link: URL) async {
-    if let request = await prepare(view, link: link) { view.load(request) }
+  func prepare(_ link: URL) async throws -> DashboardAPI {
+    let client = try await DashboardAPI.login(link, key: key.publicKey.derRepresentation.base64EncodedString())
+    try Task.checkCancellation()
+    api = client
+    return client
   }
 
-  // Let the caller keep the current dashboard usable during ticket exchange.
-  func prepare(_ view: WKWebView, link: URL) async -> URLRequest? {
-    login = nil
-    guard let port = link.port, Dashboard.isDashboard(link, port: port),
-      let fragment = link.fragment, fragment.hasPrefix("ticket="),
-      let ticket = fragment.dropFirst(7).split(separator: "&").first,
-      ticket.count == 64,
-      let endpoint = URL(string: "http://127.0.0.1:\(port)/api/login")
-    else { return nil }
-    var request = URLRequest(url: endpoint, timeoutInterval: 12)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try? JSONEncoder().encode([
-      "ticket": String(ticket), "macMailKey": key.publicKey.derRepresentation.base64EncodedString(),
-    ])
-    let session = URLSession(configuration: .ephemeral, delegate: NoMailRedirect(), delegateQueue: nil)
-    defer { session.invalidateAndCancel() }
-    do {
-      let (_, response) = try await session.data(for: request)
-      guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-        let header = http.value(forHTTPHeaderField: "Set-Cookie"),
-        let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie":header], for: endpoint)
-          .first(where: { $0.name == "logios" && $0.isHTTPOnly && $0.domain == "127.0.0.1" })
-      else { throw AppFailure.generationFailed }
-      login = (port, cookie.value)
-      await view.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
-      var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
-      parts?.fragment = fragment.hasSuffix("&models") ? "services/models" :
-        fragment.hasSuffix("&speech") ? "services/speech" : nil
-      guard let target = parts?.url else { return nil }
-      return URLRequest(url: target)
-    } catch {
-      // Never pass a Mac approval ticket to page scripts on a failed exchange.
-      return URLRequest(url: endpoint.deletingLastPathComponent().deletingLastPathComponent())
-    }
-  }
+  func close() { api?.close(); api = nil }
 
-  // No script message handler on the remote WebView. Both endpoints and
-  // the complete payload schema are fixed here, with separate session cookies.
   private struct Vitals: Codable {
     let memUsed, memTotal, diskUsed, diskTotal, uptimeSec, cores: UInt64
     let cpuFraction: Double
@@ -67,21 +25,8 @@ final class MailApproval {
   private func transfer(_ path: String, method: String, body: Data? = nil,
     contentType: String = "application/json", timeout: TimeInterval = 5
   ) async throws -> Data {
-    guard let login, let url = URL(string: "http://127.0.0.1:\(login.port)/api/\(path)")
-    else { throw AppFailure.generationFailed }
-    var request = URLRequest(url: url, timeoutInterval: timeout)
-    request.httpMethod = method
-    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-    request.setValue("logios=" + login.cookie, forHTTPHeaderField: "Cookie")
-    request.httpBody = body
-    let config = URLSessionConfiguration.ephemeral
-    config.httpShouldSetCookies = false
-    config.urlCache = nil
-    let session = URLSession(configuration: config, delegate: NoMailRedirect(), delegateQueue: nil)
-    defer { session.invalidateAndCancel() }
-    let (data, response) = try await session.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppFailure.generationFailed }
-    return data
+    guard let api else { throw AppFailure.generationFailed }
+    return try await api.data(path, method: method, body: body, contentType: contentType, timeout: timeout)
   }
 
   struct Speech: Decodable {

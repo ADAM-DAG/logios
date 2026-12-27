@@ -61,7 +61,7 @@ final class DashboardBar: NSView {
     if let lastMachine, lastMachine == (dashboard.stackName, viewing) { return }
     lastMachine = (dashboard.stackName, viewing)
     let name = viewing ? dashboard.stackName : "This Mac"
-    let hasStack = dashboard.stackView != nil
+    let hasStack = dashboard.stackBoard != nil
     machine.removeAllItems()
     func add(_ text: String, _ symbol: String, _ action: Selector?, selected: Bool = false) {
       let item = NSMenuItem(title: text, action: action, keyEquivalent: "")

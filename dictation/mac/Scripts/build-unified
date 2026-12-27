@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 if [[ $# != 2 || ! -f $1 || -e $2 || -e $2.sha256 || $(uname -m) != arm64 ]]; then
-  echo "Usage: Scripts/build-unified dashboard.zip new-output.zip (Apple silicon)" >&2
+  echo "Usage: Scripts/build-unified dashboard-or-mac-beta.zip new-output.zip (Apple silicon)" >&2
   exit 1
 fi
 input="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -23,13 +23,16 @@ checksum = Path(str(src) + ".sha256").read_text().split()[0]
 if hashlib.sha256(src.read_bytes()).hexdigest() != checksum:
     raise ValueError("Unexpected dashboard checksum")
 with zipfile.ZipFile(src) as z:
+    # Preserve the exact companion and its notices when only the Mac UI changes.
+    unified = "Logios.app/Contents/Helpers/logios" in z.namelist()
     for name in ("logios", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md",
                  "Font license.txt", "Frontend licenses.txt", "Rust licenses.txt"):
         part = "Helpers" if name == "logios" else "Resources"
-        (dst / part / name).write_bytes(z.read("Logios/Logios Files/" + name))
+        prefix = f"Logios.app/Contents/{part}/" if unified else "Logios/Logios Files/"
+        (dst / part / name).write_bytes(z.read(prefix + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="50", LSUIElement=False, LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="51", LSUIElement=False, LSMinimumSystemVersion="27.0",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -60,7 +63,7 @@ cp Unified/Guide.md "$contents/Resources/Logios guide.md"
 mark="../../apps/ios/Logios/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024-dark.png"
 xcrun swift Scripts/icon.swift "$work/Logios.iconset" "$mark" "$contents/Resources"
 iconutil -c icns "$work/Logios.iconset" -o "$contents/Resources/Logios.icns"
-args=(-swift-version 6 -target arm64-apple-macosx27.0 -Osize -whole-module-optimization)
+args=(-I "$(xcrun --show-sdk-path)/usr/include/libxml2" -swift-version 6 -target arm64-apple-macosx27.0 -Osize -whole-module-optimization)
 xcrun swiftc "${args[@]}" -emit-module -module-name BouncerCore -emit-library -static \
   -emit-module-path "$work/BouncerCore.swiftmodule" "$core"/*.swift -o "$work/libBouncerCore.a"
 xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D BUNDLED_SPEECH \
@@ -72,6 +75,10 @@ codesign --force --sign - --timestamp=none "$contents/Helpers/logios-speech"
 codesign --force --sign - --timestamp=none "$contents/Helpers/logios"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
+if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
+  echo "The Mac application links a web runtime" >&2
+  exit 1
+fi
 ditto -c -k --norsrc --keepParent "$app" "$output"
 (cd "$(dirname "$output")" && shasum -a 256 "$(basename "$output")" > "$output.sha256")
 echo "Built $output"

@@ -7,6 +7,10 @@ work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
+  echo "The Mac application links a web runtime" >&2
+  exit 1
+fi
 python3 Tests/paired-client.py "$app/Contents/Helpers/logios-speech" "$work/speech-test"
 cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
 cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"
@@ -20,7 +24,7 @@ python3 -m zipfile -e "$app/Contents/Resources/Logios-Setup.zip" "$work/setup"
   python3 -B logios.py agent services catalog >/dev/null
 )
 v=Vendor/TypoBouncer
-opts=(-swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
+opts=(-j 5 -I "$(xcrun --show-sdk-path)/usr/include/libxml2" -swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
 xcrun swiftc "${opts[@]}" -emit-module -module-name BouncerCore -emit-library -static \
   -emit-module-path "$work/BouncerCore.swiftmodule" "$v"/Packages/BouncerCore/Sources/BouncerCore/*.swift \
   -o "$work/libBouncerCore.a"

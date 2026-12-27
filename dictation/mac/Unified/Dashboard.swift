@@ -1,23 +1,22 @@
 import AppKit
-import WebKit
 import CryptoKit
 import SwiftUI
 
 @MainActor
-final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
   let companion: Companion
   private var child: Process?
   private var lifetime: Pipe?
   private var port: Int?
-  private var window: NSWindow?
-  private lazy var setup = ServerSetup(dashboard: self)
-  private(set) var web: WKWebView?
+  private(set) var window: NSWindow?
+  lazy var setup = ServerSetup(dashboard: self)
+  private(set) var localBoard: NativeBoard?
   private var starting = false
   private var stopping = false
   private var connection: Process?
   private var connectionInput: Pipe?
-  private var stackLogin: Task<URLRequest?, Never>?
-  private(set) var stackView: WKWebView?
+  private var stackLogin: Task<DashboardAPI?, Never>?
+  private(set) var stackBoard: NativeBoard?
   private var stackPort: Int?
   private var installingSpeech = false
   weak var hub: MacHub?
@@ -25,24 +24,32 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
   private var content: NSView?
   private var settingsView: NSView?
   var settingsVisible: Bool { settingsView != nil }
-  // Native panes hide both documents. Keep the machine selection independent
-  // so speech, pairing and sharing still operate on the selected dashboard.
   private(set) var remoteVisible = false
-  private var activeView: WKWebView? { remoteVisible ? stackView : web }
-
+  var active: NativeBoard? { remoteVisible ? stackBoard : localBoard }
+  private var activeView: NSView? { active?.view }
   private func updateVisibility() {
-    let covered = settingsVisible && hub?.pane.destination == nil
-    web?.isHidden = covered || remoteVisible
-    stackView?.isHidden = covered || !remoteVisible
+    localBoard?.view.isHidden = settingsVisible || remoteVisible
+    stackBoard?.view.isHidden = settingsVisible || !remoteVisible
     placeholder?.isHidden = settingsVisible || remoteVisible
   }
 
-  func canInteract(with view: WKWebView) -> Bool {
-    guard !stopping, let window, window.isVisible, !window.isMiniaturized else { return false }
-    return view === activeView && view.window === window && !view.isHiddenOrHasHiddenAncestor
+  func canInteract(_ board: NativeBoard) -> Bool {
+    !stopping && child?.isRunning == true && window?.isVisible == true
+      && window?.isMiniaturized == false && board === active && !board.signedOut
+  }
+  var acceptsSetup: Bool {
+    guard let localBoard else { return false }
+    return !settingsVisible && canInteract(localBoard)
+  }
+  func openExternal(_ url: URL, from board: NativeBoard) {
+    guard canInteract(board), ["https", "http"].contains(url.scheme),
+      url.user == nil, url.password == nil, url.host != nil,
+      ![port, stackPort].compactMap({ $0 }).contains(url.port ?? -1),
+      !url.absoluteString.lowercased().contains("ticket=")
+    else { return }
+    NSWorkspace.shared.open(url)
   }
 
-  private weak var editingDashboard: WKWebView?
   private var placeholder: NSView?
   private(set) var stackName = ""
   @Published private(set) var connecting: String? { didSet { updateBar() } }
@@ -65,28 +72,42 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
 
   static func installMenus(_ main: NSMenu, hub: MacHub? = nil) {
     let app = NSMenu(title: "Logios")
-    app.addItem(withTitle: "About Logios", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    app.addItem(
+      withTitle: "About Logios", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+      keyEquivalent: "")
     app.addItem(.separator())
-    app.addItem(withTitle: "Settings…", action: #selector(MacHub.settings), keyEquivalent: ",").target = hub
+    app.addItem(withTitle: "Settings…", action: #selector(MacHub.settings), keyEquivalent: ",")
+      .target = hub
     app.addItem(.separator())
-    app.addItem(withTitle: "Hide Logios", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-    app.addItem(withTitle: "Quit Logios", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    app.addItem(
+      withTitle: "Hide Logios", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    app.addItem(
+      withTitle: "Quit Logios", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     main.insertItem(withTitle: "Logios", action: nil, keyEquivalent: "", at: 0).submenu = app
     let file = NSMenu(title: "File")
-    file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    file.addItem(
+      withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     file.addItem(.separator())
-    file.addItem(withTitle: "Open Dashboard", action: #selector(MacHub.show), keyEquivalent: "0").target = hub
-    file.addItem(withTitle: "Machines…", action: #selector(MacHub.machines), keyEquivalent: "").target = hub
-    file.addItem(withTitle: "Set Up Logios…", action: #selector(MacHub.setup), keyEquivalent: "").target = hub
+    file.addItem(withTitle: "Open Dashboard", action: #selector(MacHub.show), keyEquivalent: "0")
+      .target = hub
+    file.addItem(withTitle: "Machines…", action: #selector(MacHub.machines), keyEquivalent: "")
+      .target = hub
+    file.addItem(withTitle: "Set Up Logios…", action: #selector(MacHub.setup), keyEquivalent: "")
+      .target = hub
     main.insertItem(withTitle: "File", action: nil, keyEquivalent: "", at: 1).submenu = file
     let windows = NSMenu(title: "Window")
-    windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-    windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    windows.addItem(
+      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windows.addItem(
+      withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
     main.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = windows
     NSApp.windowsMenu = windows
     let help = NSMenu(title: "Help")
-    help.addItem(withTitle: "Logios Guide", action: #selector(MacHub.guide), keyEquivalent: "?").target = hub
-    help.addItem(withTitle: "Keyboard Shortcuts…", action: #selector(MacHub.shortcuts), keyEquivalent: "").target = hub
+    help.addItem(withTitle: "Logios Guide", action: #selector(MacHub.guide), keyEquivalent: "?")
+      .target = hub
+    help.addItem(
+      withTitle: "Keyboard Shortcuts…", action: #selector(MacHub.shortcuts), keyEquivalent: ""
+    ).target = hub
     main.addItem(withTitle: "Help", action: nil, keyEquivalent: "").submenu = help
     NSApp.helpMenu = help
   }
@@ -94,16 +115,16 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
   static func present(_ window: NSWindow) {
     if window.isMiniaturized { window.deminiaturize(nil) }
     #if LOGIOS_TEST
-    // Keep an ordered window for WebKit and the close/reopen checks, but
-    // never composite test content over the user's desktop or take focus.
-    window.alphaValue = 0
-    window.ignoresMouseEvents = true
-    window.collectionBehavior = [.transient, .ignoresCycle]
-    window.orderBack(nil)
+      // Keep an ordered window for the close/reopen checks, but
+      // never composite test content over the user's desktop or take focus.
+      window.alphaValue = 0
+      window.ignoresMouseEvents = true
+      window.collectionBehavior = [.transient, .ignoresCycle]
+      window.orderBack(nil)
     #else
-    NSApp.unhide(nil)
-    NSApp.activate()
-    window.makeKeyAndOrderFront(nil)
+      NSApp.unhide(nil)
+      NSApp.activate()
+      window.makeKeyAndOrderFront(nil)
     #endif
   }
 
@@ -115,11 +136,12 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     }
     let frame = NSRect(x: 0, y: 0, width: 1100, height: 790)
     #if LOGIOS_TEST
-    typealias DashboardWindow = MacTest.Window
+      typealias DashboardWindow = MacTest.Window
     #else
-    typealias DashboardWindow = NSWindow
+      typealias DashboardWindow = NSWindow
     #endif
-    let panel = DashboardWindow(contentRect: frame,
+    let panel = DashboardWindow(
+      contentRect: frame,
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered, defer: false)
     panel.title = "Logios"
@@ -132,16 +154,17 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     panel.isRestorable = false
     panel.delegate = self
     guard let container = panel.contentView else { return }
-    let header = DashboardBar(self, frame: NSRect(x: 0,y: frame.height - 46,width: frame.width,height: 46))
+    let header = DashboardBar(
+      self, frame: NSRect(x: 0, y: frame.height - 46, width: frame.width, height: 46))
     container.addSubview(header)
     bar = header
-    let area = NSView(frame: NSRect(x: 0,y: 0,width: frame.width,height: frame.height - 46))
-    area.autoresizingMask = [.width,.height]
+    let area = NSView(frame: NSRect(x: 0, y: 0, width: frame.width, height: frame.height - 46))
+    area.autoresizingMask = [.width, .height]
     container.addSubview(area)
     content = area
     panel.center()
     #if !LOGIOS_TEST
-    panel.setFrameAutosaveName("LogiosDashboard")
+      panel.setFrameAutosaveName("LogiosDashboard")
     #endif
     window = panel
     Self.present(panel)
@@ -153,7 +176,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     guard let content else { return }
     let host = NSHostingView(rootView: DashboardStatus(failed: failed, dashboard: self))
     host.frame = content.bounds
-    host.autoresizingMask = [.width,.height]
+    host.autoresizingMask = [.width, .height]
     content.addSubview(host, positioned: .below, relativeTo: settingsView)
     placeholder = host
     updateVisibility()
@@ -186,33 +209,20 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
         return
       }
       port = link.port
+      guard let client = try? await localMail.prepare(link) else {
+        if self.child === helper { failed() }
+        return
+      }
+      guard self.child === helper, !stopping else {
+        client.close()
+        return
+      }
       starting = false
-      let config = WKWebViewConfiguration()
-      #if LOGIOS_TEST
-      // Keep the isolated dashboard running when its test window is occluded.
-      MacTest.keepAnimating(config)
-      #endif
-      config.websiteDataStore = .nonPersistent()
-      config.applicationNameForUserAgent = "LogiosMac/1 LogiosSettings/1"
-      restoreCards(config, host: nil)
-      config.userContentController.addScriptMessageHandler(
-        setup, contentWorld: .page, name: "linuxSetup")
-      let view = WKWebView(frame: .zero, configuration: config)
-      view.underPageBackgroundColor = .black
-      view.navigationDelegate = self
-      view.uiDelegate = self
-      view.allowsBackForwardNavigationGestures = true
-      guard let content else { return }
-      view.frame = content.bounds
-      view.autoresizingMask = [.width, .height]
-      content.addSubview(view, positioned: settingsVisible ? .above : .below, relativeTo: settingsView)
-      web = view
-      updateVisibility()
-      objectWillChange.send()
-      await localMail.open(view, link: link)
-      guard child === helper, web === view, !stopping else { return }
+      mountLocal(client)
+      let navigating = pending != nil
+      navigateIfReady()
       updateBar()
-      if pending == nil { await openPreferredDashboard() }
+      if !navigating { await openPreferredDashboard() }
     }
   }
 
@@ -226,8 +236,9 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     hub?.owner.bindings.cancel()
     hub?.owner.functionMonitor.endTest()
   }
-  func windowDidResize(_ notification: Notification) { layoutSettings() }
+
   func windowWillClose(_ notification: Notification) {
+    active?.chat.cancelRecording()
     hub?.owner.bindings.cancel()
     hub?.owner.functionMonitor.endTest()
     setup.stopLogin()
@@ -237,7 +248,8 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     stopping = true
     setup.stopLogin()
     disconnectStack()
-    web?.stopLoading()
+    localBoard?.stop()
+    localMail.close()
     try? lifetime?.fileHandleForWriting.close()
     if let child, child.isRunning { child.terminate() }
   }
@@ -251,66 +263,57 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     port = nil
     try? lifetime?.fileHandleForWriting.close()
     lifetime = nil
-    web?.removeFromSuperview()
-    web = nil
+    localBoard?.stop()
+    localBoard = nil
+    localMail.close()
+    localMail = MailApproval()
     objectWillChange.send()
     pending = nil
     status(true)
     updateBar()
   }
 
-  // Keep the dashboard and its session mounted. Native controls cover it, or
-  // the existing web view occupies the detail area beside the same sidebar.
+  private func mountLocal(_ api: DashboardAPI) {
+    guard let content else { return }
+    placeholder?.removeFromSuperview()
+    placeholder = nil
+    localBoard?.stop()
+    let board = NativeBoard(api, host: nil, dashboard: self)
+    localBoard = board
+    board.mount(in: content, below: settingsView)
+    updateVisibility()
+    objectWillChange.send()
+  }
+
   func displaySettings(_ pane: MacPane) {
     guard let content, let hub else { return }
     if settingsVisible && hub.pane == pane { return }
+    active?.chat.cancelRecording()
     hub.pane = pane
     let opening = settingsView == nil
     if opening {
-      let host = NSHostingView(rootView: MacSettings(hub: hub, keys: hub.owner.bindings, dashboard: self))
+      let host = NSHostingView(
+        rootView: MacSettings(hub: hub, keys: hub.owner.bindings, dashboard: self))
       host.sizingOptions = []
       host.frame = content.bounds
       host.autoresizingMask = [.width, .height]
-      content.addSubview(host, positioned: .below, relativeTo: activeView)
+      content.addSubview(host)
       settingsView = host
     }
-    layoutSettings()
     updateVisibility()
-    window?.makeFirstResponder(pane.destination == nil ? settingsView : activeView)
+    window?.makeFirstResponder(settingsView)
     if opening { updateBar() }
   }
 
-  private func layoutSettings() {
-    guard let content, settingsVisible, hub?.pane.destination != nil, let view = activeView else { return }
-    var area = content.bounds
-    if area.width < MacSettings.compactWidth {
-      area.size.height = max(0, area.height - MacSettings.pickerHeight)
-    } else {
-      area.origin.x += MacSettings.sidebarWidth
-      area.size.width -= MacSettings.sidebarWidth
-    }
-    if view.frame != area { view.frame = area }
-  }
-
   func openDashboardSettings(_ section: String) {
-    guard let view = activeView else { return }
-    editingDashboard = view
-    let hash = section == "services" ? "#services" : "#services/" + section
-    view.evaluateJavaScript("""
-      if (location.hash !== '\(hash)') location.hash = '\(hash)'
-      else window.dispatchEvent(new Event('logios:settings'))
-      """)
+    guard let board = active else { return }
+    board.serviceID = section == "speech" ? "speech" : nil
+    displaySettings(MacPane.allCases.first(where: { $0.destination == section }) ?? .services)
   }
 
-  func finishSettings() {
-    if let view = editingDashboard, view === activeView {
-      view.evaluateJavaScript("window.dispatchEvent(new Event('logios:done'))")
-    }
-    dismissSettings()
-  }
+  func finishSettings() { dismissSettings() }
 
   func dismissSettings() {
-    editingDashboard = nil
     guard let settingsView else { return }
     hub?.owner.bindings.cancel()
     hub?.owner.functionMonitor.endTest()
@@ -329,41 +332,18 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     show()
     selectStack(false)
     pending = destination
-    if web == nil && !starting { start() }
+    if localBoard == nil && !starting { start() }
     navigateIfReady()
   }
 
   private func navigateIfReady() {
-    guard let destination = pending, let web, !web.isLoading,
-      let url = web.url, Self.isDashboard(url, port: port) else { return }
+    guard let destination = pending, let localBoard else { return }
     pending = nil
     if destination == .setup {
-      web.evaluateJavaScript("window.dispatchEvent(new Event('logios:setup'))")
+      localBoard.showSetup()
     } else {
-      web.evaluateJavaScript("location.hash = '#services/\(destination.rawValue)'")
+      openDashboardSettings(destination.rawValue)
     }
-  }
-
-  func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-    guard view === web else { return }
-    placeholder?.removeFromSuperview()
-    placeholder = nil
-    navigateIfReady()
-  }
-
-  func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
-    if view === web || view === stackView { view.reload() }
-  }
-
-  func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-    withError error: any Error) {
-    guard (error as NSError).code != NSURLErrorCancelled else { return }
-    if view === stackView {
-      let host = connectedHost
-      disconnectStack()
-      retryHost = host
-      problem = "Dashboard unavailable. Check your connection."
-    } else if view === web { failed() }
   }
 
   func updateBar() { bar?.update() }
@@ -375,13 +355,15 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
   func connectionFailed(_ stack: StackInstall) {
     guard !stopping, connection == nil else { return }
     retryHost = stack.host
-    problem = stack.local ? "Check Docker and the local dashboard." :
-      "Couldn’t open \(stack.label). Check SSH and the running dashboard."
+    problem =
+      stack.local
+      ? "Check Docker and the local dashboard."
+      : "Couldn’t open \(stack.label). Check SSH and the running dashboard."
   }
 
   func signIn() {
     selectStack(false)
-    guard let child, child.isRunning, let port, let web else {
+    guard let child, child.isRunning, let port, let localBoard else {
       show()
       return
     }
@@ -393,185 +375,66 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       guard ticket.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
         let url = URL(string: "http://127.0.0.1:\(port)/#ticket=\(ticket)")
       else { return }
-      await localMail.open(web, link: url)
+      let session = MailApproval()
+      guard let api = try? await session.prepare(url), self.child === child,
+        self.localBoard === localBoard
+      else {
+        localBoard.error = "Can’t sign in. Retry or reopen Logios."
+        return
+      }
+      localMail.close()
+      localMail = session
+      finishSettings()
+      mountLocal(api)
       show()
     }
   }
 
-  static func isDashboard(_ url: URL, port: Int?) -> Bool {
-    port != nil && url.port == port && url.host == "127.0.0.1" && url.scheme == "http"
-      && url.user == nil && url.password == nil
-  }
-
-  func acceptsSetup(_ message: WKScriptMessage) -> Bool {
-    guard !stopping, child?.isRunning == true, message.webView === web,
-      message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
-      let current = web?.url
+  func approve(_ action: String, item: Payload, board: NativeBoard) async throws -> Bool {
+    guard canInteract(board), !settingsVisible else { throw CancellationError() }
+    var payload = item.picking(["id", "account", "mailbox", "to", "subject"])
+    payload["action"] = .string(action)
+    if action == "trash" {
+      payload = payload.with(item.picking(["uid", "validity", "gmailId"]).fields)
+      payload["to"] = item["address"]
+    } else {
+      payload = payload.with(
+        item.picking(["base", "kind", "cc", "bcc", "text", "files", "formatting"]).fields)
+    }
+    let session = remoteVisible ? remoteMail : localMail
+    guard session.api === board.api,
+      let signature = session.confirm(payload.json, machine: board.name),
+      canInteract(board), session.api === board.api
     else { return false }
-    return Self.isDashboard(url, port: port) && Self.isDashboard(current, port: port)
+    try await board.api.call(
+      "mail/approve", "POST", JSONDecoder().decode(Payload.self, from: Data(signature.utf8)))
+    return true
   }
 
-  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
-    -> WKNavigationActionPolicy
-  {
-    guard let url = action.request.url, child?.isRunning == true else { return .cancel }
-    if action.shouldPerformDownload, canInteract(with: webView), Self.isMailDownload(url), action.targetFrame?.isMainFrame == true,
-      Self.isDashboard(url, port: webView === web ? port : stackPort) { return .download }
-    if webView === stackView {
-      if Self.isDashboard(url, port: stackPort), action.targetFrame?.isMainFrame == true {
-        return .allow
-      }
-      if canInteract(with: webView), action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme),
-        url.host != nil, url.user == nil, url.password == nil, !Self.isDashboard(url, port: port),
-        !Self.isDashboard(url, port: stackPort), url.fragment?.contains("ticket=") != true
-      { NSWorkspace.shared.open(url) }
-      return .cancel
-    }
-    guard webView === web else { return .cancel }
-    if Self.isDashboard(url, port: port) && action.targetFrame?.isMainFrame == true {
-      return .allow
-    }
-    if canInteract(with: webView), action.navigationType == .linkActivated || action.targetFrame == nil,
-      ["https", "http"].contains(url.scheme), url.host != nil, url.user == nil,
-      url.password == nil, !Self.isDashboard(url, port: port)
-    {
-      NSWorkspace.shared.open(url)
-    }
-    return .cancel
-  }
-
-  func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse) async
-    -> WKNavigationResponsePolicy
-  {
-    guard let url = response.response.url, response.isForMainFrame,
-      view === web || view === stackView,
-      Self.isDashboard(url, port: view === web ? port : stackPort)
-    else { return response.isForMainFrame ? .cancel : .allow }
-    if Self.isMailDownload(url) {
-      guard canInteract(with: view) else { return .cancel }
-      guard let http = response.response as? HTTPURLResponse, http.statusCode == 200,
-        http.value(forHTTPHeaderField: "Content-Disposition")?.hasPrefix("attachment;") == true
-      else {
-        let alert = NSAlert()
-        alert.messageText = "Couldn’t download the attachment"
-        alert.informativeText = "Refresh Mail and check that the message is still available."
-        if let window { alert.beginSheetModal(for: window, completionHandler: nil) }
-        return .cancel
-      }
-      return .download
-    }
-    return .allow
-  }
-
-  static func isMailDownload(_ url: URL) -> Bool {
-    url.path.hasPrefix("/api/mail/files/") || url.path.hasPrefix("/api/history/files/") ||
-      (url.path.hasPrefix("/api/mail/content/") &&
-       URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "file" }) == true)
-  }
-
-  func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-    download.delegate = self
-  }
-
-  func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-    download.delegate = self
-  }
-
-  func webView(
-    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-    initiatedByFrame frame: WKFrameInfo
-  ) async -> Bool {
-    guard canInteract(with: webView) else { return false }
-    let alert = NSAlert()
-    alert.messageText = message
-    alert.addButton(withTitle: "Continue")
-    alert.addButton(withTitle: "Cancel")
-    return alert.runModal() == .alertFirstButtonReturn
-  }
-
-  // Seed the two layout lists before React mounts, without a synchronous
-  // round trip at startup or a privileged script handler on server pages.
-  private func restoreCards(_ config: WKWebViewConfiguration, host: String?) {
-    guard let defaults = hub?.owner.prefs else { return }
-    let initial = DashboardCards.initial(host: host, defaults: defaults)
-    config.userContentController.addUserScript(WKUserScript(
-      source: "window.logiosHomeCards = \(initial);",
-      injectionTime: .atDocumentStart, forMainFrameOnly: true))
-  }
-
-  func webView(
-    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
-    defaultText: String?, initiatedByFrame frame: WKFrameInfo
-  ) async -> String? {
-    guard let input = defaultText, canInteract(with: webView), frame.isMainFrame,
-      let url = frame.request.url, let current = webView.url
-    else { return nil }
-    let remote = webView === stackView
-    let expected = remote ? stackPort : port
-    guard Self.isDashboard(url, port: expected), Self.isDashboard(current, port: expected) else { return nil }
-    if prompt == "Logios Home cards", let defaults = hub?.owner.prefs {
-      return DashboardCards.save(input, host: remote ? connectedHost : nil, defaults: defaults)
-        ? "ok" : nil
-    }
-    // A dashboard can only announce its own visible section or reveal a Mac
-    // editor. It never gets a shortcut, host, permission or a settings setter.
-    if prompt == "Logios Settings" {
-      if input == "closed" {
-        if editingDashboard === webView { dismissSettings() }
-      } else if let section = MacPane.allCases.first(where: { $0.destination == input }) {
-        editingDashboard = webView
-        displaySettings(section)
-      } else if input == "hermes", remote, !connectedHost.isEmpty {
-        displaySettings(.hermes)
-      } else if input == "dictation" || input == "machines" {
-        displaySettings(input == "dictation" ? .dictation : .machines)
-      } else { return nil }
-      return "ok"
-    }
-    if prompt == "Logios Dictation", remote, !connectedHost.isEmpty, let board = stackPort,
-      let stack = try? StackInstall(request: ["target": "ssh", "starter": "no"], value: connectedHost) {
-      // Only the active SSH tunnel chooses the destination. The page cannot
-      // supply a host, profile, port, executable or arbitrary installer action.
-      if input == "status" { return installingSpeech ? "busy" : "idle" }
-      guard input == "install", !installingSpeech else { return nil }
-      #if !LOGIOS_TEST
-      let alert = NSAlert()
-      alert.messageText = "Set up dictation on \(stack.label)?"
-      alert.informativeText = "Download Whisper and its speech model over SSH, then restart the dashboard if needed. This ends direct ChatGPT sessions. Other services keep running."
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: "Set up dictation")
-      guard alert.runModal() == .alertSecondButtonReturn, !stopping, stackView === webView,
-        !webView.isHidden, connection?.isRunning == true else { return nil }
-      #endif
-      installingSpeech = true
-      let home = companion.home
-      let archive = companion.executable.deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
-      Task {
-        let result = await Task.detached {
-          try? stack.run(action: "addDictation", archive: archive, home: home, dashboardPort: board)
-        }.value
-        installingSpeech = false
-        guard !stopping, stackView === webView else { return }
-        let state = result?["state"] ?? "error"
-        _ = try? await webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('logios:dictation',{detail:'\(state)'}))")
-      }
-      return "busy"
-    }
-    guard prompt == "Logios Mail" else { return nil }
-    let approval = remote ? remoteMail : localMail
-    return approval.confirm(input, machine: remote ? stackName : "This Mac")
-  }
-
-  func webView(
-    _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-    initiatedByFrame frame: WKFrameInfo
-  ) async -> [URL]? {
-    guard canInteract(with: webView) else { return nil }
-    let panel = NSOpenPanel()
-    panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-    panel.canChooseDirectories = false
-    return panel.runModal() == .OK ? panel.urls : nil
+  func installDictation(on board: NativeBoard) async throws -> String {
+    guard canInteract(board), remoteVisible, !connectedHost.isEmpty, let port = stackPort,
+      !installingSpeech,
+      let stack = try? StackInstall(
+        request: ["target": "ssh", "starter": "no"], value: connectedHost)
+    else { throw BoardError("Connect an SSH dashboard first.") }
+    #if !LOGIOS_TEST
+      guard
+        confirmAction(
+          "Set up dictation on \(stack.label)?",
+          "Download Whisper and its speech model, then restart the dashboard if needed. This ends direct ChatGPT sessions.",
+          "Set up dictation"),
+        canInteract(board), connection?.isRunning == true
+      else { throw CancellationError() }
+    #endif
+    installingSpeech = true
+    defer { installingSpeech = false }
+    let home = companion.home
+    let archive = archive
+    let result = try await Task.detached {
+      try stack.run(action: "addDictation", archive: archive, home: home, dashboardPort: port)
+    }.value
+    guard canInteract(board) else { throw CancellationError() }
+    return result["error"] ?? result["state"] ?? "Check the service and try again."
   }
 }
 
@@ -579,7 +442,8 @@ extension Dashboard {
   func openPreferredDashboard() async {
     let host = ServerSetup.startupHost(companion.home)
     guard !host.isEmpty, connection == nil, !stopping else { return }
-    guard let stack = try? StackInstall(request: ["target": "ssh", "starter": "no"], value: host) else { return }
+    guard let stack = try? StackInstall(request: ["target": "ssh", "starter": "no"], value: host)
+    else { return }
     do {
       try await openStack(stack, archive: archive)
     } catch is CancellationError {
@@ -590,7 +454,7 @@ extension Dashboard {
   }
 
   func openStack(_ stack: StackInstall, archive: URL, section: String? = nil) async throws {
-    guard !stopping, let container = content, web != nil else {
+    guard !stopping, let container = content, localBoard != nil else {
       throw AppFailure.generationFailed
     }
     if connection != nil { disconnectStack() }
@@ -607,7 +471,8 @@ extension Dashboard {
     connecting = stack.label
     let link = await Task.detached { try? Companion.dashboardLink(output) }.value
     guard connection === process, process.isRunning, !stopping, let link,
-      let board = link.port, (1024...65535).contains(board), board != port else {
+      let tunnelPort = link.port, (1024...65535).contains(tunnelPort), tunnelPort != port
+    else {
       guard connection === process else { throw CancellationError() }
       disconnectStack()
       throw AppFailure.generationFailed
@@ -620,23 +485,8 @@ extension Dashboard {
         self.problem = "Disconnected from \(stack.label). You’re on this Mac."
       }
     }
-    // Never install the Mac message handler in a server-controlled document.
-    let config = WKWebViewConfiguration()
-    #if LOGIOS_TEST
-    MacTest.keepAnimating(config)
-    #endif
-    config.applicationNameForUserAgent = (stack.local ? "" : "LogiosServer/1 ") + "LogiosSettings/1"
-    config.websiteDataStore = .nonPersistent()
-    restoreCards(config, host: stack.host)
-    let view = WKWebView(frame: .zero, configuration: config)
-    var destination = link
-    if let section, ["models", "speech"].contains(section), var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
-      let ticket = parts.fragment {
-      parts.fragment = ticket + "&" + section
-      destination = parts.url ?? link
-    }
     let session = MailApproval()
-    let login = Task { await session.prepare(view, link: destination) }
+    let login = Task { try? await session.prepare(link) }
     stackLogin = login
     let request = await login.value
     guard connection === process, !stopping else { throw CancellationError() }
@@ -646,20 +496,16 @@ extension Dashboard {
       throw AppFailure.generationFailed
     }
     remoteMail = session
-    stackPort = board
+    stackPort = tunnelPort
     stackName = stack.label
     connectedHost = stack.local ? "" : stack.host
-    stackView = view
-    view.navigationDelegate = self
-    view.uiDelegate = self
-    view.frame = container.bounds
-    view.autoresizingMask = [.width, .height]
-    view.underPageBackgroundColor = .black
-    container.addSubview(view)
+    let board = NativeBoard(request, host: stack.host, dashboard: self)
+    stackBoard = board
+    board.mount(in: container, below: nil)
     connecting = nil
     selectStack(true)
     refreshMachines()
-    view.load(request)
+    if let section, ["models", "speech"].contains(section) { openDashboardSettings(section) }
     startSharing()
   }
 
@@ -699,7 +545,11 @@ extension Dashboard {
   }
 
   enum Sharing: String {
-    case off = "Off", starting = "Connecting…", active = "Sharing", retrying = "Retrying…", stopping = "Stopping…"
+    case off = "Off"
+    case starting = "Connecting…"
+    case active = "Sharing"
+    case retrying = "Retrying…"
+    case stopping = "Stopping…"
   }
 
   func setSharing(_ enabled: Bool, with name: String) {
@@ -713,7 +563,10 @@ extension Dashboard {
     }
     objectWillChange.send()
     guard name == stackName, let connection, connection.isRunning else { return }
-    if enabled { startSharing(); return }
+    if enabled {
+      startSharing()
+      return
+    }
     guard let statsTask else { return }
     statsTask.cancel()
     self.statsTask = nil
@@ -729,7 +582,8 @@ extension Dashboard {
 
   private func startSharing() {
     guard let connection, connection.isRunning, statsTask == nil, sharing != .stopping,
-      machines.sharing.contains(stackName) else { return }
+      machines.sharing.contains(stackName)
+    else { return }
     let remote = remoteMail
     sharing = .starting
     statsTask = Task { [weak self] in
@@ -747,14 +601,15 @@ extension Dashboard {
 
   func selectStack(_ remote: Bool) {
     finishSettings()
-    guard let stackView else {
+    guard stackBoard != nil else {
       if !remote, connecting != nil { disconnectStack() }
       return
     }
+    if remote != remoteVisible { active?.chat.cancelRecording() }
     remoteVisible = remote
     updateVisibility()
     window?.title = remote ? "Logios · " + stackName : "Logios · This Mac"
-    window?.makeFirstResponder(remote ? stackView : web)
+    window?.makeFirstResponder(activeView)
     objectWillChange.send()
     updateBar()
   }
@@ -773,9 +628,9 @@ extension Dashboard {
     try? connectionInput?.fileHandleForWriting.close()
     connectionInput = nil
     if remoteVisible { dismissSettings() }
-    stackView?.stopLoading()
-    stackView?.removeFromSuperview()
-    stackView = nil
+    stackBoard?.stop()
+    stackBoard = nil
+    remoteMail.close()
     stackPort = nil
     remoteMail = MailApproval()
     connectedHost = ""
@@ -787,36 +642,5 @@ extension Dashboard {
     updateVisibility()
     window?.title = "Logios"
     if !stopping { refreshMachines() }
-  }
-}
-
-extension Dashboard: WKDownloadDelegate {
-  func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
-    suggestedFilename: String) async -> URL?
-  {
-    guard let view = download.webView, canInteract(with: view),
-      let url = response.url, Self.isMailDownload(url),
-      Self.isDashboard(url, port: view === web ? port : stackPort),
-      let http = response as? HTTPURLResponse, http.statusCode == 200,
-      http.value(forHTTPHeaderField: "Content-Disposition")?.hasPrefix("attachment;") == true
-    else { return nil }
-    #if LOGIOS_TEST
-    guard url.path == "/api/mail/files/fixture/0", suggestedFilename == "Fixture.txt" else { return nil }
-    return companion.home.appendingPathComponent("download-check.txt")
-    #else
-    let save = NSSavePanel()
-    save.nameFieldStringValue = (suggestedFilename as NSString).lastPathComponent
-    save.isExtensionHidden = false
-    return save.runModal() == .OK ? save.url : nil
-    #endif
-  }
-
-  func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
-    guard let window, let view = download.webView, canInteract(with: view),
-      (error as NSError).code != NSURLErrorCancelled else { return }
-    let alert = NSAlert()
-    alert.messageText = "Couldn’t save the attachment"
-    alert.informativeText = "Choose a new file name and check your connection."
-    alert.beginSheetModal(for: window)
   }
 }
