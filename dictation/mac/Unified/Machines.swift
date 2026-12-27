@@ -195,7 +195,6 @@ struct MachineSettings: View {
 
 extension Dashboard {
   var machines: MachineStore { MachineStore(home: companion.home) }
-  var remoteVisible: Bool { stackView?.isHidden == false }
 
   func switchTo(_ remote: Bool) {
     selectStack(remote)

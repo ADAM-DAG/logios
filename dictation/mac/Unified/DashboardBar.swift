@@ -9,6 +9,7 @@ final class DashboardBar: NSView {
   private let retry = NSButton()
   private let message = NSTextField(labelWithString: "")
   private let cancel = NSButton()
+  private var lastMachine: (name: String, remote: Bool)?
 
   init(_ dashboard: Dashboard, frame: NSRect) {
     self.dashboard = dashboard
@@ -54,9 +55,11 @@ final class DashboardBar: NSView {
   @objc private func server() { dashboard?.selectStack(true) }
   @objc private func disconnect() { dashboard?.disconnectStack() }
 
-  func update() {
-    guard let dashboard else { return }
+  private func updateMachine(_ dashboard: Dashboard) {
+    // Changing panes or connection messages doesn't change these menu items.
     let viewing = dashboard.remoteVisible
+    if let lastMachine, lastMachine == (dashboard.stackName, viewing) { return }
+    lastMachine = (dashboard.stackName, viewing)
     let name = viewing ? dashboard.stackName : "This Mac"
     let hasStack = dashboard.stackView != nil
     machine.removeAllItems()
@@ -77,6 +80,11 @@ final class DashboardBar: NSView {
     add("Machines…", "desktopcomputer", #selector(machines))
     machine.toolTip = name + " · Switch dashboard or connect a machine"
     machine.synchronizeTitleAndSelectedItem()
+  }
+
+  func update() {
+    guard let dashboard else { return }
+    updateMachine(dashboard)
     let editing = dashboard.settingsVisible
     settings.title = editing ? "Done" : "Settings"
     settings.image = NSImage(systemSymbolName: editing ? "checkmark" : "gearshape", accessibilityDescription: nil)
@@ -101,7 +109,8 @@ final class DashboardBar: NSView {
       guard !button.isHidden else { return }
       let compact = width < minimum
       let length = compact ? 34 : size
-      button.imagePosition = compact ? .imageOnly : .imageLeading
+      let position: NSControl.ImagePosition = compact ? .imageOnly : .imageLeading
+      if button.imagePosition != position { button.imagePosition = position }
       right -= length
       button.frame = NSRect(x: right, y: 7, width: length, height: 32)
       right -= 4
