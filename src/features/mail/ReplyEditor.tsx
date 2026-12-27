@@ -42,6 +42,7 @@ export function ReplyEditor({ mail }: { mail: Mail & { draft: string } }) {
     wasDrafting.current = drafting;
   }, [drafting, mail.draft]);
   const byHermes = original.trim().length > 0;
+  const canRewrite = useStore((s) => !s.live || !!s.overview?.mailModel);
   const empty = !mail.draft.trim();
   const saved = live && !!mail.draftSaved;
 
@@ -99,7 +100,7 @@ export function ReplyEditor({ mail }: { mail: Mail & { draft: string } }) {
       <div className="flex h-9 items-center gap-2 px-4 pt-1 text-xs text-t3">
         {drafting ? <Spinner size={11} /> : byHermes && <Mark size={12} />}
         <span className="shrink-0">
-          {drafting ? (mail.draft.trim() ? "Hermes is rewriting" : "Hermes is writing") : byHermes ? "Reply drafted by Hermes" : "Your reply"}
+          {drafting ? (mail.draft.trim() ? "Rewriting" : "Writing a reply") : byHermes ? "Suggested reply" : "Your reply"}
         </span>
         <AnimatePresence>
           {!drafting && byHermes && mail.draft !== original && (
@@ -237,7 +238,7 @@ export function ReplyEditor({ mail }: { mail: Mail & { draft: string } }) {
               </motion.span>
             )}
           </AnimatePresence>
-          <Button
+          {canRewrite && <Button
             variant="ghost"
             size="md"
             data-action="rewrite"
@@ -246,8 +247,8 @@ export function ReplyEditor({ mail }: { mail: Mail & { draft: string } }) {
             onClick={() => (live && empty ? void draftWithHermes(mail.id) : setRewriting((v) => !v))}
             className={cn(rewriting && "bg-fill text-t1")}
           >
-            {live && empty ? "Let Hermes write it" : "Rewrite"}
-          </Button>
+            {live && empty ? "Draft with AI" : "Rewrite"}
+          </Button>}
           {!saved && (
             <Button
               variant="ghost"
@@ -290,13 +291,13 @@ export function ReplyEditor({ mail }: { mail: Mail & { draft: string } }) {
                         setRewriting(false);
                       }
                     }}
-                    placeholder="Tell Hermes what to change"
-                    aria-label="Tell Hermes what to change"
+                    placeholder="Describe the changes"
+                    aria-label="Describe the changes"
                     className="min-w-0 flex-1 bg-transparent text-sm text-t1 placeholder:text-t3 focus-visible:outline-none"
                   />
                   <motion.button
                     type="submit"
-                    aria-label="Ask Hermes"
+                    aria-label="Ask Logios"
                     whileTap={{ scale: 0.92 }}
                     disabled={!instruction.trim()}
                     animate={{ opacity: instruction.trim() ? 1 : 0.35 }}

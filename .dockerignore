@@ -1,6 +1,9 @@
 **
 !Dockerfile
 !package*.json
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES.md
 !index.html
 !tsconfig.json
 !vite.config.ts

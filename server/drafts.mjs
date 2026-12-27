@@ -1,3 +1,5 @@
+import { queueHistoryCopy } from "./history.mjs";
+import { smtpFor } from "./mail.mjs";
 import { createPublicKey, verify, createHash } from "node:crypto";
 import { createTransport } from "nodemailer";
 import { state, persist, read, randomKey } from "./state.mjs";
@@ -78,7 +80,7 @@ export function attachDrafts(app) {
       return c.json({ ok: true, draft });
     }
     if (input.action === "send") {
-      const smtp = read("smtp.json", null);
+      const smtp = smtpFor(draft);
       if (!smtp) return c.json({ error: "SMTP disabled on this server" }, 409);
       if (!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(draft.to))
         return c.json({ error: "Invalid recipient" }, 400);
@@ -99,10 +101,17 @@ export function attachDrafts(app) {
         from: smtp.from,
         to: draft.to,
         subject: "Re: " + draft.subject,
+        ...(draft.inReplyTo
+          ? { inReplyTo: draft.inReplyTo, references: [draft.inReplyTo] }
+          : {}),
         text,
       });
-      if (state.drafts[id] !== draft) return c.json({ ok: true });
-      state.status[id] = "waiting";
+      if (draft.historyId) queueHistoryCopy(draft, text);
+      if (state.drafts[id] !== draft) {
+        persist();
+        return c.json({ ok: true });
+      }
+      if (!draft.historyId) state.status[id] = "waiting";
     }
     delete state.drafts[id];
     persist();

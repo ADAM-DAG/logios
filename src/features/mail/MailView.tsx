@@ -1,5 +1,10 @@
+import { History } from "./History";
+
+import { Segmented } from "@/ui";
+import { settings } from "@/lib/services";
+import { Connect } from "@/features/home/Overview";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useHotkeys } from "@/lib/hotkeys";
 import { usePhone } from "@/lib/media";
 import { easeOut, spring } from "@/lib/motion";
@@ -10,8 +15,35 @@ import { archive, askHermes, commitReply, currentList, snooze, useMailUi, writeR
 
 const isDraft = (el: Element | null) => el instanceof HTMLElement && el.matches("[data-draft]");
 
-/** Mail: Hermes's triage, cleared mostly by approving drafted replies. */
+/** Imported history is independent of the connected IMAP inboxes. */
 export default function MailView() {
+  const count = useStore((s) => s.overview?.history?.total);
+  const connected = useStore((s) => s.overview?.services.some((x) => x.id === "mail"));
+  const [tab, choose] = useState<"inbox" | "history" | undefined>();
+  if (!count) return <Inbox />;
+  const active = tab ?? (connected ? "inbox" : "history");
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      <div className="flex items-center gap-2 px-3 h-12 border-b border-line shrink-0">
+        <Segmented
+          size="sm"
+          items={[
+            { value: "inbox", label: "Inbox" },
+            { value: "history", label: "History", count },
+          ]}
+          value={active}
+          onChange={choose}
+        />
+        <button className="text-xs text-t2 ml-auto" onClick={() => settings("migration")}>
+          Import
+        </button>
+      </div>
+      <div className="relative flex-1 min-h-0">{active === "history" ? <History /> : <Inbox />}</div>
+    </div>
+  );
+}
+
+function Inbox() {
   const phone = usePhone();
   const readerOpen = useStore((s) => s.readerOpen);
   const blocked = useStore((s) => s.paletteOpen || s.subscriptionsOpen || (phone && s.chatOpen));
@@ -104,6 +136,8 @@ export default function MailView() {
     !blocked,
   );
 
+  const connected = useStore((s) => s.overview?.services.some((service) => service.id === "mail"));
+  if (!connected) return <Connect mail />;
   if (phone) {
     return (
       <div className="absolute inset-0 overflow-hidden">

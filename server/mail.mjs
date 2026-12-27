@@ -2,16 +2,102 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { createHash } from "node:crypto";
 
-let cache;
-export function invalidate() {
-  cache = undefined;
-}
+import { state, persist, read } from "./state.mjs";
+import { createTransport } from "nodemailer";
+
+const cache = new WeakMap();
 export function inbox(settings) {
-  if (cache?.settings === settings && cache.until > Date.now())
-    return cache.result;
+  const found = cache.get(settings);
+  if (found && found.until > Date.now()) return found.result;
   const result = load(settings);
-  cache = { settings, result, until: Date.now() + 60000 };
+  cache.set(settings, { result, until: Date.now() + 60000 });
   return result;
+}
+export const accountId = ({ host, user }) =>
+  createHash("sha256")
+    .update(JSON.stringify([host, user]))
+    .digest("hex")
+    .slice(0, 20);
+export function accounts() {
+  return state.accounts ?? (state.plugins.mail ? [state.plugins.mail] : []);
+}
+export async function collect(list = accounts(), fetchInbox = inbox) {
+  const replies = await Promise.allSettled(list.map(fetchInbox));
+  const mailboxes = list.map((account, i) => ({
+    id: accountId(account),
+    user: account.user,
+    label: account.label || account.user,
+    host: account.host,
+    sending: !!account.smtp,
+    online: replies[i].status === "fulfilled",
+  }));
+  const rows = replies.flatMap((result, i) =>
+    result.status === "fulfilled"
+      ? result.value.map((m) => ({
+          ...m,
+          account: mailboxes[i].id,
+          project: mailboxes[i].label,
+        }))
+      : [],
+  );
+  return { mailboxes, rows: rows.sort((a, b) => b.receivedAt - a.receivedAt) };
+}
+export function smtpFor(draft) {
+  const list = accounts();
+  const account = list.find((a) => accountId(a) === draft.account);
+  if (draft.account && !account) return null;
+  if (account?.smtp) return account.smtp;
+  const fallback = read("smtp.json", null);
+  return fallback && (!draft.account || fallback.from === account.user)
+    ? fallback
+    : null;
+}
+export async function connectMail(input, settings) {
+  const id = accountId(settings);
+  const old = accounts().find((a) => accountId(a) === id);
+  if (!old && accounts().length >= 20) throw Error();
+  settings.label = String(input.label || settings.user).slice(0, 100);
+  await inbox(settings);
+  if (input.smtpHost) {
+    if (
+      !/^[a-z0-9.-]+$/i.test(input.smtpHost) ||
+      !/^\S+@\S+$/.test(settings.user)
+    )
+      throw Error();
+    const smtp = {
+      host: input.smtpHost,
+      user: settings.user,
+      password: input.smtpSecret || settings.secret,
+      from: settings.user,
+    };
+    const transport = createTransport({
+      host: smtp.host,
+      port: 465,
+      secure: true,
+      auth: { user: smtp.user, pass: smtp.password },
+      connectionTimeout: 8000,
+      socketTimeout: 10000,
+    });
+    try {
+      await transport.verify();
+    } finally {
+      transport.close();
+    }
+    settings.smtp = smtp;
+  } else if (old?.smtp) settings.smtp = old.smtp;
+  state.accounts = [...accounts().filter((a) => accountId(a) !== id), settings];
+  delete state.plugins.mail;
+  state.digest = null;
+  persist();
+}
+export function disconnectMail(id) {
+  const existing = accounts();
+  if (!existing.some((a) => accountId(a) === id)) return false;
+  state.accounts = existing.filter((a) => accountId(a) !== id);
+  delete state.plugins.mail;
+  state.digest = null;
+  persist();
+  return true;
 }
 async function load({ host, user, secret }) {
   const client = new ImapFlow({

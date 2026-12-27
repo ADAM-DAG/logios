@@ -1,10 +1,20 @@
+import { attachMonitor } from "./monitor.mjs";
+import {
+  connections,
+  ConnectionError,
+  discoverFields,
+} from "./connections.mjs";
+import { attachHistory, historySummary } from "./history.mjs";
+import { modelOptions, resetRoutes } from "./models.mjs";
+import { preferences, attachBriefings } from "./briefings.mjs";
 import { attachDrafts } from "./drafts.mjs";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { cardId, customId, editTarget, provider } from "./providers.mjs";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { key, randomKey, read, save, state, persist } from "./state.mjs";
 import {
   config,
@@ -16,9 +26,10 @@ import {
   snapshot,
   validate,
 } from "./plugins.mjs";
-import { inbox, invalidate } from "./mail.mjs";
+import { collect, connectMail, disconnectMail } from "./mail.mjs";
 import { attach, complete } from "./chat.mjs";
-import { registerPush, notify, broadcast } from "./push.mjs";
+import { attachWebPush, forgetBrowser } from "./web-push.mjs";
+import { registerPush, notify, broadcast, hasAlerts } from "./push.mjs";
 
 if (!read("owner", null)) save("owner", randomKey());
 const app = new Hono();
@@ -58,9 +69,24 @@ app.use("*", async (c, next) => {
   await next();
 });
 app.use("*", bodyLimit({ maxSize: 18 * 1024 * 1024 }));
-app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/health", (c) => {
+  const challenge = c.req.query("challenge");
+  if (challenge && /^[a-f0-9]{64}$/.test(challenge)) {
+    return c.json({
+      ok: true,
+      proof: createHmac("sha256", key())
+        .update("service-check:" + challenge)
+        .digest("hex"),
+    });
+  }
+  return c.json({ ok: true });
+});
 app.post("/api/login", async (c) => {
-  if (!equals((await c.req.json()).key, key()))
+  const input = await c.req.json();
+  const ticket = read("setup-ticket", null);
+  if (ticket && Date.now() < ticket.until && equals(input.ticket, ticket.token))
+    save("setup-ticket", null);
+  else if (!equals(input.key, key()))
     return c.json({ error: "Incorrect access key" }, 401);
   const expiry = String(Date.now() + 7 * 86400000);
   setCookie(c, "logios", expiry + "." + sign(expiry), {
@@ -81,55 +107,232 @@ app.use("/api/*", async (c, next) => {
     return c.json({ error: "Sign in" }, 401);
   await next();
 });
+attachWebPush(app);
+attachMonitor(app);
 app.post("/api/logout", (c) => {
+  forgetBrowser(c);
   deleteCookie(c, "logios", { path: "/" });
   return c.json({ ok: true });
 });
-app.get("/api/services", async (c) =>
-  c.json({ ready: !!state.ready, services: await services() }),
-);
+app.get("/api/services", async (c) => {
+  const all = await services(c.req.query("fresh") === "1");
+  return c.json({
+    ready: !!state.ready,
+    preferences: {
+      ...preferences(),
+      history: historySummary(),
+      dashboardOnly: process.env.LOGIOS_SERVICES === undefined,
+      cards: all
+        .filter((s) => cardId(s.id) && config(s.id))
+        .map(({ id, name }) => ({
+          id,
+          name,
+          visible: !state.hiddenCards?.includes(id),
+        })),
+    },
+    services: all.map(({ models, panel, incomplete, ...service }) => {
+      if (
+        service.mailboxes?.some((box) => !box.online) &&
+        service.status === "up"
+      )
+        service.partial = true;
+      if (!cardId(service.id)) return service;
+      return {
+        ...service,
+        form: connections[provider(service.id)],
+        target: editTarget(service.id, config(service.id)),
+      };
+    }),
+    ai: modelOptions(all),
+  });
+});
 app.post("/api/ready", (c) => {
   state.ready = true;
   persist();
   return c.json({ ok: true });
 });
+app.post("/api/services/discover", async (c) => {
+  try {
+    return c.json({
+      ok: true,
+      paths: await discoverFields(await c.req.json(), request),
+    });
+  } catch (error) {
+    return c.json(
+      {
+        error:
+          error instanceof ConnectionError
+            ? error.message
+            : "Could not read JSON. Check your URL and credentials.",
+      },
+      422,
+    );
+  }
+});
+app.put("/api/reports/restic", async (c) => {
+  const { latest } = await c.req.json();
+  if (
+    !Number.isSafeInteger(latest) ||
+    latest <= 0 ||
+    latest > Date.now() + 300000
+  )
+    return c.json({ error: "Invalid snapshot time." }, 400);
+  const old = config("restic");
+  if (!old)
+    return c.json({ error: "Add Restic before reporting snapshots." }, 409);
+  if (latest < old.latest)
+    return c.json({ error: "A newer snapshot is already recorded." }, 409);
+  state.plugins.restic = { ...old, latest };
+  persist();
+  return c.json({ ok: true });
+});
+
 app.put("/api/services/:id", async (c) => {
-  const id = c.req.param("id"),
+  const name = c.req.param("id"),
     input = await c.req.json();
-  if (!Object.hasOwn(plugins, id)) return c.notFound();
-  const settings =
-    managed[id] && id === "n8n" && !input.url
-      ? { ...managed[id], secret: input.secret }
-      : validate(id, input);
-  if ((await inspect(id, settings)).status !== "up")
+  const id = name === "custom" ? "custom-" + randomUUID() : name;
+  if (!Object.hasOwn(plugins, id) && !customId(id)) return c.notFound();
+  const replace = c.req.query("replace");
+  const testing = c.req.query("test") === "1";
+  if ((testing || replace) && !cardId(id))
+    return c.json({ error: "Choose a dashboard connection." }, 400);
+  const original = config(id);
+  if (replace && (!cardId(replace) || !config(replace) || original))
+    return c.json(
+      {
+        error:
+          "Choose an unused service and an existing connection to replace.",
+      },
+      409,
+    );
+  const previous = replace ? config(replace) : undefined;
+  if (id === "n8n" && managed.n8n && !input.url && !input.secret?.trim())
+    return c.json({ error: "Enter the API key from your n8n editor." }, 422);
+  let settings;
+  try {
+    settings =
+      managed[id] && id === "n8n" && !input.url
+        ? { ...managed[id], secret: input.secret }
+        : validate(id, input);
+  } catch (error) {
+    return c.json(
+      {
+        error:
+          error instanceof ConnectionError
+            ? error.message
+            : id === "mail"
+              ? "Check the IMAP host, username and password."
+              : "Use an HTTPS server address without credentials or query parameters, or a local loopback address.",
+      },
+      400,
+    );
+  }
+  if (id === "mail") {
+    try {
+      await connectMail(input, settings);
+      return c.json({ ok: true });
+    } catch {
+      return c.json(
+        {
+          error:
+            "Mail connection failed. Check IMAP, SMTP and your app password.",
+        },
+        422,
+      );
+    }
+  }
+  if (id === "restic" && original?.latest)
+    settings.latest = Math.max(original.latest, settings.latest || 0);
+  if (replace && id === "restic" && !settings.latest)
+    return c.json(
+      {
+        error:
+          "Import a snapshot list before replacing a connection with Restic.",
+      },
+      400,
+    );
+  const probe = await inspect(id, settings);
+  if (probe.incomplete)
+    return c.json(
+      {
+        error:
+          "One or more entities could not be read. Check each ID and try again.",
+      },
+      422,
+    );
+  if (probe.status !== "up" && cardId(id))
+    return c.json({ error: probe.detail }, 422);
+  if (probe.status !== "up")
     return c.json(
       { error: "Could not connect. Check the address and credentials." },
       422,
     );
-  state.plugins[id] = settings;
-  if (id === "mail") {
-    state.digest = null;
-    state.drafts = {};
-    state.status = {};
-    save("trusted", null);
+  if (testing) return c.json({ ok: true, id: name, partial: !!probe.partial });
+  if (
+    cardId(id) &&
+    (config(id) !== original || (replace && config(replace) !== previous))
+  )
+    return c.json({ error: "Connection changed. Refresh and retry." }, 409);
+  if (
+    customId(id) &&
+    !original &&
+    !customId(replace) &&
+    Object.keys(state.plugins).filter(customId).length >= 24
+  )
+    return c.json({ error: "Up to 24 custom services are supported." }, 409);
+  if (replace) {
+    delete state.plugins[replace];
+    if (state.hiddenCards)
+      state.hiddenCards = state.hiddenCards.map((k) =>
+        k === replace ? id : k,
+      );
   }
+  if (
+    config(id)?.url !== settings.url ||
+    config(id)?.secret !== settings.secret
+  )
+    resetRoutes(id);
+  state.plugins[id] = settings;
   persist();
-  return c.json({ ok: true });
+  return c.json({ ok: true, id, partial: !!probe.partial });
 });
 app.delete("/api/services/:id", (c) => {
   const id = c.req.param("id");
+  if (!Object.hasOwn(plugins, id) && !customId(id)) return c.notFound();
+  if (id === "mail") return c.json({ error: "Choose a specific mailbox" }, 400);
+  resetRoutes(id);
   delete state.plugins[id];
-  if (id === "mail") {
-    invalidate();
-    state.digest = null;
-    state.drafts = {};
-    state.status = {};
-    save("trusted", null);
-  }
+  if (state.hiddenCards)
+    state.hiddenCards = state.hiddenCards.filter((key) => key !== id);
   persist();
   return c.json({ ok: true });
 });
-app.get("/api/snapshot", async (c) => c.json(await snapshot()));
+app.put("/api/home/connections/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!cardId(id) || !config(id)) return c.notFound();
+  const { visible } = await c.req.json();
+  if (typeof visible !== "boolean")
+    return c.json({ error: "Choose whether to show the card." }, 400);
+  const hidden = new Set(state.hiddenCards);
+  if (visible) hidden.delete(id);
+  else hidden.add(id);
+  state.hiddenCards = [...hidden];
+  persist();
+  return c.json({ ok: true });
+});
+app.delete("/api/mailboxes/:id", (c) =>
+  disconnectMail(c.req.param("id")) ? c.json({ ok: true }) : c.notFound(),
+);
+app.get("/api/snapshot", async (c) => {
+  const all = await services(c.req.query("fresh") === "1");
+  const data = await snapshot(all);
+  const { models, routes, chatStatus } = modelOptions(all);
+  data.overview.chatStatus = chatStatus;
+  data.overview.history = historySummary();
+  data.overview.mailModel =
+    models.find((m) => m.id === routes.mail)?.label ?? null;
+  return c.json(data);
+});
 app.put("/api/subscriptions", async (c) => {
   const data = await c.req.json();
   if (
@@ -137,16 +340,17 @@ app.put("/api/subscriptions", async (c) => {
     data.some((s) => !s.id || !Array.isArray(s.windows))
   )
     return c.json({ error: "Invalid subscriptions" }, 400);
-  state.subscriptions = data;
+  state.subscriptions = data.filter((s) => !s.detected);
   persist();
   return c.json({ ok: true });
 });
-app.get("/api/widgets", (c) => c.json({ widgets: [], home: [], sizes: [] }));
+app.post("/api/push/widgets/register", registerPush);
 app.get("/api/drafts", (c) => c.json({ drafts: Object.values(state.drafts) }));
 app.get("/api/drafts/:id", (c) => {
   const draft = state.drafts[c.req.param("id")];
   return c.json(draft ? { state: "draft", draft } : { state: "gone" });
 });
+attachHistory(app);
 attachDrafts(app);
 app.post("/api/mail/status", async (c) => {
   const { ids, status } = await c.req.json();
@@ -157,30 +361,10 @@ app.post("/api/mail/status", async (c) => {
   persist();
   return c.json({ ok: true });
 });
-app.post("/api/digest", async (c) => {
-  const { mails } = await snapshot();
-  const items = mails
-    .filter((m) => m.bucket === "needs")
-    .slice(0, 8)
-    .map((m) => ({
-      id: m.id,
-      from: m.from,
-      title: m.subject,
-      why: m.summary,
-      kind: "other",
-    }));
-  state.digest = {
-    at: Date.now(),
-    headline: items.length ? "Unread mail" : "No unread mail",
-    items,
-  };
-  persist();
-  return c.json(state.digest);
-});
+attachBriefings(app);
 app.all("/api/mail/:id/:action?", async (c) => {
   const { id, action } = c.req.param();
-  const m =
-    config("mail") && (await inbox(config("mail"))).find((x) => x.id === id);
+  const m = (await collect()).rows.find((x) => x.id === id);
   if (!m) return c.notFound();
   const detail = {
     messages: [
@@ -197,6 +381,9 @@ app.all("/api/mail/:id/:action?", async (c) => {
     const draft = {
       id,
       conversation: id,
+      account: m.account,
+      mailbox: m.mailbox,
+      project: m.project,
       kind: "reply",
       to: m.address,
       toName: m.from,
@@ -244,7 +431,13 @@ async function transcribe(c) {
     signal: AbortSignal.timeout(240000),
   });
   if (!response.ok) return c.json({ error: "Transcription failed" }, 422);
-  return c.json({ text: (await response.json()).text });
+  const { text } = await response.json();
+  if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text))
+    return c.json(
+      { error: "No speech detected. Check your microphone and try again." },
+      422,
+    );
+  return c.json({ text });
 }
 app.post("/api/transcribe", transcribe);
 app.post("/v1/audio/transcriptions", (c) => {
@@ -265,20 +458,25 @@ serve({
   port: Number(process.env.PORT || 8787),
 });
 
-// Do not send initial inbox history or the contents of a message to APNs.
-let lastSeen;
+const prior = new Map();
 setInterval(async () => {
-  const account = config("mail");
-  if (!account || !state.devices.length) return;
+  if (!hasAlerts()) return;
   try {
-    const rows = await inbox(account);
-    if (
-      lastSeen?.account === account &&
-      rows.some((m) => m.bucket === "needs" && !lastSeen.ids.has(m.id))
-    )
-      await broadcast("You have new mail.");
-    lastSeen = { account, ids: new Set(rows.map((m) => m.id)) };
+    const { rows, mailboxes } = await collect();
+    let notify = false;
+    for (const box of mailboxes.filter((m) => m.online)) {
+      const current = rows.filter((m) => m.account === box.id);
+      if (
+        prior.has(box.id) &&
+        current.some(
+          (m) => m.bucket === "needs" && !prior.get(box.id).has(m.id),
+        )
+      )
+        notify = true;
+      prior.set(box.id, new Set(current.map((m) => m.id)));
+    }
+    if (notify) await broadcast("You have new mail.", "mail");
   } catch {
-    /* Retry at the next poll. */
+    /* Retry on the next poll. */
   }
 }, 90000).unref();

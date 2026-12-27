@@ -1,56 +1,290 @@
 # Logios
 
+Created by ADAM DAG
+
 A single-owner dashboard for a private server. Run a local AI assistant, read mail, dictate a message and see which services are reachable. The web app, SwiftUI dashboard, Mac push-to-talk app, Flutter recorder and speech servers live here together.
 
 **Private installation preview.** Keep the board behind localhost or a private HTTPS endpoint. It is not designed for public exposure or multiple users.
 
-## Try it on a Mac
+## Start here
 
-With Node.js 24 or newer and npm installed, double-click `preview.command` or run `bash preview.command` in Terminal. Open the address it prints and paste the access key. This runs the dashboard locally with empty connections. Use the gear to connect services. Press Control-C to stop. Preview data lives in `~/.local/share/logios-preview`. Set `PORT` or `LOGIOS_HOME` before launch to override.
+Start by choosing who guides you.
 
-## Install on a fresh host
+- **Set up manually** asks where Logios should run. Choose **This Mac** (or **This device**) for a local installation. Choose **SSH server** for a [remote Linux server](#on-a-remote-linux-server), including one you reach over Tailscale.
+- **Use my AI agent** gives you instructions to copy into your own coding agent with terminal access to the extracted folder. Leave preferences on **Ask me first** for a guided conversation. The agent asks about your goals, host, models and services and waits for approval before installing. The [agent guide](AGENTS.md) covers verification and recovery.
 
-Use Python 3.9+, Docker Engine with Compose v2 or newer, and access to the internet for image and model downloads. Start with Linux x86-64. The same commands target Docker Desktop on a Mac and Linux containers under WSL2. Those platforms still need full install tests. Allow roughly 20 GB of free Docker disk space and 12 GB of available memory for the full selection. CPU inference can be slow.
+Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
-From a checkout, run these in a private terminal.
+1. For a local installation, install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
+2. On **Mac**, double-click **Start Logios.command**. On **Windows**, extract first, then open **Start Logios.cmd** with Docker Desktop set to Linux containers. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
+
+   ```sh
+   python3 logios.py
+   ```
+
+3. For manual setup, choose a location, then **Self-hosted server**. Select the core services and [optional apps](#install-optional-apps) you want, then choose **Install Logios**. Automations (n8n) and all optional apps start off on new installs. Or choose **Dashboard only** to connect existing services. If a runtime is unavailable, open **System details** for install links, start it and choose **Check again**. Reopen the launcher if you installed a new runtime.
+4. **Dashboard running** means Logios has started. **Reachable** means a service responded to a health check. Choose **Continue to settings** to see your next steps. On localhost a one-time ticket signs you in. Create each app’s owner account privately on first use. Add an n8n API key to show workflow counts.
+5. For chat, open **AI defaults**. Download the default Hermes model, choose a different model or connect your own provider. Save your choice, then select **Test chat**. With your approval Logios sends a short fixed prompt in a separate session and checks for the expected reply. Provider fees can apply. The test records the route, model name and time of the last pass. Test photos and dictation separately in **Ask**. First transcription downloads Whisper base.
+6. You can choose **Open dashboard** at any time. The gear reopens Settings with outstanding steps. The **Use my AI agent** button there also works with an existing installation.
+
+The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
+
+**Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" node server/key.mjs key`. This is a separate installation from Docker.
+
+**Docker** runs in the background. Reopen setup to resume, change the service selection or stop the stack. Changes preserve the volumes. The installer closes after handoff or after 30 minutes idle. Keep the terminal and its private link to yourself. If a step fails, read the last lines in Terminal, fix the problem and choose **Review setup**. To use different ports set `LOGIOS_SETUP_PORT`, `LOGIOS_PORT` and `LOGIOS_N8N_PORT` before first launch.
+
+## Install optional apps
+
+Open setup locally or [over SSH](#on-a-remote-linux-server). In **Self-hosted server → Optional apps**, choose any combination. **Downloads and licenses** shows the pinned versions. Docker pulls each selected app directly from its publisher. The source ZIP contains no third-party images. You need internet access to install. Check the [terms](LICENSES.md) for your use, particularly for n8n and Vikunja.
+
+Use a trusted, single-owner Docker host. Choose **Open** on the completion screen and claim each administrator account immediately. The dashboard also has **Home → Services** shortcuts. For live cards, open **Settings → Your services → Installed**, then complete the prefilled form. Existing connections stay intact until you change them.
+
+| App | First steps | Default port |
+| --- | --- | --- |
+| Gitea | Keep SQLite and the server URL. Create an administrator during setup. Add a repository and connect it by `owner/repository`. Git uses HTTP over loopback. SSH, Actions and open registration are disabled. | 28787 |
+| Uptime Kuma | Choose SQLite, create an owner and add monitors. Create a status page with slug `home` or change the prefilled URL. Anyone who can reach the page can read its monitor data. | 28788 |
+| Vikunja | Register, then use a read-only token for your task card. To use Enkrio instead, leave Vikunja off and connect Enkrio MCP. | 28789 |
+| Home Assistant Container | Set up the owner and add devices by address. This bridge-network install has no USB passthrough, privileged mode or host networking. Automatic discovery can be limited. | 28790 |
+| Restic | Select **Back up stack** for an encrypted local snapshot. [Save the recovery key](#stack-backups-and-restore) separately. | None |
+
+Reopen setup and choose **Apply changes** to add apps or stop ones you no longer want. Docker keeps their data volumes and cached images. Select a stopped app again to resume it. A saved connection to that local app pauses while it is off. Back up your volumes and config before upgrades, as upstream apps can migrate data.
+
+Web apps bind to loopback. Use [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/#publishing-ports) for localhost isolation. Use the generated `*.localhost` links in a compatible browser such as Chrome. [Cookies can cross ports](https://www.rfc-editor.org/rfc/rfc6265#section-8.5), so each app has its own hostname. Other users and processes on the host may reach local ports. Do not expose setup pages or publish these ports to the internet.
+
+The default first app port is 20000 plus the dashboard port modulo 30000. **System details** or `--apps-port` on first install sets the start of the four-port range in table order. Keep the chosen ports free on both ends of an SSH tunnel. The wizard uses a second SSH connection with key or agent authentication for the newly selected apps. For a password-only host or a failed forward, finish setup, close the tunnel and run `python3 logios.py connect --ssh user@server` with the same instance. Leave it open while using the apps.
+
+Agents can run `python3 logios.py agent catalog` to see installable IDs and `python3 logios.py agent services catalog` to see connectors. For example, to install just the Docker dashboard, Gitea and Kuma on a fresh machine, run the following from the extracted folder. For SSH add `--ssh user@server` throughout. To change an existing stack, include **every** service to keep and pass `--reconfigure` to both plan and apply.
 
 ```sh
-python3 logios.py install
-python3 logios.py key
+python3 logios.py agent plan --services gitea,kuma
+python3 logios.py agent apply --services gitea,kuma
+python3 logios.py agent status
+python3 logios.py connect
 ```
 
-Press Return at the prompt for the whole stack. Or enter a comma-separated selection like `ai,voice` or `core` for the board only. For unattended setup use `python3 logios.py install --services ai,voice,automation`. This builds Logios and fetches independent upstream images and models. It never imports existing accounts or workflows.
+Enkrio, GitHub, external email accounts and [Proxmox VE](https://www.proxmox.com/en/products/proxmox-virtual-environment/get-started) use existing services. Proxmox is a hypervisor whose installation can erase disks. For other tools, run them separately and add a [custom connection](#connect-your-tools). The installer only runs reviewed Compose profiles. The dashboard has no Docker socket.
 
-1. Open [Logios](http://localhost:8787). From another machine use an SSH tunnel, e.g. `ssh -N -L 8787:127.0.0.1:8787 -L 5679:127.0.0.1:5679 user@server`. Keep that shell open. Change the local ports if already occupied.
-2. Enter the key from the server. Open **Your services**, then **Refresh** after first startup. Hermes initializes its profile and n8n runs database migrations. Both can take several minutes. Mail is optional.
-3. Choose **Open dashboard**, then **Ask**. Enter a message or click the waveform to transcribe a short audio file. The first transcription downloads Whisper base. Review the transcript before sending it.
-4. If you enabled automation, open [n8n](http://localhost:5679) over the tunnel and create its separate owner account immediately. Add an n8n API key in Services to see an active workflow count. The editor manages your workflows. No personal automations are imported.
+### Stack backups and restore
+
+Enable **Restic** under **Optional apps**. When setup finishes, choose **Back up stack**. Wait for active workflows, imports and updates to finish before confirming. **Running services go offline during the snapshot.** Logios restarts only the containers that were running. It also works with a stopped stack. Allow extra time and disk space for the first backup, especially when you have large models.
+
+From the extracted Logios folder, run these commands to repeat a backup and read back the repository data for verification. For a remote installation append `--ssh user@server` to each command. For a named project also append `--instance NAME`. Use the same target throughout.
+
+```sh
+python3 logios.py agent backup
+python3 logios.py agent verify-backup
+python3 logios.py agent status
+```
+
+Check `ok`, `scope` (stack), `snapshot`, `volumes` and any `warning`. The two snapshot IDs should match. Check status again if a service is slow to start. An intentionally stopped stack stays offline. A restart failure needs attention even if a snapshot was saved. The dashboard timestamp is updated when the board was running. The CLI is authoritative for backups made offline.
+
+| Included | Details |
+| --- | --- |
+| Dashboard | Owner and device state, settings, connections, local mail history and attachments, drafts, notification keys and other board files |
+| Automations | The entire [n8n data volume](https://docs.n8n.io/hosting/installation/docker/), including its SQLite database, workflows, credentials and encryption configuration |
+| AI and voice | Hermes data, Ollama models and speech cache |
+| Apps | Gitea repositories and config, Uptime Kuma, Vikunja database and files, Home Assistant configuration and data |
+| Host configuration | `stack.env`, optional `apns.p8`, `apns.json`, `smtp.json` and generated voice pairing files |
+
+Each snapshot includes all existing managed data volumes, even those retained after deselecting an app. Missing required volumes stop the backup. Containers and images are rebuilt from the matching Logios source. Keep a copy of that version. External servers, cloud accounts, remote mailboxes, custom mounts, T3 reports, unrelated host files and the dashboard-only Node preview need their own backups. The [external Restic card](#report-restic-backups) tracks a separate job.
+
+**Protect two things separately.** The encrypted repository lives in the Docker volume `PROJECT_snapshots` (default `logios_snapshots`). The first backup creates `restic.key` on the Docker host in `~/.config/logios/`, `~/.config/logios-INSTANCE/` or your custom `LOGIOS_CONFIG`. The key stays outside the snapshot. Keep a secure copy of the key and an independent off-site copy of the entire repository while idle. Disk loss can destroy both originals. Backups are manual, with no scheduled copies or automatic pruning. Never publish a backup, key or recovered directory.
+
+#### Recover without overwriting the original
+
+To recover the latest complete stack snapshot, pick an unused instance name. For SSH or a named source, include the same target options used above. Allow space for a second copy.
+
+```sh
+python3 logios.py agent restore --into rescue
+```
+
+Look for `restored_stopped`. Logios verifies restored files, creates new volumes under `logios-rescue` and writes private settings to `~/.config/logios-rescue/` on the target. An existing name is refused. If interrupted, inspect the partial recovery and use a different name to retry. The original volumes and backup repository are left in place. The restored instance starts its own backup history on its first backup.
+
+**Before starting the copy**, review addresses, ports, credentials and outgoing automations privately. The restored project retains the original ports and accounts. Stop the original before cutover to prevent duplicate mail, notifications, workflows and home automation. Run `python3 logios.py agent plan --instance rescue`, then `python3 logios.py agent apply --instance rescue` and `python3 logios.py agent status --instance rescue` with the same SSH target. Reconnect using `python3 logios.py connect --instance rescue`.
+
+If the Docker host is lost, the standard Restic client can read an independent copy without Logios. On an isolated recovery host with the repository mounted at `/mnt/logios-backup`, run the following using a protected password file and an empty private destination. Check the snapshot ID before substituting it. The restored tree contains sensitive plaintext. Preserve numeric ownership when moving data back to Docker volumes.
+
+```sh
+export RESTIC_REPOSITORY=/mnt/logios-backup
+export RESTIC_PASSWORD_FILE="$HOME/.config/logios/restic.key"
+restic snapshots --tag stack
+recovery=$(mktemp -d) && restic restore SNAPSHOT_ID --verify --target "$recovery"
+```
+
+Look in `stack/config/` and `stack/volumes/` under that directory. Older snapshots tagged `dashboard` still contain only `/source`. Use `restic snapshots --tag dashboard` and restore the chosen ID to another empty directory. Stack verification and recovery never select a dashboard-only or unfinished backup.
+
+## Make it yours
+
+- **Home** shows live checks for the services you connected. Select a row to fix that connection. Each strip shows up to 22 recent checks while the dashboard is active. Failed refreshes leave the last snapshot visible with its time and a retry button.
+- **Quick note** keeps text in memory while switching dashboard tabs. Copy it or pin a short note to Home before reloading or leaving the dashboard. With Dictation connected you can record for up to two minutes or upload a file up to 15 MB. Recording starts only when you choose Record. Transcribe sends audio to the configured speech service. Cancel discards the recording. The text stays editable and is never sent to chat automatically.
+- **Customize Home** previews the actual widget in light and dark. Use the eye to hide a widget without deleting it and the arrow to move it up. Your iPhone shares the layout.
+- **Ask** lets you select an installed model, follow the answer while it arrives and stop an active reply. Leave the picker on your saved defaults or choose a model for both text and photos. Stop preserves text already received. A model server might continue its own processing after a stop request.
+- **Mail → Handled** shows recent messages marked Done or Waiting. Reopen returns one to your inbox view. This list uses the same recent message window as your inbox.
+
+To choose alternate local Docker ports before the first installation, open **System details**. Remote setup uses the server environment and SSH forwards.
+
+## On a remote Linux server
+
+Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
+
+Open the launcher, select **Set up manually → SSH server**, enter the destination and run the copied command in Terminal. Or run this from the extracted folder, replacing the example destination.
+
+```sh
+python3 logios.py remote user@server
+```
+
+The command checks a list of server files against the release manifest, copies them over SSH to `~/.local/share/logios/releases/` on the server and opens the installer through a private tunnel. Choose services in the new browser tab. Leave Terminal open while connected. Control-C disconnects the tunnel. Docker services keep running on the server. Reconnect any time with `python3 logios.py connect --ssh user@server`.
+
+The SSH wizard forwards setup on 18786, the dashboard on 8787 and the editor on 5679 by default. Keep these loopback ports free on both machines. For a separate installation use `--instance demo --setup-port 19886 --port 19887 --n8n-port 19679`. Include `--instance demo` when reconnecting. The SSH client handles authentication, including host key verification. Use an SSH config alias for custom ports or identities.
+
+### Manual tunnel
+
+Run `python3 logios.py` from the extracted directory over SSH. On your computer open a second terminal and use the tunnel command printed by the launcher. Replace `user@server` with your SSH destination. The defaults are shown below.
+
+```sh
+ssh -N -L 8786:127.0.0.1:8786 -L 8787:127.0.0.1:8787 -L 5679:127.0.0.1:5679 user@server
+```
+
+Keep the tunnel open and open the **private setup link** from the server terminal in your local browser. Choose Self-hosted server. The [dashboard](http://127.0.0.1:8787) and [workflow editor](http://localhost:5679) stay on loopback. Do not expose the setup port to your network. After the first install you only need the dashboard and editor forwards.
+
+## Terminal controls
+
+For unattended installation use `python3 logios.py install --services ai,voice,automation`. For just the dashboard in Docker use `--services core`. Sign in with the key from `python3 logios.py key` in a private terminal. No accounts, credentials or personal workflows are copied.
 
 | Command after `python3 logios.py` | Effect |
 | --- | --- |
 | `status` / `check` | List containers / probe configured services |
 | `stop` / `start` | Stop or rebuild and resume the selected stack with existing volumes |
+| `configure --services ai,voice` | Example selection. Stops unselected services and starts the chosen ones. |
 | `update` | Rebuild after you update the checkout. Back up first. Existing Hermes profiles are preserved. |
 | `model` | Retry the local model download if installation was interrupted |
 | `key` / `rotate` | Show or replace the owner key. Rotation invalidates web sessions and native sign-ins. |
+| `freescout --container NAME` | Preview the FreeScout import. See [Bring your FreeScout history](#bring-your-freescout-history). |
 | `provision` | Load optional private SMTP and Apple files into the board volume |
 
-If an install fails after writing configuration, fix the error, run `start`, then `model` if AI was selected. The default project is `logios`. To isolate a second install, set a unique `LOGIOS_CONFIG` directory and `LOGIOS_PROJECT` name and unused `LOGIOS_PORT` and `LOGIOS_N8N_PORT` **for every command**. Keep the configuration directory outside the checkout. Docker volumes and images live on the Docker host even when the checkout is on another disk.
+If an install fails after writing configuration, fix the error, run `start`, then `model` if AI was selected. The default project is `logios`. To isolate a second install, set a unique `LOGIOS_CONFIG` directory and `LOGIOS_PROJECT` name and unused `LOGIOS_PORT` and `LOGIOS_N8N_PORT` for the first install. Continue to set `LOGIOS_CONFIG` for every command. Keep the configuration directory outside the checkout. Docker volumes and images live on the Docker host even when the checkout is on another disk.
+
+## Bring your FreeScout history
+
+Start Logios and open **Services → Import from FreeScout**. Enter the FreeScout **application** container name from `docker ps`. The page prepares commands to run from the Logios folder in a private terminal. The board never needs access to the Docker socket.
+
+This importer targets FreeScout on MySQL or MariaDB with PHP, the bundled Dotenv loader and local attachments. The source container must have its application at `/www/html` or you can supply `--app-dir /path/to/app`. The importer uses the application's own database settings inside that container. Do not copy passwords or environment files.
+
+1. Back up FreeScout and the Logios board volume. Replace `freescout-app-1` with the actual container. Check eligibility, byte counts and file availability without exporting messages. Only this first command works before installing Logios.
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1 --check-source
+   ```
+
+2. Preview the conversion in a temporary database. Leave room for both the mail and SQLite transaction files. For **Dashboard only**, add `--dashboard-only` to target the local Node installation. For a different Docker host, pass `--source-context NAME` with an existing trusted Docker context for the source. These options also apply to step 3.
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1
+   ```
+
+3. Check the totals. Resolve missing files first. The default import stops for unreadable files, file size mismatches and attachments over 32 MiB. Use `--allow-missing` only if you accept placeholders. To save the copy, run
+
+   ```sh
+   python3 logios.py freescout --container freescout-app-1 --apply
+   ```
+
+4. Refresh the dashboard and check **Mail → History**. Search by sender, subject, message text or ticket number. Compare a few threads, attachments, notes and counts with the source. Open, Waiting, Done and Spam map to active, pending, closed and spam. Changes to these states stay in Logios. Unsent drafts and items in review are displayed as unsent text. Nothing is sent or submitted to AI by the importer.
+5. Connect each live inbox under **Services → Mail**. To save a reply to an imported thread, its mailbox must match exactly one connected account by email address. Verify the recipient. Sending still needs SMTP and approval from your trusted iPhone. New mail appears in Inbox, separate from the historical copy.
+
+Repeat with the same source name to pick up additions and edits. For multiple installations, set a distinct stable `--source NAME` on every run. Source IDs must stay stable. A conflicting mailbox, customer or ticket number stops the import. Reimport preserves local status changes and keeps older copies when items disappear upstream. The transaction commits only after the exporter exits successfully and totals agree.
+
+History lives in the private board data directory in `mail-history.sqlite`. It includes private mail and attachments in plaintext. Stop the board before a file-level backup and keep the entire volume together. The web reader shows plain text. The importer excludes deleted conversations, hidden messages, system events, non-email channels, assignments, automation rules, user accounts and credentials. It does not change delivery, stop polling, or retire the old server. Keep FreeScout available until you have tested your workflows and backups.
+
+## Choose your AI
+
+Open **Services → AI defaults** on the web to choose separate models for chat and widgets, photos, and mail. Save to apply them across clients. Choose a vision-capable model for photos. Logios lists what the server advertises and does not verify each model’s capabilities. A manual selection in Ask overrides both chat and photo defaults. If a selected model goes offline, Logios fails that request without retrying on another service.
+
+- **Existing Hermes gateway** — Leave Local AI unchecked during installation. In **Services → Hermes**, enter the gateway root URL (optionally ending in `/p/profile-name`) and API server key. Test and save, then choose the gateway default or one of its named routes. The gateway must support authenticated `GET /v1/models` and `POST /v1/chat/completions`. Your provider, login, plan and usage limits stay in Hermes. No subscription password or browser session belongs in Logios.
+- **Bundled local models** — Enable Local AI to run Hermes and Ollama. The starter download includes Qwen3 4B Instruct for bundled Hermes and mail, plus Qwen3-VL 2B for photos. To choose another model, skip the starter downloads, then enter an Ollama library tag under **AI defaults → Download a local model**. Select the downloaded model directly and save. This does not reconfigure Hermes. The bundled gateway needs its starter model unless you configured it separately. The initial API tool selection is empty.
+- **Other servers** — Connect an existing Ollama server by its root URL or use **OpenAI-compatible** for a server such as LM Studio, llama.cpp or a hosted API. Enter the API base URL (such as `http://localhost:1234/v1`) and a bearer key if required. The server must support `GET /models` and `POST /chat/completions` relative to that base. Use HTTPS for remote servers. In Docker, localhost is the board container. Use `host.docker.internal` for a service listening on a reachable host interface. Keep it private.
+- **Privacy** — External connections require explicit selection for mail and photo defaults. An email summary or draft sends message text to that service. Providers may retain data or charge for use. Choose only a trusted Hermes profile with tools disabled for mail, since messages can contain malicious instructions. Changing the server URL or key clears saved choices for that connection. Choose Off to keep AI out of mail.
+
+Direct model requests use one turn at a time. Hermes handles its own chat sessions. Replies can be resumed for ten minutes while the board stays up. The board does not automatically give the agent access to the host, your mailbox or coding sessions.
 
 ## What connects
 
-- **AI** starts Hermes Gateway and Ollama with Qwen3 4B Instruct. The initial API tool selection is empty. Chat is text-only. Replies can be resumed for ten minutes while the board stays up. The board does not automatically give the agent access to the host, your mailbox or coding sessions.
 - **Voice** runs CPU Whisper. The [GPU service](dictation/server/README.md) is a separate optional Linux deployment for CUDA and Tailscale, with Nano and 2B models. Its installation can restart an existing user service only with explicit replacement. Choose one endpoint per client.
-- **Mail** connects to one existing IMAP account over TLS on port 993. Use an app password where supported. It displays the latest 25 messages and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Model-assisted rewriting and summaries use the configured Ollama endpoint on request. No FreeScout database, OAuth setup, mail hosting or historical sync is included.
-- **Sending** is disabled unless you install `smtp.json` in the private configuration directory with string fields `host`, `user`, `password` and `from`, then run `provision`. SMTP uses TLS on port 465. Open Drafts on iPhone, compare the shown phone ID and run `python3 logios.py trust --phone PHONE_ID` on the server. Only a signed action from that phone can send a saved reply. Use `revoke` to remove trust. A reply is sent via SMTP without syncing a Sent folder.
-- **Machines** shows the runtime's CPU, memory, disk and service health. Inside Docker these are container-visible metrics. Limits are manual. There is no scraping of provider sign-ins, automatic quota feed or Tailscale inventory.
-- **Code** can show read-only T3 thread metadata. For a Mac preview set `LOGIOS_T3_DIR` to a trusted T3 data root. For Docker, use Node 24+ on the T3 host to run `node server/report.mjs` periodically. It reads T3's internal SQLite schema and exports titles, links, models and activity to `~/.config/logios/reports/threads.json`. Set `LOGIOS_REPORT_DIR` in stack.env to the absolute dedicated reports directory on the Docker host and run `start`. The board runs as UID 1000 and needs read access. Never mount your entire T3 home. Reports older than five minutes are marked stale. Token charts have no provider data in this preview.
+- **Mail** connects to up to 20 existing IMAP accounts over TLS on port 993. Use an app password where supported. It displays the latest 25 messages per inbox and reads up to 256 KiB per message. Unread goes to Need you. The briefing lists unread items. Flags, triage and reply drafts stay local. Optional rewriting and summaries use the mail model shown in the reader, only on request. The separate FreeScout importer copies historical mail. There is no continuous sync with FreeScout, OAuth setup or mail hosting.
+- **Sending** requires outgoing mail settings. In Mail, open Outgoing mail and enter the SMTP host and an optional separate password. Saving checks the connection. For a separate sender configuration you can install `smtp.json` in the private configuration directory with string fields `host`, `user`, `password` and `from`, then run `provision`. For new drafts this file applies only when its sender matches the inbox. SMTP uses TLS on port 465. Open Drafts on iPhone, compare the shown phone ID and run `python3 logios.py trust --phone PHONE_ID` on the server. Only a signed action from that phone can send a saved reply. Use `revoke` to remove trust. A reply is sent via SMTP without syncing a Sent folder.
+- **Machines** shows the runtime's CPU, memory, disk and service health. Inside Docker these are container-visible metrics. To include Tailscale peers, opt in with the host reporter below.
+- **Daily briefings** run up to eight times per day in your selected time zone. They summarize unread subjects, waiting threads and unavailable services in Home and chat. The latest 30 remain on the server. Times missed while the board is off are skipped. Clear the schedule to disable it.
+- **Home widgets** can be edited in Services. Plain text, headings, lists and simple color attributes render to inert images in three sizes. Long content is clipped to fit. You can also ask for a widget from iOS. Scripts, remote assets and arbitrary CSS are unsupported.
+- **Automations** run in n8n. Use the editor to create workflows. Add your n8n API key in Services to see active workflow counts and receive alerts for newly detected failed executions on a configured phone.
+
+### Connect your tools
+
+Open **Settings → Your services**, then search or choose a category. Select a service and follow its instructions, or use **Copy agent instructions**. These optional connections read an existing account or server and add cards to the web dashboard, including the Home Screen web app. For a new local service, use [Optional apps](#install-optional-apps) first.
+
+#### Start with [Enkrio](https://enkrio.com/)
+
+1. In Enkrio, open **Settings → AI connections → Other**. Name the connection **Logios** and allow only task reading (`tasks:read`).
+2. In Logios select **Enkrio**, paste the connector key privately and choose **Test and save**. No separate MCP process is required.
+3. Open Home for your synced tasks, due times when available and checklist progress. Logios calls only `list_tasks`. It sorts the first 100 open tasks by due time, shows up to five and marks an incomplete count with **+**. Offline changes appear after Enkrio syncs.
+
+To turn it off, disconnect in Logios and revoke the key in Enkrio. You can also keep Vikunja alongside Enkrio.
+
+| Service | What appears on Home | Setup |
+| --- | --- | --- |
+| [Gitea](https://docs.gitea.com/api/operations/repo-list-pull-requests/) | Up to five recently updated open pull requests, with links to your Git server | Use the installation URL and `owner/repository`. For private access add a token with repository read permission. |
+| [GitHub](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) | Up to five recently updated open pull requests, with draft status and links | Enter `owner/repository`. Use a fine-grained token limited to that repository with read access to pull requests for private access. |
+| [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Monitor state and 24-hour uptime, with problems first | Paste a status page ending in `/status/home` or your own slug. Logios reads the monitors published there, without an admin login. Use a page reachable from the board. |
+| [Restic](https://restic.readthedocs.io/en/stable/075_scripting.html) | Latest snapshot time and an overdue warning | Set a maximum age in hours. Follow the reporting steps below. |
+| [Proxmox VE](https://pve.proxmox.com/pve-docs/pve-admin-guide.html) | Online nodes, running virtual machines and containers | Enter the HTTPS root including the port, the API token ID (`user@realm!name`) and its secret. Give the user and token only audit access to the resources you want visible. The board needs to trust the server certificate. |
+| [Home Assistant](https://developers.home-assistant.io/docs/api/rest/) | Current readings for up to six entities, including units and unavailable states | Enter the server root, a token from a dedicated user and entity IDs such as `sensor.office_temperature, light.hall`. |
+| [Vikunja](https://vikunja.io/docs/filters/) | Up to five unfinished tasks with due dates, earliest first | Enter the server root and an API token with **Tasks → Read all**. |
+
+#### Add another service or switch providers
+
+Choose **+ Custom**, enter a name and a full address, then choose the connection type. You can add up to 24 custom services.
+
+- **Shortcut only** opens the site from Home. It makes no background requests and does not count towards service health.
+- **HTTP health check** expects a successful HTTP response to a GET. Use a dedicated health endpoint if available.
+- **JSON values** reads an endpoint on the same origin. Choose **Find fields**, pick up to six fields, then edit their labels. The picker returns paths without example values. You can also type a mapping such as `Running = stats.running` or `Queue = jobs.0.name`. Only choose values you want visible on Home. Logios supports strings, numbers and booleans. Use a read-only adapter for APIs that require custom code, different request methods or sign-in flows.
+
+Check URLs can use a bearer token, `X-API-Key` or token authentication. Use a trusted HTTPS endpoint without redirects, query strings, embedded credentials or fragments. HTTP is allowed for loopback only. Inside Docker, loopback refers to the board container. The service and check URLs must have the same scheme, host and port.
+
+To change providers, open a connected service, choose **Provider** and select an unused service or **Custom service**. Logios keeps the old connection until the new settings pass validation and you save. For example, switch Gitea to GitHub or to a custom Git server. This changes the card and discards the old local connection. It does not migrate data or revoke the old token at the provider. To keep both, add them separately. Use **Home widgets → Service cards** to hide a card while keeping checks active.
+
+#### Report Restic backups
+
+Save **Restic** with the maximum acceptable age (36 hours by default). Import a JSON file from `restic snapshots --latest 1 --json` in the form for a one-time reading. For ongoing updates, run the following in the extracted Logios folder on the backup host after a successful backup. Use the same repository environment as your backup job.
+
+```sh
+restic snapshots --latest 1 --json | python3 logios.py agent services report restic --ssh user@server
+```
+
+Omit `--ssh user@server` when Docker runs on the backup host. For a named instance include `--instance NAME`. Use `--preview` instead for a local dashboard-only session. The reporting process needs administrative access to the chosen Logios installation. Only use this on a trusted host. The browser or CLI extracts the newest timestamp before contacting the board. Files, paths and repository passwords stay on the backup host when using the command. This reporting command only records a timestamp. A recent snapshot from one job can mask an older one, so filter the Restic command to the job you want to track.
+
+#### Privacy and refresh
+
+Enter tokens only in the credential field. Editing a connection requires re-entering any token you wish to use. The private server settings file contains credentials in plaintext. Keep backups private. The board reuses Enkrio and GitHub results for two minutes and other connection results for 20 seconds. Refresh on Home or in Services to check immediately. Daily briefings include counts and service health. The dashboard excludes task descriptions, pull request bodies and unrelated device attributes.
+
+## Optional host reports
+
+The Mac dashboard can read local T3 activity when you check the opt-in box. You can also set `LOGIOS_T3_DIR` to a trusted T3 root. The read-only integration uses T3's internal SQLite tables and caches. It exports thread titles, project names, links, models, activity, token aggregates and available plan limits. It does not need provider credentials. T3 format changes can leave sections empty. Subscription details can also be added manually.
+
+For Docker, run `node server/report.mjs --watch` with Node 24+ on the T3 host. Add `--tailscale` to include visible device names, network addresses and status. This writes a private snapshot every minute to `~/.config/logios/reports/threads.json`. Keep the process running. For separate hosts, securely mirror only this file to a dedicated directory on the Docker host.
+
+Set `LOGIOS_REPORT_DIR` in the Docker host's private stack.env to that directory's absolute path and run `python3 logios.py start`. The board runs as UID 1000 and needs directory traversal and file read permission. Never mount your entire T3 home. Reports older than five minutes are marked stale.
 
 ## Phones and push
 
 Use a private reverse proxy with a trusted TLS certificate and the original Host header. Forward to 127.0.0.1:8787, allow long chat requests and disable response buffering for SSE. Set `LOGIOS_ORIGIN=https://your-private-host` without a trailing slash in the private stack.env and run `start`. Sign in over HTTPS after this change. Only give the key to your own devices.
 
-- [iOS dashboard and optional APNs](apps/ios/README.md)
+**Web notifications** work without an Apple developer account. On iOS or iPadOS 16.4 or newer, open the private HTTPS address in Safari and choose **Share → Add to Home Screen**. Launch Logios from that icon and sign in there. On a desktop or Android, use a browser with Web Push. In **Services → Web notifications**, choose **Enable on this device**, allow notifications and select **Send web test**. Each browser needs its own permission. Signing out or turning off alerts removes that browser. Rotating the owner key resets all web registrations.
+
+The board generates a private Web Push signing key in its data volume. It sends encrypted, generic new mail, briefing and failed workflow alerts directly to your browser vendor’s push service. The provider can see delivery metadata. No Logios relay or inbound public port is needed. The server needs outbound HTTPS, and your phone needs access to the private server to open an alert. Optionally set `LOGIOS_PUSH_CONTACT` in stack.env to a public HTTPS contact URL or a `mailto:` address for the provider. The default is the project URL.
+
+**Service alerts** are off by default. In Services, turn on **Service alerts** after connecting a browser or iPhone. The server checks connected services every two minutes while a push destination is registered. Two consecutive failures trigger one outage alert, followed by one recovery alert when the service responds. A late or missing Restic report also counts as a failed check. An individual Kuma monitor, Proxmox node, sensor or inbox can show as partial while its service remains reachable. Service names can appear on the lock screen. The server cannot alert you about its own shutdown. Restarting it resets the failure counters.
+
+**Native iPhone notifications** use [your own signed iOS build and APNs credentials](apps/ios/README.md). Open Mail in the app, allow notifications and use **Services → iPhone app → Send iPhone test**. Choose one alert channel per device to avoid duplicates. Native widgets and Live Activities use the iPhone app.
+
+Other clients
 - [Mac dictation](dictation/mac/README.md) and [Flutter recorder](dictation/mobile/README.md)
 - For the Compose voice endpoint, run `python3 deploy/pair.py https://your-private-host` on the server. Transfer the resulting private `voice/logios.pair.json` to the phone. For Mac run `dictation/mac/Scripts/pair YOUR_SSH_HOST --compose` using the default server configuration path. Pair again after TLS leaf renewal. Compose maps all client model and cleanup choices to Whisper base. For the standalone GPU server follow its own pairing instructions.
 
@@ -58,10 +292,24 @@ Use a private reverse proxy with a trusted TLS certificate and the original Host
 
 The owner key grants full access. Service credentials, push tokens and drafts are stored in the private board volume, without application-level encryption. Protect the host account, Docker access, local browser profile, devices and backups. The default configuration directory is `~/.config/logios`. It holds stack.env with separately generated service keys. Never post that file, pairing data, raw runtime logs, Docker inspect output or expanded Compose configuration. Use `check` for diagnostics. A private endpoint is still required even with an access key.
 
-The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Back up the private configuration directory and Docker volumes for the board, agent and workflows together with the services stopped. The models and speech volumes are download caches. Keep your backups encrypted. No installer step removes a volume.
+The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Use [stack backups](#stack-backups-and-restore) to save the private configuration and managed volumes together. Keep your backups encrypted. No installer step removes a volume.
 
 ## Development
 
-Run `npm ci`, `npm run build` and `npm test` with Node 24+. The HTTP tests use an isolated temporary state directory and a mock upstream. With a disposable Compose install and Playwright's matching Chromium available, `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Never run it against a personal inbox. See the client READMEs for platform checks.
+Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 
-License selection for the new platform is pending. No new redistribution license is granted. Existing notices and licenses in the dictation directories apply to those components. External images, packages, models and trademarks remain subject to their own terms. Review them before a public release.
+## License and credits
+
+The original Logios platform code is licensed under the [Apache License 2.0](LICENSE). You can use, modify and sell it. When redistributing it, include the license, retain applicable credits from [NOTICE](NOTICE) and mark modified files. See section 4 of the license for the full conditions.
+
+The dictation projects keep their MIT licenses for [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the provider icons and Flutter templates. Read the [distribution review](LICENSES.md) before sharing builds.
+
+Dependencies, container images, models and trademarks have their own terms. Check those terms before redistributing a stack or offering a hosted service, especially for optional [n8n automations](https://support.n8n.io/article/can-i-use-your-license-for-my-use-case).
+
+## Signing and distribution
+
+The installer ZIP contains source and launcher scripts. It does not contain a signed Mac application. For an outside-the-store Mac release, package the finished app, sign it with a Developer ID Application identity, enable hardened runtime and secure timestamps, then [notarize it with Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Staple the ticket to the app or disk image and verify it on a clean Mac before sharing it. The Mac dictation build script currently signs for local testing.
+
+An Apple [Team ID](https://developer.apple.com/help/glossary/team-id/) identifies the developer account. Keep signing private keys, exported identities, provisioning profiles, APNs keys and notarization credentials out of Git and public release files. Review signed artifacts for embedded device identifiers and private configuration.
+
+For iPhone, follow the [source build instructions](apps/ios/README.md) with your own team. [Ad hoc builds](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/) require registered devices. [TestFlight](https://developer.apple.com/testflight/) supports external beta testers. For push, the current server needs credentials for the team and bundle that signed the client. Never distribute a shared APNs signing key to self-hosted servers.

@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { api, followReply, streamChat, type ChatEvent, type LiveSnapshot } from "./api";
 import { createSnapshot, type Snapshot } from "./mock";
-import { replyTo } from "./hermes";
 import type {
   ChatMessage,
   FeedMessage,
@@ -88,11 +87,13 @@ const initialChatOpen = () => {
 export type MailTab = "needs" | "fyi" | "handled";
 
 interface UIState {
-  /**
-   * True once the board's server has answered: mail is Logios, chat is the
-   * real Hermes, threads and machines are real. False means sample data.
-   */
+  /** The board supplied its first authenticated snapshot. */
   live: boolean;
+  overview?: LiveSnapshot["overview"];
+  lastSync?: number;
+  syncError: boolean;
+  refreshing: boolean;
+  reopenMail: (id: string) => Promise<void>;
   /** The first snapshot has been asked for and answered (or there is no server). */
   booted: boolean;
   /** Health of each data source (live mode). */
@@ -108,7 +109,7 @@ interface UIState {
   /** Phone only: the reader is pushed over the list. */
   readerOpen: boolean;
   hermesTyping: boolean;
-  /** Whether Hermes is writing a new briefing, or the last attempt failed. */
+  /** Whether Logios is creating a briefing, or the last attempt failed. */
   digestState: "idle" | "loading" | "error";
   toasts: Toast[];
 }
@@ -155,17 +156,18 @@ interface Actions {
   updateSubscription: (id: string, patch: Partial<Subscription>) => void;
   removeSubscription: (id: string) => void;
 
-  sendChat: (text: string) => void;
+  model: string;
+  sendChat: (text: string, images?: string[], model?: string) => void;
   clearChat: () => void;
 
-  /** Have Hermes go through the inbox again and rewrite the briefing (30 to 120 seconds). */
+  /** Refresh the briefing with current mail and service status. */
   refreshDigest: () => Promise<void>;
 
   toast: (message: string, undo?: () => void, link?: Toast["link"]) => void;
   dismissToast: (id: string) => void;
 
   /** Pull the latest state from the server. Resolves false when there is no server. */
-  refresh: () => Promise<boolean>;
+  refresh: (fresh?: boolean) => Promise<boolean>;
 }
 
 export type Store = Snapshot & UIState & Actions;
@@ -176,6 +178,7 @@ const snapshot = createSnapshot();
 let digestPending = false;
 
 /** Mails the user just resolved: keep them hidden until Logios catches up. */
+let latestRefresh = 0;
 const justResolved = new Map<string, number>();
 const HIDE_MS = 3 * 60e3;
 
@@ -194,6 +197,8 @@ export const useStore = create<Store>((set, get) => ({
   subscriptions: read(SUBS_KEY, snapshot.subscriptions),
 
   live: false,
+  syncError: false,
+  refreshing: false,
   booted: false,
   sources: {},
   mailCounts: null,
@@ -202,7 +207,7 @@ export const useStore = create<Store>((set, get) => ({
   paletteOpen: false,
   subscriptionsOpen: false,
   mailTab: "needs",
-  selectedMailId: "m1",
+  selectedMailId: null,
   readerOpen: false,
   hermesTyping: false,
   digestState: "idle",
@@ -230,6 +235,15 @@ export const useStore = create<Store>((set, get) => ({
   },
   setReaderOpen: (readerOpen) => set({ readerOpen }),
 
+  reopenMail: async (id) => {
+    try {
+      await api.setStatus([id], "open");
+      justResolved.delete(id);
+      if (await get().refresh()) get().openMail(id);
+    } catch {
+      get().toast("Could not reopen this message. Try again.");
+    }
+  },
   resolveMail: (id, state, message) => {
     const { mails, selectedMailId, live } = get();
     const mail = mails.find((m) => m.id === id);
@@ -244,15 +258,22 @@ export const useStore = create<Store>((set, get) => ({
     });
     if (live) {
       justResolved.set(id, Date.now());
-      api.setStatus([id], tifmailStatus[state]).catch((e: Error) => {
-        justResolved.delete(id);
-        set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, state: "open" } : m)) }));
-        get().toast(`Logios refused the change: ${e.message}`);
-      });
+      api
+        .setStatus([id], tifmailStatus[state])
+        .then(() => get().refresh())
+        .catch((e: Error) => {
+          justResolved.delete(id);
+          set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, state: "open" } : m)) }));
+          get().toast(`Logios refused the change: ${e.message}`);
+        });
     }
     get().toast(message, () => {
       justResolved.delete(id);
-      if (get().live) api.setStatus([id], "open").catch(() => {});
+      if (get().live)
+        api
+          .setStatus([id], "open")
+          .then(() => get().refresh())
+          .catch(() => get().toast("Could not undo this change."));
       set((s) => ({
         mails: s.mails.map((m) => (m.id === id ? { ...m, state: "open" } : m)),
         selectedMailId: id,
@@ -270,11 +291,22 @@ export const useStore = create<Store>((set, get) => ({
     }));
     if (get().live) {
       list.forEach((id) => justResolved.set(id, Date.now()));
-      api.setStatus(list, tifmailStatus[state]).catch((e: Error) => get().toast(`Logios refused the change: ${e.message}`));
+      api
+        .setStatus(list, tifmailStatus[state])
+        .then(() => get().refresh())
+        .catch(() => {
+          list.forEach((id) => justResolved.delete(id));
+          set((s) => ({ mails: s.mails.map((m) => (target.has(m.id) ? { ...m, state: "open" } : m)) }));
+          get().toast("Could not update these messages. Try again.");
+        });
     }
     get().toast(message, () => {
       list.forEach((id) => justResolved.delete(id));
-      if (get().live) api.setStatus(list, "open").catch(() => {});
+      if (get().live)
+        api
+          .setStatus(list, "open")
+          .then(() => get().refresh())
+          .catch(() => get().toast("Could not undo these changes."));
       set((s) => ({ mails: s.mails.map((m) => (target.has(m.id) ? { ...m, state: "open" } : m)) }));
     });
   },
@@ -317,7 +349,7 @@ export const useStore = create<Store>((set, get) => ({
     return run;
   },
   requestBrief: async (id) => {
-    if (!get().live) return;
+    if (!get().live || !get().overview?.mailModel) return;
     const mail = get().mails.find((m) => m.id === id);
     if (!mail || mail.briefState === "loading") return;
     const patch = (p: Partial<Mail>) => set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
@@ -352,6 +384,10 @@ export const useStore = create<Store>((set, get) => ({
   draftWithHermes: async (id, instruction) => {
     const mail = get().mails.find((m) => m.id === id);
     if (!mail || mail.drafting || !get().live) return;
+    if (!get().overview?.mailModel) {
+      get().toast("Choose a mail model in AI defaults first.");
+      return;
+    }
     const patch = (p: Partial<Mail>) => set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
     patch({ drafting: true });
     try {
@@ -369,7 +405,7 @@ export const useStore = create<Store>((set, get) => ({
       });
     } catch (e) {
       patch({ drafting: false });
-      get().toast(`Hermes couldn't write the reply: ${(e as Error).message}`);
+      get().toast(`Couldn’t draft a reply. Check AI defaults. ${(e as Error).message}`);
     }
   },
 
@@ -428,28 +464,20 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
-  sendChat: (text) => {
+  model: "",
+  sendChat: (text, images, model) => {
+    if (!get().live) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     const mine: ChatMessage = { id: uid(), role: "me", at: Date.now(), parts: [{ type: "text", text: trimmed }] };
     set((s) => ({ chat: [...s.chat, mine], hermesTyping: true, chatOpen: true }));
-
-    if (!get().live) {
-      // Sample data: canned replies.
-      window.setTimeout(() => {
-        const parts = replyTo(trimmed, get());
-        const reply: ChatMessage = { id: uid(), role: "hermes", at: Date.now(), parts };
-        set((s) => ({ chat: [...s.chat, reply], hermesTyping: false }));
-      }, 900);
-      return;
-    }
 
     // Live: stream the real Hermes as a named reply, so a dropped connection
     // or a reload picks it up again instead of losing it.
     const runId = `web-${uid()}${uid()}`;
     set((s) => ({ chat: s.chat.map((m) => (m.id === mine.id ? { ...m, runId } : m)) }));
     write(CHAT_KEY, get().chat.slice(-80));
-    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent));
+    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model));
   },
   clearChat: () => {
     chatEpoch += 1;
@@ -463,8 +491,7 @@ export const useStore = create<Store>((set, get) => ({
     if (get().digestState === "loading") return;
     set({ digestState: "loading" });
     if (!get().live) {
-      // Sample data: pretend to think, then stamp the same briefing as fresh.
-      window.setTimeout(() => set((s) => ({ digestState: "idle", digest: s.digest && { ...s.digest, at: Date.now() } })), 1600);
+      set({ digestState: "error" });
       return;
     }
     digestPending = true;
@@ -482,11 +509,15 @@ export const useStore = create<Store>((set, get) => ({
   toast: (message, undo, link) => set((s) => ({ toasts: [...s.toasts.slice(-2), { id: uid(), message, undo, link }] })),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  refresh: async () => {
+  refresh: async (fresh = false) => {
+    const request = ++latestRefresh;
+    set({ refreshing: true });
     let snap: LiveSnapshot;
     try {
-      snap = await api.snapshot();
+      snap = await api.snapshot(fresh);
+      if (request !== latestRefresh) return false;
     } catch {
+      if (request === latestRefresh) set({ syncError: true, refreshing: false });
       return false;
     }
     const s = get();
@@ -518,6 +549,10 @@ export const useStore = create<Store>((set, get) => ({
     const stillThere = s.selectedMailId && mails.some((m) => m.id === s.selectedMailId);
     set({
       live: true,
+      lastSync: Date.now(),
+      syncError: false,
+      refreshing: false,
+      overview: snap.overview,
       sources: snap.sources,
       mailCounts: snap.mailCounts,
       mails,
@@ -555,7 +590,14 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
   const patch = (fn: (m: ChatMessage) => ChatMessage) => {
     if (epoch !== chatEpoch) return;
     if (!find()) {
-      const reply: ChatMessage = { id: uid(), runId, role: "hermes", at: Date.now(), parts: [{ type: "text", text: "" }], streaming: true };
+      const reply: ChatMessage = {
+        id: uid(),
+        runId,
+        role: "hermes",
+        at: Date.now(),
+        parts: [{ type: "text", text: "" }],
+        streaming: true,
+      };
       set((s) => ({ chat: [...s.chat, reply], hermesTyping: false }));
     }
     set((s) => ({ chat: s.chat.map((m) => (m.role === "hermes" && m.runId === runId ? fn(m) : m)) }));
@@ -572,7 +614,7 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
       // A fresh reply with nothing yet keeps showing the dots.
       if (!find() && !e.text && !e.activity && !e.done) return;
       patch((m) => ({
-        ...withText(m, e.text || (e.done && !e.failed ? "Hermes sent no reply." : text(m))),
+        ...withText(m, e.text || (e.done && !e.failed ? "No reply received." : text(m))),
         activity: e.activity ?? undefined,
         error: !!e.failed,
       }));
@@ -582,7 +624,7 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
     .finally(() => {
       if (epoch !== chatEpoch) return;
       if (find()) patch((m) => ({ ...m, streaming: false, activity: undefined }));
-      set({ hermesTyping: false });
+      else set({ hermesTyping: false });
       write(CHAT_KEY, get().chat.slice(-80));
     });
 }
@@ -594,7 +636,10 @@ function resumeHermes() {
   const runId = last?.runId;
   // Older chats saved before replies had names: just stop the spinner.
   const stale = chat.some((m) => m.streaming && m.runId !== runId);
-  if (stale) useStore.setState((s) => ({ chat: s.chat.map((m) => (m.streaming && m.runId !== runId ? { ...m, streaming: false } : m)) }));
+  if (stale)
+    useStore.setState((s) => ({
+      chat: s.chat.map((m) => (m.streaming && m.runId !== runId ? { ...m, streaming: false } : m)),
+    }));
   if (!runId) return;
   const answered = chat.some((m) => m.role === "hermes" && m.runId === runId && !m.streaming);
   if (!answered) followHermes(runId, (onEvent) => followReply(runId, onEvent));
@@ -604,19 +649,21 @@ window.addEventListener("hashchange", () => useStore.setState({ route: routeFrom
 
 /** Connect to the board's server if there is one, then keep the data fresh. */
 export function startLiveSync() {
-  const tick = () => {
-    if (document.visibilityState === "visible") void useStore.getState().refresh();
+  const tick = async () => {
+    const store = useStore.getState();
+    if (document.hidden || store.refreshing) return;
+    await store.refresh();
+    useStore.setState({ booted: true });
   };
-  void useStore
-    .getState()
-    .refresh()
-    .catch(() => false)
-    .then((ok) => {
-      useStore.setState({ booted: true });
-      if (!ok) { window.setTimeout(startLiveSync, 5000); return; }
-      window.setInterval(tick, 20e3);
-      document.addEventListener("visibilitychange", tick);
-    });
+  void tick();
+  window.setInterval(() => {
+    if (useStore.getState().syncError) void tick();
+  }, 5000);
+  window.setInterval(() => {
+    if (!useStore.getState().syncError) void tick();
+  }, 20000);
+  document.addEventListener("visibilitychange", tick);
+  window.addEventListener("online", tick);
 }
 
 /* ---------------- Selectors ---------------- */

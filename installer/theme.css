@@ -1,0 +1,61 @@
+/* Generated from src/styles.css by scripts/installer_assets.mjs */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  /* Surfaces. The page is pure black; raised layers step up slightly. */
+  --color-bg: #000;
+  --color-raise: #0a0a0a;
+  --color-raise-2: #131313;
+  --color-raise-3: #1c1c1c;
+  /* Cards: a quiet grey panel on the black page that groups related content. */
+  --color-card: #101010;
+  --color-card-hover: #161616;
+
+  /* Hairlines */
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-2: rgb(255 255 255 / 0.14);
+
+  /* Text: four levels of white */
+  --color-t1: rgb(255 255 255 / 0.94);
+  --color-t2: rgb(255 255 255 / 0.62);
+  --color-t3: rgb(255 255 255 / 0.4);
+  --color-t4: rgb(255 255 255 / 0.24);
+
+  /* Interaction fills */
+  --color-hover: rgb(255 255 255 / 0.04);
+  --color-sel: rgb(255 255 255 / 0.07);
+  --color-fill: rgb(255 255 255 / 0.08);
+  --color-fill-2: rgb(255 255 255 / 0.13);
+
+  /* Status. Never used as decoration. */
+  --color-ok: #2fbf4a;
+  --color-warn: #fbb315;
+  --color-bad: #f0524f;
+
+  /* Type scale (px): 11 / 12 / 13 / 14 / 16 / 20 / 24 / 32 */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.0625rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.1875rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.3125rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.875rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2rem;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-pop: 0 16px 48px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.1);
+}

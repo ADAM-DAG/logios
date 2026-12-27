@@ -13,7 +13,8 @@ function lineFor(m: Machine) {
   const running = m.sessions?.filter((s) => s.status === "running").length ?? 0;
   if (running > 0) parts.push(`${running} running`);
   else if (sessions > 0) parts.push(`${sessions} session${sessions === 1 ? "" : "s"}, idle`);
-  else parts.push("Idle");
+  else if (m.sessions) parts.push("Idle");
+  else parts.push(m.os);
   const down = m.services?.filter((s) => s.status === "down").length ?? 0;
   if (down > 0) parts.push(`${down} service${down === 1 ? "" : "s"} down`);
   if (m.stats?.battery && !m.stats.battery.charging) parts.push(`battery ${m.stats.battery.percent}%`);

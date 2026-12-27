@@ -53,7 +53,7 @@ export interface Mail {
 
 export interface MailMessage {
   id: string;
-  kind: "incoming" | "outgoing" | "note";
+  kind: "incoming" | "outgoing" | "note" | "draft";
   sender: string;
   at: number;
   /** Plain text. */
@@ -85,6 +85,7 @@ export interface Digest {
 
 /** Mail Hermes dealt with on its own, grouped by kind. */
 export interface HandledGroup {
+  entries?: {id:string;from:string;subject:string;project:string}[];
   id: string;
   label: string;
   detail: string;

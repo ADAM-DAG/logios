@@ -1,3 +1,4 @@
+import { settings } from "@/lib/services";
 import { AnimatePresence, motion } from "motion/react";
 import { Archive, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronUp, Clock, PenLine } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -299,6 +300,7 @@ function SampleBody({ mail }: { mail: Mail }) {
 
 function LiveBody({ mail }: { mail: Mail }) {
   const { draft } = mail;
+  const model = useStore((s) => s.overview?.mailModel);
   const draftWithHermes = useStore((s) => s.draftWithHermes);
   const failed = useMailUi((u) => !!u.loadFailed[mail.id]);
   const loaded = !!mail.loaded;
@@ -307,7 +309,10 @@ function LiveBody({ mail }: { mail: Mail }) {
   return (
     <>
       <div className="mt-8">
-        <LiveBrief mail={mail} />
+        {model && <LiveBrief mail={mail} />}
+        <button className="mt-2 text-left text-xs text-t2 hover:text-t1 break-all" onClick={() => settings("models")}>
+          {model ? "Summaries and drafts · " + model : "Choose a model for summaries and drafts"} ↗
+        </button>
       </div>
 
       <div className="mt-4">
@@ -329,7 +334,7 @@ function LiveBody({ mail }: { mail: Mail }) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.08 } }}
             >
-              <Button
+              {model && <Button
                 variant="solid"
                 size="md"
                 data-action="draft-hermes"
@@ -337,9 +342,9 @@ function LiveBody({ mail }: { mail: Mail }) {
                 onClick={() => void draftWithHermes(mail.id)}
               >
                 {mail.drafting ? <Spinner size={12} className="border-black/20 border-t-black/80" /> : <Mark size={14} fill="currentColor" />}
-                {mail.drafting ? "Hermes is writing" : "Draft with Hermes"}
+                {mail.drafting ? "Writing a reply" : "Draft with AI"}
                 {!mail.drafting && <Kbd className="ml-0.5 bg-black/10 text-black/50">D</Kbd>}
-              </Button>
+              </Button>}
               <Button variant="soft" size="md" data-action="write-reply" onClick={() => writeReply(mail.id)}>
                 <PenLine size={15} strokeWidth={1.5} />
                 Write reply

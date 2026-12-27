@@ -1,14 +1,22 @@
 services:
   board:
+    networks: [default, apps]
     build: .
     restart: unless-stopped
     init: true
     ports: ["127.0.0.1:${LOGIOS_PORT:-8787}:8787"]
     volumes: [board:/state]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
+      LOGIOS_GITEA_PORT: ${LOGIOS_GITEA_PORT:-28787}
+      LOGIOS_KUMA_PORT: ${LOGIOS_KUMA_PORT:-28788}
+      LOGIOS_VIKUNJA_PORT: ${LOGIOS_VIKUNJA_PORT:-28789}
+      LOGIOS_HOMEASSISTANT_PORT: ${LOGIOS_HOMEASSISTANT_PORT:-28790}
+      N8N_PORT: ${LOGIOS_N8N_PORT:-5679}
       LOGIOS_SERVICES: ${COMPOSE_PROFILES:-}
       HERMES_KEY: ${LOGIOS_HERMES_KEY:-}
       SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
+      LOGIOS_PUSH_CONTACT: ${LOGIOS_PUSH_CONTACT:-}
       LOGIOS_ORIGIN: ${LOGIOS_ORIGIN:-}
     read_only: true
     tmpfs: [/tmp]
@@ -67,7 +75,79 @@ services:
     environment:
       SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
     cpus: 2
+  gitea:
+    networks: [apps]
+    profiles: [gitea]
+    image: docker.gitea.com/gitea:28.5.0-rootless@sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06
+    ports: ["127.0.0.1:${LOGIOS_GITEA_PORT:-28787}:3000"]
+    restart: unless-stopped
+    volumes: [git-data:/var/lib/gitea, git-config:/etc/gitea]
+    environment:
+      GITEA__server__ROOT_URL: http://gitea-${LOGIOS_GITEA_PORT:-28787}.localhost:${LOGIOS_GITEA_PORT:-28787}/
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__actions__ENABLED: "false"
+  kuma:
+    networks: [apps]
+    profiles: [kuma]
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
+    ports: ["127.0.0.1:${LOGIOS_KUMA_PORT:-28788}:3001"]
+    restart: unless-stopped
+    volumes: [kuma-data:/app/data]
+  tasks-init:
+    profiles: [vikunja]
+    image: node:24-bookworm-slim
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [tasks-db:/db, tasks-files:/files]
+    command: ["chown", "1000:1000", "/db", "/files"]
+  vikunja:
+    networks: [apps]
+    depends_on:
+      tasks-init:
+        condition: service_completed_successfully
+    profiles: [vikunja]
+    image: vikunja/vikunja:2.7.0@sha256:e2204a1c1c6a81e833c2b3a5442be182ca2335b54c2e7e37578cc3fe12a27cfc
+    ports: ["127.0.0.1:${LOGIOS_VIKUNJA_PORT:-28789}:3456"]
+    restart: unless-stopped
+    volumes: [tasks-db:/db, tasks-files:/app/vikunja/files]
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://vikunja-${LOGIOS_VIKUNJA_PORT:-28789}.localhost:${LOGIOS_VIKUNJA_PORT:-28789}/
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+      VIKUNJA_SERVICE_SECRET: ${LOGIOS_VIKUNJA_KEY:-}
+  homeassistant:
+    networks: [apps]
+    profiles: [homeassistant]
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    ports: ["127.0.0.1:${LOGIOS_HOMEASSISTANT_PORT:-28790}:8123"]
+    restart: unless-stopped
+    volumes: [home-config:/config]
+  restic:
+    profiles: [restic]
+    image: restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76
+    depends_on: [board]
+    network_mode: none
+    command: ["version"]
+    volumes: [snapshots:/repository]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  apps:
 volumes:
+  git-data:
+  git-config:
+  kuma-data:
+  tasks-db:
+  tasks-files:
+  home-config:
+  snapshots:
   board:
   models:
   agent:

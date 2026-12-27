@@ -1,3 +1,5 @@
+import { settings } from "@/lib/services";
+import { Square } from "lucide-react";
 import { AlertCircle, ArrowDown, Inbox, Mail, PenLine, RotateCw, SquarePen, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -133,7 +135,11 @@ function StreamingText({ text, streaming, activity }: { text: string; streaming:
         <Dots />
       ) : (
         !empty && (
-          <Markdown text={smooth.text} open={smooth.flowing} tail={smooth.flowing && !activity ? <Caret /> : undefined} />
+          <Markdown
+            text={smooth.text}
+            open={smooth.flowing}
+            tail={smooth.flowing && !activity ? <Caret /> : undefined}
+          />
         )
       )}
       <Activity label={streaming ? activity : undefined} hasText={!empty} />
@@ -196,8 +202,11 @@ function Time({ at, className }: { at: number; className?: string }) {
 }
 
 function Failed({ message }: { message: ChatMessage }) {
-  const raw = message.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
-  const reason = !raw || /failed to fetch|networkerror|load failed/i.test(raw) ? "Couldn't reach Hermes" : raw;
+  const raw = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join(" ")
+    .trim();
+  const reason = !raw || /failed to fetch|networkerror|load failed/i.test(raw) ? "Couldn't reach the assistant" : raw;
   return (
     <div className="flex h-6 items-center gap-2 text-sm" data-error>
       <AlertCircle size={14} strokeWidth={1.75} className="shrink-0 text-bad" aria-hidden />
@@ -296,7 +305,7 @@ function QueuedMessage({ item }: { item: Queued }) {
 
 function Dots() {
   return (
-    <div role="status" aria-label="Hermes is typing" data-typing className="flex h-[22px] items-center gap-[5px]">
+    <div role="status" aria-label="Assistant is typing" data-typing className="flex h-[22px] items-center gap-[5px]">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
@@ -415,7 +424,11 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
     >
       <Mark size={28} />
       <p className="mt-4 text-base text-t1">
-        {offline ? "Hermes can't be reached right now." : live ? "What would you like to work on?" : "Ask about mail, threads or limits."}
+        {offline
+          ? "The assistant is offline."
+          : live
+            ? "What would you like to work on?"
+            : "Ask about mail, threads or limits."}
       </p>
       <div className="-mx-2 mt-3 flex flex-col" role="list" aria-label="Start with">
         {items.map((c) => {
@@ -431,7 +444,12 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
               data-starter={c.label}
               className="group/s flex h-10 items-center gap-3 rounded-lg px-2 text-left text-sm text-t2 transition-colors duration-150 hover:bg-hover hover:text-t1 max-sm:h-11"
             >
-              <I size={16} strokeWidth={1.5} className="shrink-0 text-t3 transition-colors duration-150 group-hover/s:text-t2" aria-hidden />
+              <I
+                size={16}
+                strokeWidth={1.5}
+                className="shrink-0 text-t3 transition-colors duration-150 group-hover/s:text-t2"
+                aria-hidden
+              />
               <span className="min-w-0 flex-1 truncate">{live ? c.text : c.label}</span>
             </motion.button>
           );
@@ -443,12 +461,40 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
 
 /* ---------------- Panel ---------------- */
 
+const aiServices = ["hermes", "ollama", "compatible"];
+
 export default function ChatPanel() {
   const chat = useStore((s) => s.chat);
   const typing = useStore((s) => s.hermesTyping);
   const open = useStore((s) => s.chatOpen);
   const live = useStore((s) => s.live);
-  const offline = useStore((s) => s.live && s.sources.hermes?.ok === false);
+  const model = useStore((s) => s.model);
+  const chatStatus = useStore((s) => s.overview?.chatStatus);
+  const [hasVision, setHasVision] = useState(false);
+  const [defaults, setDefaults] = useState("AI defaults");
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  const connected = useStore((s) => s.overview?.services.some((x) => aiServices.includes(x.id)));
+  const needsModel = live && !model && (chatStatus === "unselected" || chatStatus === "off" || chatStatus === "unavailable");
+  const offline = useStore(
+    (s) =>
+      s.syncError || !s.overview?.services.some((x) => aiServices.includes(x.id) && x.status === "up"),
+  );
+  useEffect(() => {
+    if (!open || !connected) return;
+    const controller = new AbortController();
+    fetch("/api/chat/models", { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!Array.isArray(data.models)) return;
+        setModels(data.models);
+        setHasVision(data.models.some((m: { id: string }) => m.id === data.routes.vision));
+        const label = (id: string) =>
+          data.models.find((m: { id: string }) => m.id === id)?.label ?? (id === "off" ? "Off" : "Unavailable");
+        setDefaults("Chat · " + label(data.routes.chat) + " / Photos · " + label(data.routes.vision));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [open, connected, offline, chatStatus]);
   const setChatOpen = useStore((s) => s.setChatOpen);
   const queued = useQueue((q) => q.items);
   const phone = usePhone();
@@ -472,7 +518,9 @@ export default function ChatPanel() {
       ? "Typing"
       : offline
         ? "Offline"
-        : "Online";
+        : needsModel
+          ? "Choose a model"
+          : "Online";
   const lastMine = [...chat].reverse().find((m) => m.role === "me");
 
   // Messages present at mount render still; anything after springs in.
@@ -585,12 +633,12 @@ export default function ChatPanel() {
     <div className="flex h-full min-h-0 flex-col" data-chat-panel>
       <header className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-line pl-4 pr-2.5">
         <Mark size={20} />
-        <h2 className="text-base font-semibold">Hermes</h2>
+        <h2 className="text-base font-semibold">Chat</h2>
         <span className="flex items-center gap-1.5 text-xs text-t3" aria-live="polite" data-chat-status={status}>
           <span
             className={cn(
               "size-1.5 rounded-full transition-colors duration-150",
-              status === "Offline" ? "bg-bad" : "bg-ok",
+              status === "Offline" ? "bg-bad" : needsModel ? "bg-t3" : "bg-ok",
             )}
           />
           <AnimatePresence mode="wait" initial={false}>
@@ -606,10 +654,34 @@ export default function ChatPanel() {
           </AnimatePresence>
         </span>
         <div className="ml-auto flex items-center gap-0.5">
-          {live && chat.length > 0 && (
-            <IconButton label="New conversation" onClick={newConversation} data-new-conversation className="max-sm:size-10">
-              <SquarePen size={16} strokeWidth={1.5} />
+          {(typing || streaming) && lastMine?.runId ? (
+            <IconButton
+              label="Stop reply"
+              onClick={async () => {
+                try {
+                  const response = await fetch("/api/chat/runs/" + encodeURIComponent(lastMine.runId!) + "/stop", {
+                    method: "POST",
+                  });
+                  if (!response.ok) throw Error();
+                } catch {
+                  useStore.getState().toast("Could not stop the reply.");
+                }
+              }}
+            >
+              <Square size={14} fill="currentColor" />
             </IconButton>
+          ) : (
+            live &&
+            chat.length > 0 && (
+              <IconButton
+                label="New conversation"
+                onClick={newConversation}
+                data-new-conversation
+                className="max-sm:size-10"
+              >
+                <SquarePen size={16} strokeWidth={1.5} />
+              </IconButton>
+            )
           )}
           <IconButton label="Close" shortcut="⌘J" onClick={() => setChatOpen(false)} className="max-sm:size-10">
             <X size={16} strokeWidth={1.5} />
@@ -630,7 +702,7 @@ export default function ChatPanel() {
           aria-relevant="additions"
         >
           <div ref={content} className="flex min-h-full flex-col justify-end px-4 pb-4 pt-5">
-            {empty && <Empty onFill={fill} offline={offline} />}
+            {empty && connected && !offline && !needsModel && <Empty onFill={fill} offline={offline} />}
             {chat.map((m, i) => {
               const prev = chat[i - 1];
               const gap = !prev || m.at - prev.at > HOUR;
@@ -686,8 +758,55 @@ export default function ChatPanel() {
       </div>
 
       <div className="shrink-0">
-        {!empty && <Chips onFill={fill} />}
-        <Composer ref={composer} phone={phone} offline={offline} />
+        {offline && connected && (
+          <button className="block text-sm px-4 py-2 text-warn" onClick={() => settings()}>
+            Chat unavailable · Check services
+          </button>
+        )}
+        {needsModel && connected && !offline && (
+          <button className="block text-left text-sm px-4 py-2 text-t2 hover:text-t1" onClick={() => settings("models")}>
+            {chatStatus === "unavailable" ? "Chat model unavailable" : "No chat model selected"} · <span className="underline">Open AI defaults</span>
+          </button>
+        )}
+        {!connected && (
+          <div className="p-4 mx-3 mb-4 rounded-xl border border-line bg-card">
+            <Mark size={22} />
+            <p className="mt-4 mb-2 font-medium">Connect a chat model</p>
+            <p className="text-sm text-t2 mb-4">
+              Connect Hermes, Ollama or an OpenAI-compatible server in Services. You can still attach a photo or transcribe
+              audio before sending.
+            </p>
+            <button
+              onClick={() => settings("models")}
+              className="rounded-md bg-white text-black py-2 px-3 text-sm font-medium"
+            >
+              Open services
+            </button>
+          </div>
+        )}
+        {models.length > 0 && (
+          <div className="px-4 pb-2 flex gap-2 items-center text-xs text-t2">
+            <label htmlFor="chat-model">Model</label>
+            <select
+              id="chat-model"
+              aria-label="Chat model"
+              className="min-w-0 max-w-[75%] text-ellipsis p-1 bg-card text-t1 rounded-md"
+              value={model}
+              onChange={(event) => useStore.setState({ model: event.target.value })}
+            >
+              <option value="">{defaults}</option>
+              {model && !models.some(m => m.id === model) && <option value={model} disabled>Unavailable</option>}
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="underline ml-auto" onClick={()=>settings("models")}>Defaults</button>
+          </div>
+        )}
+        {!empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
+        <Composer ref={composer} phone={phone} offline={offline} needsModel={needsModel} hasVision={hasVision} />
       </div>
     </div>
   );

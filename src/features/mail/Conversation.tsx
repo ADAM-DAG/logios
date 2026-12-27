@@ -24,7 +24,7 @@ const reveal = {
  * Message text comes from strangers: it is only ever rendered as text, and
  * links in it stay plain text.
  */
-export function Conversation({ mail, messages }: { mail: Mail; messages: MailMessage[] }) {
+export function Conversation({ mail, messages }: { mail: Pick<Mail, "from" | "service">; messages: MailMessage[] }) {
   const key = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) if (messages[i].kind === "incoming") return i;
     return messages.length - 1;
@@ -71,13 +71,7 @@ export function Conversation({ mail, messages }: { mail: Mail; messages: MailMes
             animate={reveal.animate}
             className={cn("overflow-hidden", i > 0 && "border-t border-line")}
           >
-            <Message
-              message={m}
-              mail={mail}
-              open={open.has(m.id)}
-              onToggle={() => toggle(m.id)}
-              last={i === messages.length - 1}
-            />
+            <Message message={m} mail={mail} open={open.has(m.id)} onToggle={() => toggle(m.id)} last={i === messages.length - 1} />
           </motion.div>
         );
       })}
@@ -93,14 +87,14 @@ function Message({
   last,
 }: {
   message: MailMessage;
-  mail: Mail;
+  mail: Pick<Mail, "from" | "service">;
   open: boolean;
   onToggle: () => void;
   last: boolean;
 }) {
   const mine = m.kind === "outgoing";
   const note = m.kind === "note";
-  const name = mine ? "You" : m.sender || mail.from;
+  const name = m.sender || (mine ? "You" : note ? "Internal" : m.kind === "draft" ? "Draft" : mail.from);
 
   return (
     <div data-message={m.id} data-kind={m.kind} className={cn(mine && "bg-white/[0.025]")}>
@@ -115,8 +109,9 @@ function Message({
       >
         <MessageAvatar kind={m.kind} name={name} service={!mine && !note && mail.service && m.sender === mail.from} />
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className={cn("shrink-0 text-sm font-medium", note ? "text-t3" : "text-t1")}>
+          <span className={cn("truncate min-w-0 text-sm font-medium", note ? "text-t3" : "text-t1")}>
             {name}
+            {m.kind === "draft" && <span className="text-warn"> · Unsent draft</span>}
             {note && <span className="font-normal text-t3"> · Note</span>}
           </span>
           {!open && <span className="min-w-0 truncate text-sm text-t3">{preview(m.text)}</span>}
@@ -126,11 +121,7 @@ function Message({
       <AnimatePresence initial={false}>
         {open && (
           <motion.div {...reveal} className="overflow-hidden">
-            <MessageText
-              text={m.text}
-              muted={note}
-              className={cn("pl-14 pr-5 max-sm:pl-4 max-sm:pr-4", last ? "pb-5" : "pb-4")}
-            />
+            <MessageText text={m.text} muted={note} className={cn("pl-14 pr-5 max-sm:pl-4 max-sm:pr-4", last ? "pb-5" : "pb-4")} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -140,19 +131,11 @@ function Message({
 
 function MessageAvatar({ kind, name, service }: { kind: MailMessage["kind"]; name: string; service?: boolean }) {
   if (kind === "note") {
-    return (
-      <span
-        className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-line-2"
-        aria-hidden
-      />
-    );
+    return <span className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-line-2" aria-hidden />;
   }
   if (kind === "outgoing") {
     return (
-      <span
-        aria-hidden
-        className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-[9px] font-semibold text-black"
-      >
+      <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-[9px] font-semibold text-black">
         You
       </span>
     );
@@ -165,12 +148,7 @@ function MessageText({ text, muted, className }: { text: string; muted?: boolean
   const [showQuoted, setShowQuoted] = useState(false);
   return (
     <div className={className}>
-      <p
-        className={cn(
-          "whitespace-pre-wrap break-words text-base leading-[1.65] [overflow-wrap:anywhere]",
-          muted ? "text-t3" : "text-t2",
-        )}
-      >
+      <p className={cn("whitespace-pre-wrap break-words text-base leading-[1.65] [overflow-wrap:anywhere]", muted ? "text-t3" : "text-t2")}>
         {main || " "}
       </p>
       {quoted && (
@@ -206,10 +184,7 @@ function MessageText({ text, muted, className }: { text: string; muted?: boolean
 export function ConversationSkeleton() {
   return (
     <Card data-conversation-loading aria-busy="true" aria-label="Loading the conversation" className="max-sm:p-4">
-      <motion.div
-        animate={{ opacity: [0.55, 1, 0.55] }}
-        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-      >
+      <motion.div animate={{ opacity: [0.55, 1, 0.55] }} transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}>
         <div className="flex items-center gap-3">
           <span className="size-6 rounded-full bg-fill" />
           <span className="h-2.5 w-28 rounded-full bg-fill" />

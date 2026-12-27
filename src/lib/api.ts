@@ -6,6 +6,7 @@ import type {
   Mail,
   MailMessage,
   ProjectUsage,
+  Service,
   SourceId,
   SourceState,
   Subscription,
@@ -19,10 +20,34 @@ import type {
  * `vite dev` on a laptop) every call fails and the app stays on sample data.
  */
 
+export type HistorySummary = {total:number;messages:number;files:number;missing:number;at:number};
+export type ConnectionRow = {
+  at?: number;
+  title: string;
+  note?: string;
+  href?: string;
+  due?: number;
+  value?: string;
+  warning?: boolean;
+};
+export type ConnectionPanel = { shortcut?: boolean; name: string; href?: string; checkedAt: number; rows: ConnectionRow[] };
+export interface Overview {
+  apps?: { id: string; name: string; url?: string; latest?: number; volumes?: number }[];
+  panels?: Record<string, ConnectionPanel>;
+  history?: HistorySummary|null;
+  mailModel?: string | null;
+  chatStatus?: "off" | "unselected" | "unavailable" | "untested" | "tested";
+  reports: boolean;
+  n8nPort?: number;
+  schedule: { times: string[]; zone: string };
+  services: (Service & { partial?: boolean; launchUrl?: string })[];
+  samples: { at: number; up: Record<string, boolean> }[];
+}
 export interface LiveSnapshot {
+  overview: Overview;
   generatedAt: number;
   digest: Digest | null;
-  /** Hermes is writing a new briefing right now. */
+  /** Logios is creating a briefing right now. */
   digestRunning: boolean;
   mails: Mail[];
   handled: HandledGroup[];
@@ -70,16 +95,16 @@ const post = <T>(path: string, body?: unknown) =>
   json<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
-  snapshot: () => json<LiveSnapshot>("/api/snapshot"),
+  snapshot: (fresh = false) => json<LiveSnapshot>(fresh ? "/api/snapshot?fresh=1" : "/api/snapshot", { signal: AbortSignal.timeout(25000) }),
   mail: (id: string) => json<MailDetail>(`/api/mail/${id}`),
-  /** Ask Hermes to read the conversation. Slow (10 to 60 seconds). */
+  /** Ask Logios to read the conversation. Slow (10 to 60 seconds). */
   brief: (id: string) => post<MailDetail>(`/api/mail/${id}/brief`),
-  /** Have Hermes go through the inbox and say what matters. Slow (30 to 120 seconds). */
+  /** Refresh the briefing. */
   digest: () => post<Digest>("/api/digest"),
   /** Have Hermes write the reply now, optionally following an instruction or revising a draft. */
   writeDraft: (id: string, instruction?: string, current?: string) =>
     post<MailDetail>(`/api/mail/${id}/write`, { instruction, current }),
-  /** Logios statuses: open (needs Sam), waiting (on the other side), done. */
+  /** Logios statuses: open (needs a response), waiting (on the other side), done. */
   setStatus: (ids: string[], status: "open" | "waiting" | "done") =>
     post<{ ok: boolean }>("/api/mail/status", { ids, status }),
   /** Hand a reply to Logios as a draft. Nothing is sent from the board. */
@@ -93,7 +118,14 @@ export type ChatEvent =
   | { type: "activity"; label: string }
   | { type: "error"; message: string }
   /** Where the reply is right now: the first event of every connection, and the last. */
-  | { type: "state" | "done"; text?: string; activity?: string | null; done?: boolean; failed?: boolean; stopped?: boolean };
+  | {
+      type: "state" | "done";
+      text?: string;
+      activity?: string | null;
+      done?: boolean;
+      failed?: boolean;
+      stopped?: boolean;
+    };
 
 /** The server no longer knows this reply (it restarted mid-reply, or the reply is too old). */
 export class LostReply extends Error {}
@@ -149,28 +181,34 @@ export async function followReply(runId: string, onEvent: (e: ChatEvent) => void
       } else if (res.status === 404 && !open) {
         throw new LostReply("This reply was lost. Try again.");
       } else if (res.status < 500) {
-        throw new LostReply(`Hermes did not answer (${res.status}).`);
+        throw new LostReply(`The assistant did not answer (${res.status}).`);
       } else {
-        throw new Error(`Hermes did not answer (${res.status}).`);
+        throw new Error(`The assistant did not answer (${res.status}).`);
       }
     } catch (e) {
       if (e instanceof LostReply) throw e;
       // The board is restarting or the network dropped. Starting the same
       // reply twice is safe: the server treats it as a reconnect.
-      if (++failures > 8) throw new Error("Hermes isn't reachable right now.");
+      if (++failures > 8) throw new Error("The assistant isn't reachable right now.");
     }
     await wait(Math.min(1000 * 2 ** failures, 15e3));
   }
 }
 
 /** Send a message to Hermes as a named reply and stream it. */
-export function streamChat(text: string, runId: string, onEvent: (e: ChatEvent) => void) {
+export function streamChat(
+  text: string,
+  runId: string,
+  onEvent: (e: ChatEvent) => void,
+  images?: string[],
+  model?: string,
+) {
   return followReply(runId, onEvent, () =>
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // quiet: the board shows the end itself; the phone isn't told about it.
-      body: JSON.stringify({ text, id: runId, quiet: true }),
+      body: JSON.stringify({ text, id: runId, quiet: true, images, model: model || undefined }),
     }),
   );
 }

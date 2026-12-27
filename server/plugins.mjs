@@ -1,7 +1,16 @@
+import { apps, localConnection, endpoint } from "./apps.mjs";
+import { cardId, provider, customId, cardName } from "./providers.mjs";
+import {
+  connections,
+  connectionSettings,
+  inspectConnection,
+} from "./connections.mjs";
+import { overview, handledMail } from "./overview.mjs";
+import { collect } from "./mail.mjs";
 import os from "node:os";
 import { readFileSync, statfsSync } from "node:fs";
-import { home, state } from "./state.mjs";
-import { readThreads } from "./t3.mjs";
+import { home, state, read } from "./state.mjs";
+import { localReport, mergeLimits } from "./telemetry.mjs";
 
 const profiles = process.env.LOGIOS_SERVICES?.split(",") ?? [];
 export const managed = {};
@@ -19,18 +28,34 @@ if (profiles.includes("voice"))
     secret: process.env.SPEECH_KEY,
   };
 export const plugins = {
-  hermes: { name: "Hermes", path: "/health", detail: "Agent chat and replies" },
+  hermes: {
+    name: "Hermes",
+    path: "/v1/models",
+    detail: "Use your agent and its provider",
+  },
   ollama: {
     name: "Ollama",
     path: "/api/tags",
     detail: "Local language models",
   },
+  compatible: {
+    name: "OpenAI-compatible",
+    path: "/models",
+    detail: "LM Studio, llama.cpp or a hosted API",
+  },
   n8n: { name: "n8n", path: "/healthz", detail: "Workflow automation" },
   speech: { name: "Dictation", path: "/health", detail: "Speech to text" },
   mail: { name: "Mail", detail: "Read your inbox over IMAP" },
+  ...connections,
 };
+export const serviceIds = () => [
+  ...Object.keys(plugins),
+  ...Object.keys(state.plugins).filter(customId),
+];
 export const config = (id) => state.plugins[id] ?? managed[id];
 export function validate(id, input) {
+  if (cardId(id))
+    return localConnection(apps, id, connectionSettings(id, input));
   if (!Object.hasOwn(plugins, id)) throw Error();
   const secret = String(input.secret || "");
   if (id === "mail") {
@@ -49,41 +74,100 @@ export function validate(id, input) {
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== "/"
+    (id !== "compatible" &&
+      url.pathname !== "/" &&
+      !(id === "hermes" && /^\/p\/[a-z0-9_-]+\/?$/i.test(url.pathname)))
   )
     throw Error();
   if (
     url.protocol !== "https:" &&
     !(
       url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+        (["ollama", "hermes", "compatible"].includes(id) &&
+          url.hostname === "host.docker.internal"))
     )
   )
     throw Error();
-  return { url: url.origin, secret };
+  const base = url.pathname.replace(/\/+$/, "");
+  return {
+    url: url.origin + (base || (id === "compatible" ? "/v1" : "")),
+    secret,
+  };
 }
 export function request(id, path, init = {}, settings = config(id)) {
   const headers = { ...init.headers };
-  if (settings.secret)
-    headers[id === "n8n" ? "X-N8N-API-KEY" : "Authorization"] =
-      id === "n8n" ? settings.secret : "Bearer " + settings.secret;
-  return fetch(settings.url + path, {
+  if (settings.secret) {
+    if (id === "n8n") headers["X-N8N-API-KEY"] = settings.secret;
+    else if (id === "proxmox")
+      headers.Authorization =
+        "PVEAPIToken=" + settings.tokenId + "=" + settings.secret;
+    else if (settings.auth === "api-key")
+      headers["X-API-Key"] = settings.secret;
+    else
+      headers.Authorization =
+        (id === "gitea" || settings.auth === "token" ? "token " : "Bearer ") +
+        settings.secret;
+  }
+  return fetch(endpoint(apps, id, settings) + path, {
     ...init,
     headers,
     redirect: "error",
     signal: init.signal ?? AbortSignal.timeout(4500),
   });
 }
-export async function inspect(id, settings = config(id)) {
-  const { name, path, detail } = plugins[id];
+export async function inspect(id, settings = config(id), fresh = false) {
+  const { name, path, detail } = plugins[provider(id)];
+  const backup =
+    id === "restic" && apps.restic ? read("stack-backup", null) : null;
   const info = {
     id,
-    name,
+    name: customId(id) ? cardName(id, settings) : name,
     detail,
     managed: !!managed[id] && !state.plugins[id],
     status: "unknown",
+    ...(Object.hasOwn(apps, id)
+      ? {
+          installed: {
+            url: apps[id].url,
+            latest:
+              backup?.latest ??
+              (id === "restic"
+                ? read("dashboard-backup", {})?.latest
+                : undefined),
+            volumes: backup?.volumes,
+          },
+        }
+      : {}),
   };
+  if (id === "mail" && (!settings || settings === state.plugins.mail)) {
+    const { mailboxes } = await collect();
+    const count = mailboxes.filter((m) => m.online).length;
+    return {
+      ...info,
+      mailboxes,
+      status: !mailboxes.length ? "unknown" : count ? "up" : "down",
+      detail: mailboxes.length
+        ? count + " of " + mailboxes.length + " inboxes online"
+        : detail,
+    };
+  }
   if (!settings) return info;
+  if (settings.localApp && !apps[id])
+    return {
+      ...info,
+      paused: true,
+      detail: "Stopped in setup. Select the app again to resume checks.",
+    };
+  if (cardId(id)) {
+    return {
+      ...info,
+      ...(settings.localApp && settings.url === apps[id]?.url
+        ? { launchUrl: apps[id].url }
+        : {}),
+      ...(await inspectConnection(id, settings, request, fresh)),
+    };
+  }
   const start = Date.now();
   try {
     if (id === "mail") {
@@ -92,10 +176,32 @@ export async function inspect(id, settings = config(id)) {
     } else {
       const res = await request(id, path, {}, settings);
       if (!res.ok) throw Error();
-      if (id === "ollama") {
-        const { models } = await res.json();
+      if (["ollama", "hermes", "compatible"].includes(id)) {
+        const data = await res.json();
+        const names =
+          id === "ollama"
+            ? data.models.map((m) => m.name)
+            : data.data.map((m) => m.id);
+        info.models = [
+          ...new Set(
+            names.filter(
+              (name) =>
+                typeof name === "string" &&
+                /^[^\s\x00-\x1f]{1,256}$/.test(name) &&
+                (!settings.secret || !name.includes(settings.secret)),
+            ),
+          ),
+        ];
+        if (!info.models.length && id !== "ollama") throw Error();
         info.detail =
-          models.map((m) => m.name).join(", ") || "No models installed";
+          id === "hermes"
+            ? "Gateway reachable" +
+              (info.models.length > 1
+                ? " + " + (info.models.length - 1) + " routes"
+                : "")
+            : info.models.length > 3
+              ? info.models.length + " models available"
+              : info.models.join(", ") || "No models installed";
       } else if (id === "n8n" && settings.secret) {
         const list = await request(
           id,
@@ -107,18 +213,25 @@ export async function inspect(id, settings = config(id)) {
         const flows = (await list.json()).data;
         info.detail =
           flows.filter((f) => f.active).length + " active workflows";
-      } else await res.body?.cancel();
+      } else {
+        if (id === "n8n") {
+          info.needsKey = true;
+          info.detail = "Editor reachable · API key missing";
+        }
+        await res.body?.cancel();
+      }
     }
     return { ...info, status: "up", latencyMs: Date.now() - start };
   } catch {
     return { ...info, status: "down" };
   }
 }
-export const services = () =>
-  Promise.all(Object.keys(plugins).map((id) => inspect(id)));
+export const services = (fresh = false) =>
+  Promise.all(serviceIds().map((id) => inspect(id, config(id), fresh)));
 // Sample across requests. Load average also includes tasks waiting for CPU or I/O.
 function cpuTimes() {
-  let total = 0, idle = 0;
+  let total = 0,
+    idle = 0;
   for (const { times } of os.cpus()) {
     total += times.user + times.nice + times.sys + times.idle + times.irq;
     idle += times.idle;
@@ -130,13 +243,20 @@ let cpuFraction;
 function measureCpu() {
   const next = cpuTimes();
   const elapsed = next.total - previous.total;
-  if (elapsed > 0) cpuFraction = Math.max(0, Math.min(1, 1 - (next.idle - previous.idle) / elapsed));
+  if (elapsed > 0)
+    cpuFraction = Math.max(
+      0,
+      Math.min(1, 1 - (next.idle - previous.idle) / elapsed),
+    );
   previous = next;
 }
 setInterval(measureCpu, 3000).unref();
 
-export async function snapshot() {
-  const checks = await services();
+export async function snapshot(probes) {
+  const results = probes ?? (await services());
+  const checks = results
+    .filter((x) => !x.shortcut)
+    .map(({ models, panel, incomplete, ...item }) => item);
   const now = Date.now();
   const sources = {};
   for (const id of ["mail", "hermes", "t3", "mac", "tailscale"]) {
@@ -149,12 +269,50 @@ export async function snapshot() {
         : {}),
     };
   }
+  const reports = !!(process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT);
+  const mail = checks.find((x) => x.id === "mail");
+  if (mail.status === "unknown")
+    sources.mail = { ok: false, at: now, message: "Mail is not connected" };
+  if (mail.mailboxes?.some((m) => !m.online))
+    sources.mail = { ok: false, at: now, message: mail.detail };
+  const context = overview(checks, now, {
+    apps: results
+      .filter((x) => x.installed && !x.launchUrl)
+      .map((x) => ({ id: x.id, name: x.name, ...x.installed })),
+    reports,
+    panels: Object.fromEntries(
+      results
+        .filter((x) => x.panel && !state.hiddenCards?.includes(x.id))
+        .map((x) => [
+          x.id,
+          {
+            ...x.panel,
+            checkedAt: x.checkedAt,
+            name: x.name,
+            shortcut: x.shortcut,
+          },
+        ]),
+    ),
+    schedule: state.schedule ?? { times: [], zone: "UTC" },
+    n8nPort:
+      managed.n8n && config("n8n")?.url === managed.n8n.url
+        ? Number(process.env.N8N_PORT || 5679)
+        : undefined,
+  });
+  let detected = [],
+    peers = [],
+    projects = [];
   let code = { threads: [], startedToday: 0, settledTotal: 0 };
   if (process.env.LOGIOS_T3_DIR || process.env.LOGIOS_T3_REPORT) {
     try {
       const report = process.env.LOGIOS_T3_REPORT
         ? JSON.parse(readFileSync(process.env.LOGIOS_T3_REPORT, "utf8"))
-        : readThreads(process.env.LOGIOS_T3_DIR, "server");
+        : localReport(process.env.LOGIOS_T3_DIR);
+      detected = report.limits ?? [];
+      projects = report.projects ?? [];
+      peers = report.peers ?? [];
+      if (report.tailnetError) sources.tailscale.ok = false;
+      if (report.codeAvailable === false) sources.t3.ok = false;
       if (report.at && now - report.at > 300000)
         sources.t3 = {
           ok: false,
@@ -167,13 +325,21 @@ export async function snapshot() {
         startedToday,
         settledTotal,
         usage: Array.from({ length: 14 }, (_, index) => {
-          const date = new Date(now);
-          date.setDate(date.getDate() + index - 13);
-          date.setHours(0, 0, 0, 0);
+          // Group by the reporter's midnight even when Docker runs in UTC.
+          const stamp =
+            (report.midnight ?? new Date(now).setHours(0, 0, 0, 0)) +
+            (index - 13) * 86400000;
+          const byDay = (data) =>
+            Object.entries(data ?? {}).find(
+              ([key]) => Math.abs(Number(key) - stamp) < 43200000,
+            );
+          const starts = byDay(startedByDay),
+            totals = byDay(report.totals);
+          const date = Number(starts?.[0] ?? totals?.[0] ?? stamp);
           return {
             date: +date,
-            threadsStarted: startedByDay[+date] ?? 0,
-            tokens: {},
+            threadsStarted: starts?.[1] ?? 0,
+            tokens: totals?.[1] ?? {},
           };
         }),
       };
@@ -203,32 +369,33 @@ export async function snapshot() {
     ip: "",
     online: true,
     stats,
-    services: checks.filter((x) => x.status !== "unknown"),
+    services: checks
+      .filter((x) => x.status !== "unknown")
+      .map(({ mailboxes, ...service }) => service),
   };
-  const { inbox } = await import("./mail.mjs");
-  const all =
-    config("mail") && sources.mail.ok ? await inbox(config("mail")) : [];
+  const { rows: all } = await collect();
   const mails = all.filter(
     (m) => !state.status[m.id] || state.status[m.id] === "open",
   );
   const needs = mails.filter((m) => m.bucket === "needs").length;
   return {
     generatedAt: now,
+    overview: context,
     usage: [],
     ...code,
-    machines: [machine],
-    subscriptions: state.subscriptions,
+    machines: [machine, ...peers],
+    subscriptions: mergeLimits(state.subscriptions, detected),
     sources,
-    projects: [],
+    projects,
     mails,
     drafts: Object.values(state.drafts),
     mailCounts: { needs, fyi: mails.length - needs },
     mailTotalToday: all.filter(
       (m) => m.receivedAt >= new Date().setHours(0, 0, 0, 0),
     ).length,
-    handled: [],
+    handled: handledMail(all, state.status),
     digest: state.digest ?? null,
     digestRunning: false,
-    feed: [],
+    feed: state.feed ?? [],
   };
 }

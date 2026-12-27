@@ -1,3 +1,5 @@
+import { generateVAPIDKeys } from "web-push";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -13,6 +15,7 @@ test("private install, login, connectors, media, persistent state and revocation
     res.end(
       JSON.stringify({
         ok: true,
+        data: [{ id: "hermes-agent" }],
         text: "test audio",
         choices: [{ message: { content: "test reply" } }],
       }),
@@ -57,6 +60,37 @@ test("private install, login, connectors, media, persistent state and revocation
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie };
   assert.equal((await api("snapshot")).status, 401);
+  assert.equal((await api("push/web")).status, 401);
+  const pushConfig = async () => (await api("push/web", { headers })).json();
+  const { publicKey } = await pushConfig();
+  assert.deepEqual(await pushConfig(), { publicKey, enabled: false, count: 0 });
+  const registered = await api("push/web", {
+    headers,
+    method: "PUT",
+    body: JSON.stringify({
+      publicKey,
+      subscription: {
+        endpoint: "https://web.push.apple.com/test",
+        keys: {
+          auth: randomBytes(16).toString("base64url"),
+          p256dh: generateVAPIDKeys().publicKey,
+        },
+      },
+    }),
+  });
+  assert.equal(registered.status, 200);
+  assert.equal((await pushConfig()).count, 1);
+  const browser = registered.headers.get("set-cookie").split(";")[0];
+  assert.equal(
+    (
+      await api("logout", {
+        method: "POST",
+        headers: { cookie: cookie + "; " + browser },
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await pushConfig()).count, 0);
   assert.equal(
     (
       await api("services", {
@@ -64,6 +98,86 @@ test("private install, login, connectors, media, persistent state and revocation
       })
     ).status,
     403,
+  );
+  const ticket = execFileSync(process.execPath, ["server/key.mjs", "ticket"], {
+    env,
+    encoding: "utf8",
+  }).trim();
+  const redeem = () =>
+    api("login", { method: "POST", body: JSON.stringify({ ticket }) });
+  assert.equal((await redeem()).status, 200);
+  assert.equal((await redeem()).status, 401);
+  const write = (path, data, method = "PUT") =>
+    api(path, { method, headers, body: JSON.stringify(data) });
+  assert.equal(
+    (await write("schedule", { times: ["25:03"], zone: "UTC" })).status,
+    400,
+  );
+  assert.equal(
+    (await write("schedule", { times: ["08:30"], zone: "Europe/Amsterdam" }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await write(
+        "push/widgets/register",
+        { token: "a".repeat(64), env: "sandbox" },
+        "POST",
+      )
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await write("widgets/demo", {
+        title: "Note",
+        html: '<script>unsafe()</script><h1 onclick="unsafe()">Focus</h1><p>One thing</p>',
+      })
+    ).status,
+    200,
+  );
+  const preview = await write(
+    "widgets/preview",
+    { html: "Title", size: "small", scheme: "light" },
+    "POST",
+  );
+  assert.equal(preview.headers.get("content-type"), "image/png");
+  assert.equal(Buffer.from(await preview.arrayBuffer()).readUInt32BE(16), 510);
+  assert.equal(
+    (await write("widgets/preview", { html: "   ", size: "small" }, "POST"))
+      .status,
+    400,
+  );
+  const page = await (await api("widgets/demo/page", { headers })).text();
+  assert.match(page, /Focus/);
+  assert.doesNotMatch(page, /unsafe|script|onclick/);
+  const png = Buffer.from(
+    await (
+      await api("widgets/demo/image?family=medium", { headers })
+    ).arrayBuffer(),
+  );
+  assert.equal(png.toString("ascii", 1, 4), "PNG");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1092, 510]);
+  assert.equal(
+    (await write("home/widgets", { items: [{ id: "demo", size: "large" }] }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await write("home/widgets", { items: [{ id: "gone", size: "small" }] }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (
+      await write(
+        "chat",
+        { id: "test-media", text: "photo", images: ["https://example.org"] },
+        "POST",
+      )
+    ).status,
+    400,
   );
   const put = (id, data) =>
     api("services/" + id, {
@@ -115,12 +229,30 @@ test("private install, login, connectors, media, persistent state and revocation
   child.kill();
   await once(child, "exit");
   await start();
+  assert.equal((await pushConfig()).publicKey, publicKey);
   assert.equal((await (await api("services", { headers })).json()).ready, true);
+  assert.equal(
+    (await (await api("widgets", { headers })).json()).home[0].size,
+    "large",
+  );
+  assert.equal(
+    (await (await api("services", { headers })).json()).preferences.schedule
+      .times[0],
+    "08:30",
+  );
   execFileSync(process.execPath, ["server/key.mjs", "rotate"], {
     env,
     stdio: "ignore",
   });
   assert.equal((await api("snapshot", { headers })).status, 401);
+  const renewed = execFileSync(process.execPath, ["server/key.mjs"], {
+    env,
+    encoding: "utf8",
+  }).trim();
+  const updated = await api("push/web", {
+    headers: { authorization: "Bearer " + renewed },
+  });
+  assert.notEqual((await updated.json()).publicKey, publicKey);
   assert.equal(
     (await api("snapshot", { headers: { authorization: "Bearer " + key } }))
       .status,
@@ -182,6 +314,26 @@ test("T3 report reads thread metadata without including payloads or workspace pa
     INSERT INTO orchestration_v2_projection_runs VALUES('id','running',1);
   `);
   db.close();
+  const { writeFileSync } = await import("node:fs");
+  mkdirSync(join(dir, "caches"));
+  writeFileSync(
+    join(dir, "caches/codex.json"),
+    JSON.stringify({
+      enabled: true,
+      auth: { status: "authenticated", label: "Pro not-for-export" },
+      usageLimits: {
+        checkedAt: new Date(),
+        windows: [{ id: "week", usedPercent: 35 }],
+      },
+    }),
+  );
+  const row = [Date.now(), 0, 0, 10, 0, 5, 2, 0, "event"];
+  writeFileSync(
+    join(dir, "userdata/usage-scan-cache-v1.json"),
+    JSON.stringify({
+      files: { "not-for-export": { p: "codex", r: [row, row] } },
+    }),
+  );
   const out = join(dir, "reports");
   execFileSync(process.execPath, ["server/report.mjs"], {
     env: { LOGIOS_T3_DIR: dir, LOGIOS_REPORT_DIR: out },
@@ -191,5 +343,122 @@ test("T3 report reads thread metadata without including payloads or workspace pa
     !report.includes("not-for-export") &&
       !report.includes("/private/workspace"),
   );
+  assert.equal(JSON.parse(report).limits[0].windows[0].used, 0.35);
+  assert.equal(Object.values(JSON.parse(report).totals)[0].chatgpt, 17);
   assert.equal(JSON.parse(report).threads[0].status, "running");
+});
+
+test("one unavailable inbox leaves other accounts readable", async () => {
+  process.env.LOGIOS_HOME = mkdtempSync(join(tmpdir(), "logios-accounts-"));
+  const { collect, accountId } = await import("../server/mail.mjs");
+  const accounts = ["A", "B", "C"].map((user) => ({
+    host: "imap.example.org",
+    user,
+    secret: "not-for-export",
+  }));
+  const result = await collect(accounts, async ({ user }) => {
+    if (user === "B") throw Error();
+    return [{ receivedAt: user === "A" ? 1 : 2 }];
+  });
+  assert.deepEqual(
+    result.mailboxes.map((m) => m.online),
+    [true, false, true],
+  );
+  assert.deepEqual(
+    result.rows.map((m) => m.account),
+    [accountId(accounts[2]), accountId(accounts[0])],
+  );
+  assert(!JSON.stringify(result).includes("not-for-export"));
+});
+test("briefings use the configured local time and run once per minute", async () => {
+  const { due } = await import("../server/briefings.mjs");
+  const schedule = { times: ["08:00"], zone: "Europe/Amsterdam" };
+  const at = Date.parse("2026-07-14T06:00:10Z");
+  schedule.last = due(schedule, at);
+  assert.equal(schedule.last, "2026-07-14T08:00");
+  assert.equal(due(schedule, at + 15000), undefined);
+  assert.equal(due(schedule, at + 86400000), "2026-07-15T08:00");
+});
+
+test("service overview only keeps recent checks and never exposes mailbox settings", async () => {
+  const { overview, handledMail } = await import("../server/overview.mjs");
+  const checks = [
+    {
+      id: "mail",
+      status: "up",
+      mailboxes: [{ online: false, user: "private" }],
+    },
+    { id: "n8n", status: "unknown" },
+  ];
+  const first = overview(checks, 100000, {});
+  assert.equal(first.services.length, 1);
+  assert.equal(first.services[0].partial, true);
+  assert.equal(first.samples[0].up.mail, false);
+  assert(!JSON.stringify(first).includes("private"));
+  assert.equal(overview(checks, 100001, {}).samples.length, 1);
+  assert.equal(overview(checks, 120000, {}).samples.length, 2);
+  assert.equal(overview(checks, 1500000, {}).samples.length, 1);
+  const items = handledMail(
+    [
+      { id: "a", subject: "First" },
+      { id: "b", subject: "Second" },
+      { id: "c", subject: "Third" },
+    ],
+    { a: "done", b: "waiting", c: "open" },
+  );
+  assert.deepEqual(
+    items.map((i) => [i.id, i.entries[0].id]),
+    [
+      ["waiting", "b"],
+      ["done", "a"],
+    ],
+  );
+});
+
+test("incremental replies handle UTF-8 boundaries, JSON fallbacks and interrupted streams", async () => {
+  const { readReply } = await import("../server/stream.mjs");
+  function response(value, type = "text/event-stream") {
+    const bytes = new TextEncoder().encode(value);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }),
+      { headers: { "Content-Type": type } },
+    );
+  }
+  const updates = [];
+  const part = 'data: {"choices":[{"delta":{"content":"Hey ☀"}}]}\r\n\r\n';
+  assert.equal(
+    await readReply(
+      response(
+        part +
+          'data: {"choices":[{"delta":{"content":"!"}}]}\n\ndata: [DONE]\n\n',
+      ),
+      (text) => updates.push(text),
+    ),
+    "Hey ☀!",
+  );
+  assert.deepEqual(updates, ["Hey ☀", "Hey ☀!"]);
+  assert.equal(
+    await readReply(
+      response(
+        '{"message":{"content":"Ok"}}\n{"done":true}',
+        "application/x-ndjson",
+      ),
+    ),
+    "Ok",
+  );
+  assert.equal(
+    await readReply(
+      response(
+        '{"choices":[{"message":{"content":"Ok"}}]}',
+        "application/json",
+      ),
+    ),
+    "Ok",
+  );
+  await assert.rejects(readReply(response(part)), /Interrupted/);
 });

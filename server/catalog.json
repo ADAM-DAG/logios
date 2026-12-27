@@ -1,0 +1,258 @@
+{
+  "enkrio": {
+    "name": "Enkrio",
+    "category": "Productivity",
+    "detail": "Tasks and checklists via MCP",
+    "guide": "In Enkrio, open Settings → AI connections → Other. Name it Logios and allow read access to tasks only. Paste the key below to see synced tasks.",
+    "fields": [
+      {
+        "key": "secret",
+        "label": "Enkrio connector key",
+        "type": "password",
+        "required": true
+      }
+    ]
+  },
+  "github": {
+    "name": "GitHub",
+    "category": "Code",
+    "detail": "Open pull requests in one repository",
+    "guide": "Use a fine-grained token with pull request read access for private repositories.",
+    "fields": [
+      {
+        "key": "repo",
+        "label": "GitHub repository",
+        "type": "text",
+        "required": true,
+        "placeholder": "owner/repository"
+      },
+      {
+        "key": "secret",
+        "label": "Access token for private repositories",
+        "type": "password",
+        "required": false
+      }
+    ]
+  },
+  "gitea": {
+    "name": "Gitea",
+    "category": "Code",
+    "detail": "Pull requests on your own Git server",
+    "guide": "Enter the Gitea base address and repository. Use a token with repository read access for a private repository.",
+    "fields": [
+      {
+        "key": "url",
+        "label": "Server URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://git.example.org"
+      },
+      {
+        "key": "repo",
+        "label": "Gitea repository",
+        "type": "text",
+        "required": true,
+        "placeholder": "owner/repository"
+      },
+      {
+        "key": "secret",
+        "label": "Access token for private repositories",
+        "type": "password",
+        "required": false
+      }
+    ]
+  },
+  "kuma": {
+    "name": "Uptime Kuma",
+    "category": "Infrastructure",
+    "detail": "Monitor status and 24-hour uptime",
+    "guide": "Paste a status page address reachable by the server. Only monitors published on this page are read.",
+    "fields": [
+      {
+        "key": "url",
+        "label": "Status page URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://status.example.org/status/home"
+      }
+    ]
+  },
+  "restic": {
+    "name": "Restic",
+    "category": "Infrastructure",
+    "detail": "Latest backup and overdue warnings",
+    "guide": "Logios reads the latest snapshot time. Run the command on your backup host after each successful backup. Your repository and password stay there.",
+    "fields": [
+      {
+        "key": "hours",
+        "label": "Maximum backup age in hours",
+        "type": "number",
+        "required": false,
+        "placeholder": "36",
+        "default": 36,
+        "min": 1,
+        "max": 8760
+      }
+    ]
+  },
+  "proxmox": {
+    "name": "Proxmox VE",
+    "category": "Infrastructure",
+    "detail": "Nodes, virtual machines and containers",
+    "guide": "Use an API token with audit permissions on the resources you want to see. Use a trusted HTTPS certificate.",
+    "fields": [
+      {
+        "key": "url",
+        "label": "Server URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://pve.example.org:8006"
+      },
+      {
+        "key": "tokenId",
+        "label": "Token ID",
+        "type": "text",
+        "required": true,
+        "placeholder": "user@realm!logios"
+      },
+      {
+        "key": "secret",
+        "label": "Token secret",
+        "type": "password",
+        "required": true
+      }
+    ]
+  },
+  "homeassistant": {
+    "name": "Home Assistant",
+    "category": "Infrastructure",
+    "detail": "Selected devices and sensors",
+    "guide": "Use a long-lived token from a dedicated user. Enter up to six entity IDs, separated by commas.",
+    "fields": [
+      {
+        "key": "url",
+        "label": "Server URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://home.example.org"
+      },
+      {
+        "key": "entities",
+        "label": "Entity IDs",
+        "type": "textarea",
+        "required": true,
+        "placeholder": "sensor.office_temperature, light.kitchen"
+      },
+      {
+        "key": "secret",
+        "label": "Long-lived access token",
+        "type": "password",
+        "required": true
+      }
+    ]
+  },
+  "vikunja": {
+    "name": "Vikunja",
+    "category": "Productivity",
+    "detail": "Overdue and upcoming tasks",
+    "guide": "Use the server root and a token with Tasks → Read all. Home shows unfinished tasks with due dates.",
+    "fields": [
+      {
+        "key": "url",
+        "label": "Server URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://tasks.example.org"
+      },
+      {
+        "key": "secret",
+        "label": "API token",
+        "type": "password",
+        "required": true
+      }
+    ]
+  },
+  "custom": {
+    "name": "Custom service",
+    "category": "Custom",
+    "detail": "Link, health check or JSON data",
+    "guide": "Add a private shortcut or read an endpoint. Keep credentials out of URLs.",
+    "fields": [
+      {
+        "key": "name",
+        "label": "Service name",
+        "type": "text",
+        "required": true,
+        "placeholder": "My service"
+      },
+      {
+        "key": "mode",
+        "label": "Connection type",
+        "type": "select",
+        "required": true,
+        "options": {
+          "link": "Shortcut only",
+          "health": "HTTP health check",
+          "json": "JSON values"
+        },
+        "default": "link"
+      },
+      {
+        "key": "url",
+        "label": "Service URL",
+        "type": "url",
+        "required": true,
+        "placeholder": "https://service.example.org"
+      },
+      {
+        "key": "endpoint",
+        "label": "Check URL on the same server",
+        "type": "url",
+        "required": false,
+        "placeholder": "https://service.example.org/api/status",
+        "modes": [
+          "health",
+          "json"
+        ]
+      },
+      {
+        "key": "fields",
+        "label": "One value per line · Label = path",
+        "type": "textarea",
+        "required": true,
+        "placeholder": "Running = stats.running\nQueue = jobs.0.name",
+        "modes": [
+          "json"
+        ]
+      },
+      {
+        "key": "auth",
+        "label": "Authentication",
+        "type": "select",
+        "required": false,
+        "options": {
+          "none": "None",
+          "bearer": "Bearer token",
+          "api-key": "X-API-Key",
+          "token": "Token"
+        },
+        "default": "none",
+        "modes": [
+          "health",
+          "json"
+        ]
+      },
+      {
+        "key": "secret",
+        "label": "Credential",
+        "type": "password",
+        "required": true,
+        "modes": [
+          "health",
+          "json"
+        ],
+        "whenAuth": true
+      }
+    ]
+  }
+}

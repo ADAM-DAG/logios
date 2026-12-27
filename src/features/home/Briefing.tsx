@@ -138,8 +138,7 @@ function Skeleton() {
 }
 
 /**
- * The first read of the day: Hermes goes through the inbox and picks out the
- * few things that actually need him, each with what to do and by when.
+ * The first read of the day: unread messages and current service status.
  */
 export function Briefing() {
   const digest = useStore((s) => s.digest);
@@ -147,7 +146,7 @@ export function Briefing() {
   const live = useStore((s) => s.live);
   const mails = useStore((s) => s.mails);
   const refreshDigest = useStore((s) => s.refreshDigest);
-  const hermesDown = useStore((s) => s.live && s.sources.hermes?.ok === false);
+  const mailDown = useStore((s) => s.sources.mail?.ok === false);
   const total = useStore((s) => mailCount(s, "needs"));
   const go = useStore((s) => s.go);
   const now = useNow();
@@ -158,17 +157,17 @@ export function Briefing() {
     const byId = new Map(mails.map((m) => [m.id, m]));
     return (digest?.items ?? []).filter((i) => {
       const m = byId.get(i.id);
-      return !m || m.state === "open";
+      return m?.state === "open";
     });
   }, [digest, mails]);
 
   // First time, or a briefing from yesterday: ask once, quietly.
   useEffect(() => {
-    if (!live || autoAsked || loading || hermesDown) return;
+    if (!live || autoAsked || loading) return;
     if (digest && Date.now() - digest.at < STALE) return;
     autoAsked = true;
     void refreshDigest();
-  }, [live, digest, loading, hermesDown, refreshDigest]);
+  }, [live, digest, loading, refreshDigest]);
 
   // Seconds since Hermes started, so a long read doesn't look stuck.
   const startedAt = useRef(0);
@@ -234,7 +233,7 @@ export function Briefing() {
             animate={{ opacity: 1, y: 0, transition: { duration: 0.3, ease: easeOut } }}
             className="px-5 pb-3 pt-3 text-xl font-medium tracking-tight text-t1 max-sm:px-4"
           >
-            {items.length === 0 ? "Nothing needs you." : digest.headline}
+            {items.length === 0 ? mailDown ? "Some mail is unavailable" : "No unread mail" : digest.headline}
           </motion.p>
           <ul className={cn("transition-opacity duration-300", loading && "opacity-60")}>
             <AnimatePresence initial={false}>
@@ -256,7 +255,7 @@ export function Briefing() {
         </div>
       ) : (
         <div className="flex min-h-16 flex-wrap items-center gap-3 px-5 pb-4 pt-3 text-sm text-t3 max-sm:px-4">
-          {state === "error" || hermesDown ? "The briefing is unavailable." : "No briefing yet."}
+          {state === "error" || mailDown ? "The briefing is unavailable." : "No briefing yet."}
           <Button onClick={() => void refreshDigest()} data-action="retry-digest">
             {state === "error" ? "Try again" : "Refresh inbox"}
           </Button>
