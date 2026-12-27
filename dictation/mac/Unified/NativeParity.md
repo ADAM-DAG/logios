@@ -16,6 +16,14 @@ The migration starts at installed beta 50, a05ced7386a5e1c88e336d27f392d37c2e718
 - [x] Existing Mac integration. Dictation and Fn, microphone and permissions, speech testing, shortcuts, proofreading, dictionary and snippets, general preferences, launch settings, saved machines and startup, optional stats, Hermes model switcher, phone QR and revocation.
 - [x] Signed bundle launch, native regression suite, local and simulated SSH fixtures, 288-message timing and visual review.
 
+## Beta 53 verification
+
+The 27 December 2026 package uses Mac code at 782b6fd. The package checksum, signing, framework guard, embedded installer, isolated launch and full native suite passed. The previous beta was ad hoc signed. A separate copy of that earlier binary and beta 53 signed with the same Developer ID satisfied each other’s designated requirements. The original ad hoc build did not. The installed beta reconnected to the local companion and the SSH dashboard. The test did not reset or grant any privacy permissions.
+
+The run captured 58 native screens and 122 navigation frames. The empty inbox fixture includes older mail, a selected inbox with only FYI messages and an unrelated offline inbox. It covers the wide and compact Needs you views, switching to All, search without matches and the actual new message sheet. A 288-message inbox took 4.86 ms median and 5.84 ms p95 from mouse-down to reader layout. Including the separate display flush it took 7.97 ms median and 9.82 ms p95.
+
+The paired phone listener now accepts creation of a single-recipient plain-text draft. Sending still needs a separate trusted signature. Nine isolated Rust integration tests and the Swift contract checks passed, including a Swift decode and comparison of a synthetic Rust draft. The signed iPhone release build installed over the original developer app. The iPhone UI, live mail, device trust and real sends were left for the owner.
+
 ## Beta 52 verification
 
 The 27 December 2026 package uses Mac code at 544f292. Its Rust companion matches the beta 50 and 51 app bundles byte for byte. The checksum, deep signature, framework guard, isolated launch and full native regression suite passed. The installed copy reconnected to its local companion and the existing SSH tunnel.
