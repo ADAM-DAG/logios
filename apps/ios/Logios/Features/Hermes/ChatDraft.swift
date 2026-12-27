@@ -125,7 +125,8 @@ struct ChatDraftCard: View {
     }
 
     private func header(_ d: MailDraft) -> some View {
-        HStack(spacing: 8) {
+        let reviewed = store.review(d)
+        return HStack(spacing: 8) {
             if d.byHermes {
                 LogiosMark(size: 13, color: Palette.t2)
             } else {
@@ -150,7 +151,7 @@ struct ChatDraftCard: View {
                 }
                 Button("Delete draft", systemImage: "trash", role: .destructive) {
                     editing = false
-                    store.deleteDraft(d.id)
+                    Task { await store.act(on: reviewed, .delete) }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -180,7 +181,8 @@ struct ChatDraftCard: View {
     }
 
     private func footer(_ d: MailDraft, edited: Bool, revising: Bool) -> some View {
-        let empty = store.draftText(d).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let reviewed = store.review(d)
+        let empty = reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(spacing: 10) {
             if edited && !revising {
                 LButton(kind: .ghost, action: { store.discardDraftEdits(d.id); editing = false }) {
@@ -195,7 +197,7 @@ struct ChatDraftCard: View {
                 }
                 .transition(.opacity)
             }
-            LButton(kind: .solid, disabled: empty || revising, action: { editing = false; store.sendDraft(d.id) }) {
+            LButton(kind: .solid, disabled: empty || revising, action: { editing = false; Task { await store.act(on: reviewed, .send) } }) {
                 Image(systemName: "arrow.up").fontWeight(.bold)
                 Text("Send")
             }

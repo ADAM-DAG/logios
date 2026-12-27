@@ -501,6 +501,7 @@ private struct DraftCard: View {
 
     var body: some View {
         let tif = store.draft(forMail: mail.id)
+        let reviewed = tif.map(store.review)
         let drafting = tif.map { store.revisingDrafts.contains($0.id) } ?? (mail.drafting == true)
         let text = (tif.map(store.draftText) ?? mail.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -539,9 +540,11 @@ private struct DraftCard: View {
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {
-            if let tif {
-                Button("Send", systemImage: "arrow.up.circle") { store.sendDraft(tif.id) }
-                Button("Delete draft", systemImage: "trash", role: .destructive) { store.deleteDraft(tif.id) }
+            if let reviewed {
+                if !reviewed.draft.needsMac && !drafting {
+                    Button("Send", systemImage: "arrow.up.circle") { Task { await store.act(on: reviewed, .send) } }
+                    Button("Delete draft", systemImage: "trash", role: .destructive) { Task { await store.act(on: reviewed, .delete) } }
+                }
             } else {
                 Button("Discard", systemImage: "trash", role: .destructive) {
                     withAnimation(Motion.smooth) { store.discardDraft(mail.id) }

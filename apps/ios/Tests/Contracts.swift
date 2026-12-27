@@ -3,7 +3,23 @@ import Foundation
 // Compile with Shared/{Models,PhoneInvitation,ConnectionPolicy}.swift and Logios/Core/{ChatMail,ChatStreamStatus,Inbox}.swift.
 @main
 struct Contracts {
-    static func main() throws {
+    @MainActor static func main() async throws {
+        let loads = MailDetailLoads()
+        var reads = [String]()
+        let preview = loads.request("first") { reads.append("preview") }
+        let reader = loads.request("first") { reads.append("duplicate") }
+        let other = loads.request("second") { reads.append("other") }
+        precondition(preview == reader && preview != other)
+        await reader.value
+        await other.value
+        precondition(reads.sorted() == ["other", "preview"])
+        await loads.request("first") { reads.append("retry") }.value
+        precondition(reads.last == "retry")
+        let queued = loads.request("third") { reads.append("disconnected") }
+        loads.cancelAll()
+        await queued.value
+        precondition(queued.isCancelled && reads.count == 3)
+
         let origin = "https://lab.example.ts.net:8444"
         let code = String(repeating: "a", count: 64)
         let payload = "logios-pair:1|\(origin)|\(code)"
@@ -89,7 +105,46 @@ struct Contracts {
             var invalid = message
             invalid.to = address
             precondition(invalid.problem != nil)
+            var draft = receipt
+            draft.to = address
+            precondition(draft.needsMac)
         }
+        var source = snapshot.mails[0]
+        source.id = receipt.id
+        source.mailbox = receipt.mailbox
+        source.draft = "Reviewed reply"
+        let reply = ReplyReview(source)!
+        var saved = receipt
+        saved.kind = .reply
+        saved.conversation = source.id
+        saved.to = source.address
+        saved.subject = source.subject
+        saved.text = source.draft!
+        precondition(reply.matches(saved))
+        precondition(!message.matches(saved, from: source.mailbox!))
+        let reviewed = DraftReview(draft: saved, text: saved.text)
+        for change in [
+            { (d: inout MailDraft) in d.account = "home" }, { $0.to = "other@example.org" },
+            { $0.mailbox = "another@example.org" }, { $0.from = "other@example.org" },
+            { $0.subject += "!" }, { $0.text += "!" }, { $0.kind = .new },
+            { $0.conversation = nil }, { $0.id = String(repeating: "1", count: 32) },
+            { $0.base = "" }, { $0.cc = drafts[1].cc }, { $0.bcc = drafts[2].bcc },
+            { $0.formatting = "rich" }, { $0.attachments = true }
+        ] as [(inout MailDraft) -> Void] {
+            var changed = saved
+            change(&changed)
+            precondition(!reply.matches(changed))
+            precondition(reviewed != DraftReview(draft: changed, text: saved.text))
+        }
+        var newer = saved
+        newer.base = String(repeating: "c", count: 64)
+        precondition(reviewed != DraftReview(draft: newer, text: reviewed.text))
+        precondition(reviewed != DraftReview(draft: saved, text: "Later edit"))
+        source.mailbox = nil
+        precondition(ReplyReview(source) == nil)
+        source.mailbox = receipt.mailbox
+        source.address = ""
+        precondition(ReplyReview(source) == nil)
         var invalid = message
         invalid.subject = "Hi\r\nBcc: other@b"
         precondition(invalid.problem != nil)
@@ -115,6 +170,6 @@ struct Contracts {
         precondition(review.approvalTitle == "Allow once")
         review.confirm = false
         precondition(review.approvalTitle == nil)
-        print("Pairing, snapshot, new mail, drafts, inbox filters and Hermes review checks passed")
+        print("Pairing, snapshot, on-demand reads, new mail, replies, draft revisions, inbox filters and Hermes review checks passed")
     }
 }

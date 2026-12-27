@@ -164,7 +164,7 @@ final class AppStore {
             WidgetCenter.shared.reloadTimelines(ofKind: "LogiosStatus")
         }
     }
-    @ObservationIgnored private var mailLoads: Set<String> = []
+    private let mailLoads = MailDetailLoads()
     @ObservationIgnored private var digestPending = false
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -190,6 +190,7 @@ final class AppStore {
     }
 
     func disconnect() {
+        mailLoads.cancelAll()
         for work in draftWork.values { work.cancel() }
         for follow in follows.values { follow.task.cancel() }
         widgets.disconnect()
@@ -426,11 +427,15 @@ final class AppStore {
     }
 
     func loadMail(_ id: String) async {
-        guard live, let m = mail(id), m.loaded != true, !mailLoads.contains(id) else { return }
-        mailLoads.insert(id)
-        defer { mailLoads.remove(id) }
+        guard !Task.isCancelled, live, let m = mail(id), m.loaded != true else { return }
+        await mailLoads.request(id) { [self] in await fetchMail(id) }.value
+    }
+
+    private func fetchMail(_ id: String) async {
         do {
             let d = try await api.mail(id)
+            guard !Task.isCancelled, api.pairing.current else { return }
+            failedLoads.remove(id)
             patch(id) { m in
                 m.loaded = true
                 m.messages = d.messages ?? []
@@ -440,6 +445,7 @@ final class AppStore {
                 if m.draft == nil { m.draft = d.draft }
             }
         } catch {
+            guard !Task.isCancelled else { return }
             patch(id) { $0.loaded = false }
             failedLoads.insert(id)
         }
@@ -560,12 +566,25 @@ final class AppStore {
 
     /// Hand the reply to Logios as a draft; it then lives in Drafts, where it is edited and sent.
     @discardableResult
-    func saveDraft(_ id: String, quiet: Bool = false) async -> MailDraft? {
+    func saveDraft(_ id: String, sending review: ReplyReview? = nil) async -> MailDraft? {
         guard let m = mail(id), let body = m.draft, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, savingDraft == nil else { return nil }
+        guard draft(id) == nil, review == nil || review == ReplyReview(m) else {
+            show("The reply changed. Review it in Drafts.")
+            return nil
+        }
         savingDraft = id
         defer { savingDraft = nil }
         do {
             var saved = try await api.saveDraft(id, body: body)
+            if let review {
+                // A later list refresh cannot confirm which revision this request created.
+                guard let saved, review.matches(saved), mail(id).flatMap(ReplyReview.init) == review,
+                      draftEdits[id] == nil, leavingDrafts[id] == nil,
+                      draft(id) == nil || draft(id) == saved else {
+                    show("Nothing sent. Check the reply in Drafts.")
+                    return nil
+                }
+            }
             if let saved {
                 drafts.removeAll { $0.id == saved.id }
                 drafts.insert(saved, at: 0)
@@ -575,7 +594,7 @@ final class AppStore {
                 saved = draft(forMail: id)
             }
             patch(id) { $0.draft = saved == nil ? $0.draft : nil; $0.draftSaved = true }
-            if !quiet {
+            if review == nil {
                 Haptics.success()
                 show("Saved to Drafts")
             }

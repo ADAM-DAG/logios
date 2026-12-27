@@ -113,7 +113,7 @@ struct MailDraft: Codable, Hashable, Identifiable, Sendable {
 
     var hasFiles: Bool { attachments == true || files?.isEmpty == false }
     var needsMac: Bool {
-        hasFiles || formatting != nil || to.contains(",") ||
+        hasFiles || formatting != nil || to.wholeMatch(of: /[^\s,;<>@]+@[^\s,;<>@]+/) == nil ||
             cc?.addresses.isEmpty == false || bcc?.addresses.isEmpty == false
     }
     var url: String?
