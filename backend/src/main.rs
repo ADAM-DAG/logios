@@ -51,6 +51,8 @@ struct Board {
     origin: Option<String>,
     runs: Mutex<HashMap<String, Arc<chat::Run>>>,
     session: Mutex<String>,
+    mail_keys: Mutex<HashMap<String, (i64, Vec<u8>)>>,
+    mail_work: tokio::sync::Mutex<()>,
     cache: tokio::sync::Mutex<HashMap<String, (i64, V)>>,
     samples: Mutex<Vec<V>>,
     stats: Mutex<sysinfo::System>,
@@ -308,6 +310,9 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     };
     if login {
         let token = a.disk.login(&data)?;
+        if let Some(key) = data["macMailKey"].as_str() {
+            mail::register_mac(a, &token, key)?;
+        }
         let mut r = ok()?;
         set_cookie(&mut r, a, "logios", &token, 604800)?;
         return Ok(r);
@@ -335,6 +340,7 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
     let p = parts.as_slice();
     match (i.method.as_str(), p) {
         ("POST", ["logout"]) => {
+            a.mail_keys.lock().unwrap().remove(cookie(&i.h, "logios"));
             let mut r = push::forget(a, &i.h)?;
             set_cookie(&mut r, a, "logios", "", 0)?;
             Ok(r)
@@ -527,6 +533,8 @@ async fn execute(cmd: String) -> Result<()> {
         settings: Mutex::new(data),
         session: Mutex::new(uid()),
         runs: Default::default(),
+        mail_keys: Default::default(),
+        mail_work: Default::default(),
         cache: Default::default(),
         samples: Default::default(),
         stats: Mutex::new(sysinfo::System::new()?),
@@ -564,6 +572,7 @@ async fn execute(cmd: String) -> Result<()> {
         open_link(&a.disk, port)?;
     }
     tokio::spawn(overview::monitor(a.clone()));
+    tokio::spawn(mail::monitor(a.clone()));
     axum::serve(listener, Router::new().fallback(route).with_state(a)).await?;
     Ok(())
 }

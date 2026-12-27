@@ -35,9 +35,12 @@ export function SetupActions({
   const { selected } = prepare(draft, catalog);
   const inbox =
     draft.inboxPreset &&
-    { gmail: "Gmail", icloud: "iCloud Mail", fastmail: "Fastmail" }[
-      draft.inboxPreset
-    ];
+    {
+      gmail: "Gmail",
+      hostinger: "Hostinger Mail",
+      icloud: "iCloud Mail",
+      fastmail: "Fastmail",
+    }[draft.inboxPreset];
   const title = catalog.find((t) => t.id === editing)?.name ?? "AI defaults";
   return (
     <Tooltip.Provider>

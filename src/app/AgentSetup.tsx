@@ -594,13 +594,13 @@ export function AgentSetup({
                       }
                     >
                       {chosen.email === "hermes"
-                        ? "Use a trusted Hermes profile with tools disabled for email."
+                        ? "Logios handles sorting and drafts. Keep external mail tools disconnected."
                         : "Summaries and drafts share email text with the model you save in AI defaults."}
                     </p>
                   )}
                   {chosen.mail === "send" && (
                     <p className="text-t2">
-                      Enable sending per inbox and trust your iPhone to reply.
+                      Enable outgoing mail per inbox. Approve sending on your Mac or trusted iPhone.
                     </p>
                   )}
                   {chosen.speech === "existing" && (

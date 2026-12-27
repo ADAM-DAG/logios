@@ -21,6 +21,14 @@ const providers = [
     url: "https://support.google.com/accounts/answer/185833",
   },
   {
+    id: "hostinger",
+    name: "Hostinger Mail",
+    host: "imap.hostinger.com",
+    smtp: "smtp.hostinger.com",
+    help: "Use your full email address and mailbox password. For Titan or Google Workspace, use your provider’s settings instead.",
+    url: "https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email/",
+  },
+  {
     id: "icloud",
     name: "iCloud Mail",
     host: "imap.mail.me.com",
@@ -272,8 +280,8 @@ function InboxForm({
             {editing ? "Edit inbox" : "Add an inbox"}
           </h3>
           <p className="text-sm text-t2">
-            Read the latest 25 messages per inbox. Logios leaves your read flags
-            unchanged.
+            Read both personal and work mail here. Keep your existing email
+            address and provider.
           </p>
         </div>
         {!editing && (
@@ -394,7 +402,7 @@ function InboxForm({
           </p>
         )}
         <label className={caption}>
-          App password
+          {provider?.id === "hostinger" ? "Mailbox password" : "App password"}
           <input
             key={JSON.stringify([host, user])}
             required
@@ -402,7 +410,9 @@ function InboxForm({
             type="password"
             autoComplete="new-password"
             name="secret"
-            aria-label="App password"
+            aria-label={
+              provider?.id === "hostinger" ? "Mailbox password" : "App password"
+            }
           />
         </label>
         {provider?.smtp !== "" && (
@@ -448,8 +458,8 @@ function InboxForm({
               />
             </label>
             <p className="text-sm text-t2">
-              Use your full email address as the username. Only a trusted iPhone
-              can send replies. The check sends no message.
+              Use your full email address as the username. Approve sending on
+              your Mac or trusted iPhone. The check sends no message.
             </p>
           </div>
         ) : (

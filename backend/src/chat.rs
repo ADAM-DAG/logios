@@ -21,6 +21,9 @@ pub fn reset_routes(d: &mut V, id: &str) {
     }
     for k in TASKS.into_iter().chain(["widgets"]) {
         if provider(st(&d["routes"][k])) == id {
+            if k == "mail" {
+                remove(d, "mailRules");
+            }
             d["routes"][k] = json!("off")
         }
     }
@@ -84,6 +87,7 @@ pub fn options(d: &V, list: &[V]) -> V {
     json!({
         "models": models,
         "provider": "Logios",
+        "bundledHermes":managed("hermes").is_object() && d["plugins"]["hermes"].is_null(),
         "separateWidgets": true,
         "routes": routes,
         "current": if routes["chat"]=="off"{V::Null}else{routes["chat"].clone()},
@@ -375,6 +379,9 @@ async fn generate(
         msg["content"] = json!(content)
     }
     let mut body = json!({"model":m.name,"messages":[msg],"stream":publish.is_some()});
+    if m.id == "hermes" && publish.is_none() {
+        body["tool_choice"] = json!("none");
+    }
     if m.id == "ollama" {
         body["think"] = json!(false)
     }
@@ -412,6 +419,10 @@ async fn generate(
     }
     ensure!(done && !answer.is_empty());
     Ok(answer)
+}
+pub async fn mail_run(a: &App, d: &V, text: &str) -> Result<String> {
+    let model = select(a, d, "mail", None).await?;
+    generate(a, &model, text, Some(&format!("mail-{}", uid())), &[], None).await
 }
 pub async fn complete(
     a: &App,
@@ -544,6 +555,7 @@ const FEATURES: &[&str] = &[
     "email-summaries-and-drafts",
     "inbox",
     "gmail-inbox",
+    "hostinger-inbox",
     "icloud-inbox",
     "fastmail-inbox",
     "dictation",
@@ -673,6 +685,9 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 } else if !s["routes"]["widgets"].is_null() {
                     routes["widgets"] = s["routes"]["widgets"].clone();
                 }
+                if s["routes"]["mail"] != routes["mail"] {
+                    remove(s, "mailRules");
+                }
                 s["routes"] = routes;
                 Ok(())
             })?;
@@ -748,7 +763,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             };
             // No chat thread, saved settings, service addresses or mail in this prompt.
             let prompt = format!(
-                "Suggest a Logios setup. Do not use tools or perform actions. Return only a JSON array of feature IDs from this list, in priority order. Include only requested features. For mail choose gmail-inbox, icloud-inbox or fastmail-inbox if the provider is specified, otherwise inbox. Include email-summaries-and-drafts only for requested mail AI. Return [] if none match. {}\nGoal: {}",
+                "Suggest a Logios setup. Do not use tools or perform actions. Return only a JSON array of feature IDs from this list, in priority order. Include only requested features. For mail choose gmail-inbox, hostinger-inbox, icloud-inbox or fastmail-inbox if the provider is specified, otherwise inbox. Include email-summaries-and-drafts only for requested mail AI. Return [] if none match. {}\nGoal: {}",
                 FEATURES.join(", "),
                 goal
             );

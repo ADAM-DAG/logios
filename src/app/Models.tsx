@@ -16,6 +16,7 @@ export type AI = {
   routes: Record<Exclude<Task, "widgets">, string> & { widgets?: string };
   plan?: PlanAccount;
   separateWidgets?: boolean;
+  bundledHermes?: boolean;
   download: boolean;
   needsStarter: boolean;
   starterTag: string | null;
@@ -92,6 +93,7 @@ export function Models({
     if (
       !download &&
       mailAgent &&
+      !ai.bundledHermes &&
       routes.mail !== ai.routes.mail &&
       !confirm(
         "Only use a trusted Hermes profile with tools disabled for mail. Messages may contain malicious instructions. Is this profile ready?",
@@ -261,7 +263,13 @@ export function Models({
                 : "Summaries and drafts send email text to the selected provider. Storage and fees may apply."}
             </p>
           )}
-          {focus !== "chat" && mailAgent && (
+          {focus !== "chat" && routes.mail !== "off" && (
+            <p className="text-t2">
+              In Mail → Mail AI, choose which inboxes Logios can sort and draft
+              for. Only you can approve sending or deleting.
+            </p>
+          )}
+          {focus !== "chat" && mailAgent && !ai.bundledHermes && (
             <p className="text-warn">
               Use a trusted Hermes profile with tools disabled for mail.
             </p>

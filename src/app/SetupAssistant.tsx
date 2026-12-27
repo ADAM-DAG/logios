@@ -26,6 +26,7 @@ import { AgentAdvice } from "./SetupBrief";
 
 const samples = [
   "Set up Gmail",
+  "Connect Hostinger Mail",
   "Two inboxes with AI summaries",
   "Chat and dictation",
   "Track tasks and pull requests",
@@ -85,8 +86,8 @@ export function SetupAssistant({
     : models.length === 1
       ? models[0]
       : undefined;
-  const ready =
-    !!selected && !!goal.trim() && (provider !== "hermes" || confirmed);
+  const externalHermes = provider === "hermes" && !ai.bundledHermes;
+  const ready = !!selected && !!goal.trim() && (!externalHermes || confirmed);
   const sameProvider = (task?: string) => task === provider;
   const offerChat =
     draft && sameProvider(draft.choices.models) && ai.routes.chat === "off";
@@ -270,8 +271,9 @@ export function SetupAssistant({
                               <span>
                                 Mail summaries and drafts
                                 <span className="block text-t2">
-                                  Sends email text when you request a summary or
-                                  draft.
+                                  Shares message text with this model. Turn on
+                                  automatic sorting and drafts separately in
+                                  Mail → Mail AI.
                                 </span>
                               </span>
                             </label>
@@ -397,7 +399,14 @@ export function SetupAssistant({
                           existing={() => pick("hermes")}
                         />
                       )}
-                      {provider === "hermes" && (
+                      {provider === "hermes" && !externalHermes && (
+                        <p className="text-sm text-t2">
+                          Logios handles approved actions. In Mail → Mail AI,
+                          let Hermes sort messages and save drafts. Sending and
+                          deleting always need your approval.
+                        </p>
+                      )}
+                      {externalHermes && (
                         <label className="flex gap-2 items-start text-sm text-warn">
                           <input
                             type="checkbox"
@@ -406,8 +415,9 @@ export function SetupAssistant({
                             disabled={busy}
                             onChange={(e) => confirm(e.target.checked)}
                           />
-                          I’ve disabled tools on this Hermes profile. A gateway
-                          with tools can take actions.
+                          I’ve disabled tools on this external Hermes profile.
+                          Logios can sort and draft safely without giving the
+                          gateway direct mail access.
                         </label>
                       )}
                       <label className="grid gap-2 text-base font-medium">
@@ -465,7 +475,7 @@ export function SetupAssistant({
                             disabled={
                               !selected ||
                               busy ||
-                              (provider === "hermes" && !confirmed)
+                              (externalHermes && !confirmed)
                             }
                             onClick={() => selected && useModel(selected.id)}
                           >

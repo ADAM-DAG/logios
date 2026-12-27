@@ -397,6 +397,8 @@ test("Setup keeps account details in the draft and limits inbox presets", () => 
   assert.equal(draft.inboxUser, "me+dev@iCloud.com");
   assert.equal(draft.inboxPreset, "icloud");
   assert.equal(draft.githubRepo, "demo/private");
+  assert.equal(privateDraft(plan, "Set up Hostinger Mail").inboxPreset, "hostinger");
+  assert.equal(suggestedPlan(emptyPlan, catalog, ["hostinger-inbox"], "hermes").inboxPreset, "hostinger");
   assert.equal(privateDraft(plan, "Set up Gmail").inboxPreset, "gmail");
   assert.equal(privateDraft(plan, "user@example.org").inboxPreset, undefined);
   assert.equal(

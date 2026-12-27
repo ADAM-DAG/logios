@@ -78,6 +78,38 @@ struct UnifiedTest {
     precondition(mac.port == 8787 && mac.local && mac.tools == "Uptime Kuma")
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('Welcome to Logios')")
+    func checkMailApproval(_ view: WKWebView?) async throws {
+      guard let view, try await view.callAsyncJavaScript(
+        "return (await (await fetch('/api/mail/workspace')).json()).mac",
+        arguments: [:], in: nil, contentWorld: .page) as? Bool == true
+      else { throw AppFailure.generationFailed }
+    }
+    try await checkMailApproval(dashboard.web)
+    // An isolated test profile has no mailboxes. Exercise the real WebKit prompt
+    // and signature check with a nonexistent draft, without touching SMTP.
+    func reviewFixture(cancel: Bool) async throws {
+      let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+          if NSApp.modalWindow != nil {
+            NSApp.stopModal(withCode: cancel ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+          }
+        }
+      }
+      RunLoop.main.add(timer, forMode: .modalPanel)
+      defer { timer.invalidate() }
+      let result = try await dashboard.web?.callAsyncJavaScript("""
+        const review = prompt("Logios Mail", JSON.stringify({
+          action:"discard", id:"a".repeat(32), account:"b".repeat(20), mailbox:"fixture@example.org",
+          to:"example@example.org", subject:"Test", text:"Test", kind:"new", base:"fixture"
+        }));
+        if (!review) return 0;
+        return (await fetch("/api/mail/approve", {method:"POST", headers:{"Content-Type":"application/json"}, body:review})).status;
+        """, arguments: [:], in: nil, contentWorld: .page)
+      guard result as? Int == (cancel ? 0 : 409) else { throw AppFailure.generationFailed }
+    }
+    try await reviewFixture(cancel: true)
+    try await reviewFixture(cancel: false)
+    print("Native mail review cancelled, signed and verified against an empty fixture.")
     func snapshot(_ name: String) async throws {
       guard let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
         let web = dashboard.web else { return }
@@ -120,6 +152,7 @@ struct UnifiedTest {
       try await Task.sleep(for:.milliseconds(125))
     }
     guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
+    try await checkMailApproval(server)
     dashboard.disconnectStack()
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")

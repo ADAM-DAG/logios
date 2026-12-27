@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import CryptoKit
 
 @MainActor
 final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
@@ -19,6 +20,8 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
   private var switcher: NSView?
   private var targets: [MachineButton] = []
   private var stackName = ""
+  private var localMail = MailApproval()
+  private var remoteMail = MailApproval()
   private(set) var connectedHost = ""
   private var machineLabel: NSTextField?
 
@@ -109,7 +112,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
       panel.center()
       web = view
       window = panel
-      view.load(URLRequest(url: link))
+      await localMail.open(view, link: link)
       show()
       await openPreferredDashboard()
     }
@@ -171,7 +174,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
       guard ticket.wholeMatch(of: #/[a-f0-9]{64}/#) != nil,
         let url = URL(string: "http://127.0.0.1:\(port)/#ticket=\(ticket)")
       else { return }
-      web.load(URLRequest(url: url))
+      await localMail.open(web, link: url)
       show()
     }
   }
@@ -225,6 +228,21 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
     alert.addButton(withTitle: "Continue")
     alert.addButton(withTitle: "Cancel")
     return alert.runModal() == .alertFirstButtonReturn
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo
+  ) async -> String? {
+    guard prompt == "Logios Mail", let input = defaultText, !stopping, frame.isMainFrame,
+      let window, window.isVisible, !webView.isHidden, let url = frame.request.url,
+      let current = webView.url, webView === web || webView === stackView
+    else { return nil }
+    let remote = webView === stackView
+    let expected = remote ? stackPort : port
+    guard Self.isDashboard(url, port: expected), Self.isDashboard(current, port: expected) else { return nil }
+    let approval = remote ? remoteMail : localMail
+    return approval.confirm(input, machine: remote ? stackName : "This Mac")
   }
 
   func webView(
@@ -339,7 +357,8 @@ extension Dashboard {
       parts.fragment = ticket + "&models"
       destination = parts.url ?? link
     }
-    view.load(URLRequest(url: destination))
+    remoteMail = MailApproval()
+    await remoteMail.open(view, link: destination)
   }
 
   @objc private func switchStack(_ sender: NSButton) {
@@ -375,6 +394,7 @@ extension Dashboard {
     stackView?.removeFromSuperview()
     stackView = nil
     stackPort = nil
+    remoteMail = MailApproval()
     connectedHost = ""
     machineLabel = nil
     if !stopping { web?.evaluateJavaScript("window.dispatchEvent(new Event('logios:machines'))") }

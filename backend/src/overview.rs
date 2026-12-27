@@ -163,6 +163,7 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
         "reports": reports(),
         "chatStatus": models["chatStatus"],
         "history": history,
+        "mailDesk": true,
         "mailModel": arr(&models["models"]).iter().find(|m|m["id"]==models["routes"]["mail"]).map(|m|&m["label"]),
     });
     if managed("n8n").is_object() && config(&d, "n8n")["url"] == managed("n8n")["url"] {

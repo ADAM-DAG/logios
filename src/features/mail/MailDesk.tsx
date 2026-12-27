@@ -1,0 +1,1059 @@
+import { useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Inbox,
+  Mail,
+  PenLine,
+  RefreshCw,
+  Reply,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { Button, Card, Sheet, IconButton } from "@/ui";
+import { usePhone } from "@/lib/media";
+import { settings } from "@/lib/services";
+import { useStore } from "@/lib/store";
+import { json, post } from "@/lib/api";
+import { History } from "./History";
+import type { AI } from "@/app/Models";
+import type { Mailbox } from "@/app/MailboxSettings";
+
+type Box = Mailbox & { auto: boolean; last?: string };
+type Row = {
+  id: string;
+  account: string;
+  mailbox: string;
+  from: string;
+  address: string;
+  subject: string;
+  body: string;
+  receivedAt: number;
+  bucket: "fyi" | "needs";
+  state: string;
+  unread: boolean;
+  messageId?: string;
+  uid: number;
+  validity: number;
+};
+type Draft = {
+  id?: string;
+  account: string;
+  mailbox?: string;
+  to: string;
+  subject: string;
+  text: string;
+  base?: string;
+  at?: number;
+  kind: "new" | "reply";
+  by?: string;
+  replyTo?: string;
+  messageId?: string;
+};
+type Workspace = {
+  boxes: Box[];
+  rows: Row[];
+  drafts: Draft[];
+  sent: Draft[];
+  mac: boolean;
+  route: string;
+};
+type Folder = "Inbox" | "Drafts" | "Sent" | "Done" | "Focus" | "History";
+const field =
+  "min-w-0 w-full bg-bg border border-line rounded-lg px-3 py-2 text-base text-t1";
+const date = (time: number) =>
+  time
+    ? new Date(time).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+const subject = (s: string) => (/^re:/i.test(s) ? s : "Re: " + s);
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const request = (account = "", folder = "", offset = 0) =>
+  json<Workspace>(
+    "/api/mail/workspace?" +
+      new URLSearchParams({ account, folder, offset: String(offset) }),
+  );
+
+async function approve(
+  action: "send" | "discard" | "trash",
+  item: Draft | Row,
+) {
+  const payload =
+    "address" in item
+      ? {
+          action,
+          id: item.id,
+          mailbox: item.mailbox,
+          account: item.account,
+          subject: item.subject,
+          to: item.address,
+          uid: item.uid,
+          validity: item.validity,
+        }
+      : { ...item, action };
+  const consent = window.prompt("Logios Mail", JSON.stringify(payload));
+  if (!consent) return false;
+  await post("/api/mail/approve", JSON.parse(consent));
+  return true;
+}
+
+export function MailDesk({
+  history,
+  focus,
+}: {
+  history: boolean;
+  focus: ReactNode;
+}) {
+  const phone = usePhone();
+  const model = useStore((s) => s.overview?.mailModel);
+  const target = useStore((s) => s.selectedMailId);
+  const [data, set] = useState<Workspace>();
+  const [filter, choose] = useState("");
+  const [folder, select] = useState<Folder>("Inbox");
+  const [query, search] = useState("");
+  const [category, sort] = useState("All");
+  const [selected, pick] = useState(target);
+  const [reading, read] = useState(useStore.getState().readerOpen);
+  const [draft, compose] = useState<Draft>();
+  const [ai, assistant] = useState(false);
+  const [error, warn] = useState("");
+  const [loading, wait] = useState(false);
+  const [extra, extend] = useState<Row[]>([]);
+  const [finished, end] = useState(false);
+  const generation = useRef(0);
+  const toast = useStore((s) => s.toast);
+  async function reload() {
+    const n = ++generation.current;
+    try {
+      const result = await request();
+      if (generation.current === n) {
+        set(result);
+        warn("");
+      }
+    } catch (e) {
+      if (generation.current === n) warn((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    void reload();
+    const timer = setInterval(() => void reload(), 60000);
+    return () => {
+      generation.current++;
+      clearInterval(timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (target && useStore.getState().readerOpen) {
+      pick(target);
+      read(true);
+    }
+  }, [target]);
+  function reset(f: Folder, box = filter) {
+    select(f);
+    choose(box);
+    pick(null);
+    read(false);
+    search("");
+    sort("All");
+    extend([]);
+    end(false);
+  }
+  async function run(op: () => Promise<void>) {
+    wait(true);
+    warn("");
+    try {
+      await op();
+      await reload();
+      void useStore.getState().refresh();
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  const boxes = data?.boxes ?? [];
+  const drafts = data?.drafts ?? [];
+  const box = boxes.find((b) => b.id === filter) ?? boxes[0];
+  const matches = (a: string) => !filter || filter === a;
+  const isSent = folder === "Sent";
+  const showDrafts = folder === "Drafts";
+  const local = (showDrafts ? drafts : isSent ? (data?.sent ?? []) : []).filter(
+    (d) => matches(d.account),
+  );
+  const rows =
+    isSent || showDrafts
+      ? []
+      : (data?.rows ?? []).filter((m) => matches(m.account));
+  const items = [
+    ...rows,
+    ...extra.filter((m) => !rows.some((r) => r.id === m.id)),
+  ]
+    .filter(
+      (m) =>
+        (isSent ||
+          (folder === "Done" ? m.state !== "open" : m.state === "open")) &&
+        (isSent || category === "All" || m.bucket === category),
+    )
+    .map((m) => ({
+      id: m.id,
+      account: m.account,
+      from: m.from,
+      address: m.address,
+      title: m.subject,
+      body: m.body,
+      at: m.receivedAt,
+      row: m,
+      draft: undefined as Draft | undefined,
+    }));
+  const all = [
+    ...items,
+    ...local.map((d) => ({
+      id: d.id!,
+      account: d.account,
+      from: d.to || "No recipient",
+      address: d.to,
+      title: d.subject,
+      body: d.text,
+      at: d.at!,
+      row: undefined,
+      draft: d,
+    })),
+  ]
+    .filter((m) =>
+      [m.title, m.from, m.address, m.body, m.account]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) => b.at - a.at);
+  const active = all.find((m) => m.id === selected) ?? all[0];
+  const row = active?.row;
+  const saved = showDrafts
+    ? active?.draft
+    : drafts.find((d) => d.id === row?.id);
+  const tabs: Folder[] = [
+    "Inbox",
+    "Drafts",
+    "Sent",
+    "Done",
+    "Focus",
+    ...(history ? ["History" as const] : []),
+  ];
+  const recent = rows.length;
+  async function older() {
+    if (!box) return;
+    wait(true);
+    try {
+      const next = await request(
+        box.id,
+        isSent ? "sent" : "inbox",
+        isSent ? extra.length : extra.length + recent,
+      );
+      extend([...extra, ...next.rows]);
+      end(next.rows.length < 25);
+      warn("");
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  const canPage =
+    (filter || boxes.length === 1) &&
+    !finished &&
+    !showDrafts &&
+    (isSent || recent === 25);
+  const action = (path: string, body: object) =>
+    run(async () => {
+      await post("/api/mail/" + path, body);
+      extend([]);
+      end(false);
+      read(false);
+    });
+  return (
+    <div className="absolute inset-0 flex flex-col min-w-0">
+      <header className="flex items-center gap-2 p-3 border-b border-line flex-wrap">
+        <Button
+          size="md"
+          variant="solid"
+          disabled={!box}
+          onClick={() =>
+            compose({
+              kind: "new",
+              account: box.id,
+              to: "",
+              subject: "",
+              text: "",
+            })
+          }
+        >
+          <PenLine size={15} />
+          Compose
+        </Button>
+        <label className="relative flex-1 min-w-28 max-w-60">
+          <select
+            aria-label="Mailbox"
+            className="appearance-none w-full truncate bg-card border border-line rounded-lg py-1.5 pl-3 pr-7 text-sm"
+            disabled={loading}
+            value={filter}
+            onChange={(e) =>
+              e.target.value === "add"
+                ? settings("mail")
+                : reset(folder, e.target.value)
+            }
+          >
+            <option value="">All inboxes</option>
+            {boxes.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label} {b.online ? "" : "· Offline"}
+              </option>
+            ))}
+            <option value="add">Add or edit inboxes…</option>
+          </select>
+          <ChevronDown
+            size={14}
+            className="absolute top-2.5 right-2 pointer-events-none text-t2"
+          />
+        </label>
+        <div className="flex gap-1 items-center ml-auto">
+          <Button size="md" onClick={() => assistant(true)}>
+            <Sparkles size={15} />
+            Mail AI
+            {boxes.some((b) => b.auto) && (
+              <span className="size-1.5 bg-ok rounded-full" />
+            )}
+          </Button>
+          <IconButton
+            label="Refresh mail"
+            disabled={loading}
+            onClick={() =>
+              void run(async () => {
+                extend([]);
+                end(false);
+                await json("/api/mail/workspace?fresh=1");
+              })
+            }
+          >
+            <RefreshCw size={15} />
+          </IconButton>
+        </div>
+      </header>
+      <nav
+        aria-label="Mail folders"
+        className="px-3 flex gap-1 py-2 border-b border-line overflow-x-auto no-scrollbar shrink-0"
+      >
+        {tabs.map((t) => (
+          <Button
+            disabled={loading}
+            key={t}
+            variant={t === folder ? "soft" : "ghost"}
+            size="md"
+            aria-pressed={t === folder}
+            onClick={() => reset(t)}
+          >
+            {t}
+            {t === "Drafts" &&
+              drafts.filter((d) => matches(d.account)).length > 0 && (
+                <span className="text-t2">
+                  {drafts.filter((d) => matches(d.account)).length}
+                </span>
+              )}
+          </Button>
+        ))}
+      </nav>
+      {error && (
+        <p role="alert" className="text-warn px-4 py-2">
+          {error}
+        </p>
+      )}
+      {folder === "History" || folder === "Focus" ? (
+        <div className="relative flex-1 min-h-0">
+          {folder === "History" ? <History /> : focus}
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex">
+          {(!phone || !reading || !active) && (
+            <aside className="min-w-0 max-sm:w-full sm:w-[34%] sm:min-w-[264px] sm:max-w-[390px] border-r border-line flex flex-col">
+              <div className="flex items-center gap-2 p-3 border-b border-line">
+                <Search size={16} className="text-t2 shrink-0" />
+                <input
+                  type="search"
+                  aria-label="Search mail"
+                  placeholder="Search loaded mail"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                  className="text-sm min-w-0 flex-1 bg-transparent outline-none"
+                />
+                {folder === "Inbox" && (
+                  <select
+                    aria-label="Priority"
+                    value={category}
+                    onChange={(e) => sort(e.target.value)}
+                    className="text-xs bg-card rounded-md py-1 px-2"
+                  >
+                    <option>All</option>
+                    <option value="needs">Needs you</option>
+                    <option value="fyi">FYI</option>
+                  </select>
+                )}
+              </div>
+              <div className="overflow-y-auto flex-1 p-2">
+                {boxes
+                  .filter((b) => matches(b.id) && !b.online)
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      className="text-warn text-sm text-left break-all p-2"
+                      onClick={() => settings("mail")}
+                    >
+                      {b.label} is offline. Check connection ↗
+                    </button>
+                  ))}
+                {all.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      pick(item.id);
+                      read(true);
+                    }}
+                    aria-pressed={active?.id === item.id && !phone}
+                    className="w-full text-left px-3 py-3 rounded-xl hover:bg-card-hover aria-pressed:bg-fill-2 grid gap-1"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="truncate font-medium flex-1">
+                        {item.from}
+                      </span>
+                      <span className="text-xs text-t2">{date(item.at)}</span>
+                    </span>
+                    <span className="truncate">
+                      {item.title || "(no subject)"}
+                    </span>
+                    <span className="text-t2 text-sm truncate">
+                      {oneLine(item.body)}
+                    </span>
+                    <span className="text-xs text-t2 flex gap-2 items-center min-w-0">
+                      <span className="truncate">
+                        {boxes.find((b) => b.id === item.account)?.label}
+                      </span>
+                      {item.row && !isSent && (
+                        <span className="ml-auto shrink-0">
+                          {item.row.bucket === "needs" ? "Needs you" : "FYI"}
+                        </span>
+                      )}
+                      {item.draft?.by === "ai" && (
+                        <span className="flex gap-1 items-center">
+                          <Sparkles size={12} />
+                          AI
+                        </span>
+                      )}
+                      {!showDrafts && drafts.some((d) => d.id === item.id) && (
+                        <span className="text-warn">Draft</span>
+                      )}
+                    </span>
+                  </button>
+                ))}
+                {!all.length && (
+                  <p className="p-5 text-t2 text-sm">
+                    {data
+                      ? query
+                        ? "No matches in loaded mail."
+                        : isSent
+                          ? "No messages sent from Logios yet."
+                          : "No messages here."
+                      : "Loading mail…"}
+                  </p>
+                )}
+                {canPage ? (
+                  <Button
+                    className="w-full my-2"
+                    size="md"
+                    disabled={loading}
+                    onClick={() => void older()}
+                  >
+                    {loading
+                      ? "Loading…"
+                      : isSent && !extra.length
+                        ? "Load provider’s Sent folder"
+                        : "Load older mail"}
+                  </Button>
+                ) : (
+                  !filter &&
+                  boxes.length > 1 &&
+                  !showDrafts && (
+                    <p className="p-3 text-xs text-t2">
+                      Choose one inbox to load older mail.
+                    </p>
+                  )
+                )}
+              </div>
+            </aside>
+          )}
+          {(!phone || reading) && active && (
+            <article
+              key={active.id}
+              className="flex-1 min-w-0 overflow-y-auto p-5 sm:p-8"
+            >
+              <div className="mx-auto max-w-[740px]">
+                <div className="flex gap-2 items-center flex-wrap mb-6">
+                  {phone && (
+                    <IconButton
+                      label="Back to messages"
+                      onClick={() => read(false)}
+                    >
+                      <ArrowLeft size={17} />
+                    </IconButton>
+                  )}
+                  <span className="text-sm text-t2 break-all mr-auto">
+                    {boxes.find((b) => b.id === active.account)?.user}
+                  </span>
+                  {row && !isSent && (
+                    <>
+                      <Button
+                        disabled={loading}
+                        onClick={() =>
+                          void action("label", {
+                            id: row.id,
+                            label: row.bucket === "needs" ? "fyi" : "needs",
+                          })
+                        }
+                      >
+                        {row.bucket === "needs" ? "Move to FYI" : "Needs you"}
+                      </Button>
+                      <Button
+                        disabled={loading}
+                        onClick={() =>
+                          void action("status", {
+                            ids: [row.id],
+                            status: folder === "Done" ? "open" : "done",
+                          })
+                        }
+                      >
+                        <Check size={14} />
+                        {folder === "Done" ? "Reopen" : "Done"}
+                      </Button>
+                      {data?.mac && (
+                        <IconButton
+                          label="Move to Trash"
+                          disabled={loading}
+                          onClick={() =>
+                            void run(async () => {
+                              if (await approve("trash", row)) {
+                                extend([]);
+                                end(false);
+                                read(false);
+                                toast("Moved to Trash");
+                              }
+                            })
+                          }
+                        >
+                          <Trash2 size={16} />
+                        </IconButton>
+                      )}
+                    </>
+                  )}
+                </div>
+                <h1 className="text-2xl font-semibold tracking-tight break-words mb-4">
+                  {active.title || "(no subject)"}
+                </h1>
+                <p className="font-medium break-all">
+                  {isSent || showDrafts ? "To · " : ""}
+                  {active.from}
+                </p>
+                <p className="text-sm text-t2 mb-6 break-all">
+                  {active.address !== active.from && active.address + " · "}
+                  {date(active.at)}
+                </p>
+                <div className="whitespace-pre-wrap break-words leading-relaxed">
+                  {active.body}
+                </div>
+                {!isSent && (
+                  <div className="mt-8 border-t border-line pt-5 flex flex-wrap gap-2">
+                    {saved ? (
+                      <Button
+                        size="md"
+                        variant="solid"
+                        onClick={() =>
+                          compose({
+                            ...saved,
+                            subject:
+                              saved.kind === "reply" && saved.by !== "app"
+                                ? subject(saved.subject)
+                                : saved.subject,
+                          })
+                        }
+                      >
+                        <PenLine size={15} />
+                        Open draft
+                      </Button>
+                    ) : (
+                      row && (
+                        <>
+                          <Button
+                            size="md"
+                            variant="solid"
+                            onClick={() =>
+                              compose({
+                                kind: "reply",
+                                account: row.account,
+                                to: row.address,
+                                subject: subject(row.subject),
+                                replyTo: row.id,
+                                messageId: row.messageId,
+                                text: "",
+                              })
+                            }
+                          >
+                            <Reply size={15} />
+                            Reply
+                          </Button>
+                          {model && rows.some((r) => r.id === row.id) && (
+                            <Button
+                              size="md"
+                              disabled={loading}
+                              onClick={() =>
+                                void run(async () => {
+                                  const result = await post<{ draft: string }>(
+                                    "/api/mail/" + row.id + "/write",
+                                    {},
+                                  );
+                                  compose({
+                                    kind: "reply",
+                                    account: row.account,
+                                    to: row.address,
+                                    subject: subject(row.subject),
+                                    replyTo: row.id,
+                                    messageId: row.messageId,
+                                    text: result.draft,
+                                  });
+                                })
+                              }
+                            >
+                              <Sparkles size={15} />
+                              {loading ? "Working…" : "Draft with AI"}
+                            </Button>
+                          )}
+                        </>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            </article>
+          )}
+          {!phone && !active && (
+            <div className="flex-1 grid place-content-center text-t2 gap-3 justify-items-center">
+              <Inbox size={32} strokeWidth={1.3} />
+              {folder}
+            </div>
+          )}
+        </div>
+      )}
+      {draft && data && (
+        <Composer
+          initial={draft}
+          data={data}
+          close={() => {
+            compose(undefined);
+            void reload();
+          }}
+        />
+      )}
+      {ai && data && (
+        <Actions
+          data={data}
+          model={model}
+          initial={box?.id}
+          close={() => assistant(false)}
+          refresh={reload}
+          drafts={() => {
+            assistant(false);
+            reset("Drafts", "");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Composer({
+  initial,
+  data,
+  close,
+}: {
+  initial: Draft;
+  data: Workspace;
+  close: () => void;
+}) {
+  const [saved, remember] = useState(initial);
+  const [d, edit] = useState(initial);
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  const box = data.boxes.find((b) => b.id === d.account);
+  const toast = useStore((s) => s.toast);
+  const dirty = d !== saved;
+  function dismiss() {
+    if (!busy && (!dirty || confirm("Close without saving your changes?")))
+      close();
+  }
+  async function finish(action: "send" | "discard" | "save") {
+    wait(true);
+    warn("");
+    try {
+      let current = saved;
+      if (action !== "discard" && (!saved.id || dirty || action === "send")) {
+        const result = await post<{ draft: Draft }>("/api/mail/compose", d);
+        current = result.draft;
+        remember(current);
+        edit(current);
+      }
+      if (action !== "save" && !(await approve(action, current))) return;
+      toast(
+        action === "save"
+          ? "Draft saved in Logios"
+          : action === "send"
+            ? "Message sent"
+            : "Draft discarded",
+      );
+      close();
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Sheet
+      open
+      width={610}
+      title={d.kind === "reply" ? "Reply" : "Compose"}
+      onOpenChange={(v) => {
+        if (!v) dismiss();
+      }}
+    >
+      <div className="p-5 grid gap-4 grid-cols-1">
+        <label className="grid gap-1 text-sm text-t2">
+          From
+          <select
+            className={field}
+            disabled={busy || !!d.id || !!d.replyTo}
+            value={d.account}
+            onChange={(e) => edit({ ...d, account: e.target.value })}
+          >
+            {data.boxes.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.user}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm text-t2">
+          To
+          <input
+            disabled={busy}
+            className={field}
+            type="email"
+            placeholder="name@example.com"
+            value={d.to}
+            onChange={(e) => edit({ ...d, to: e.target.value })}
+          />
+        </label>
+        <label className="grid gap-1 text-sm text-t2">
+          Subject
+          <input
+            disabled={busy}
+            className={field}
+            value={d.subject}
+            onChange={(e) => edit({ ...d, subject: e.target.value })}
+          />
+        </label>
+        <textarea
+          disabled={busy}
+          aria-label="Message"
+          placeholder="Write your message…"
+          rows={10}
+          className={field + " leading-relaxed"}
+          value={d.text}
+          onChange={(e) => edit({ ...d, text: e.target.value })}
+        />
+        {!box?.sending ? (
+          <button
+            className="text-sm text-left text-warn"
+            onClick={() => settings("mail")}
+          >
+            Set up outgoing mail for this inbox in Settings ↗
+          </button>
+        ) : !data.mac ? (
+          <p className="text-sm text-t2">
+            Open this dashboard in Logios for Mac to send or discard drafts.
+          </p>
+        ) : (
+          <p className="text-sm text-t2 flex gap-2">
+            <ShieldCheck size={17} />
+            Your Mac will ask for approval before sending.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-warn">
+            {error}
+          </p>
+        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            size="md"
+            variant="solid"
+            disabled={
+              busy ||
+              !data.mac ||
+              !box?.sending ||
+              !d.text.trim() ||
+              !/^\S+@\S+$/.test(d.to.trim())
+            }
+            onClick={() => void finish("send")}
+          >
+            <ArrowUpRight size={16} />
+            Review & send
+          </Button>
+          <Button
+            size="md"
+            disabled={busy || (!d.text.trim() && !d.subject && !d.to)}
+            onClick={() => void finish("save")}
+          >
+            Save draft
+          </Button>
+          {saved.id && data.mac && (
+            <IconButton
+              className="ml-auto"
+              disabled={busy}
+              label="Discard draft"
+              onClick={() => void finish("discard")}
+            >
+              <Trash2 size={16} />
+            </IconButton>
+          )}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function Actions({
+  data,
+  model,
+  initial,
+  close,
+  refresh,
+  drafts,
+}: {
+  data: Workspace;
+  model?: string | null;
+  initial?: string;
+  close: () => void;
+  refresh: () => Promise<void>;
+  drafts: () => void;
+}) {
+  const [id, set] = useState(initial);
+  const [busy, wait] = useState(false);
+  const [feedback, tell] = useState("");
+  const [error, warn] = useState("");
+  const box = data.boxes.find((b) => b.id === id);
+  const [ai, setAI] = useState<AI>();
+  useEffect(() => {
+    if (model || (data.route && data.route !== "off")) return;
+    let active = true;
+    json<AI>("/api/chat/models")
+      .then((value) => {
+        if (active) setAI(value);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [model, data.route]);
+  const chat =
+    !model && (!data.route || data.route === "off") && ai?.routes.mail === "off"
+      ? ai.models.find(
+          (m) =>
+            m.id === ai.routes.chat && !(ai.needsStarter && m.id === "hermes"),
+        )
+      : undefined;
+  async function useChatModel() {
+    if (
+      !chat ||
+      (chat.id.split(":")[0] === "hermes" &&
+        !ai?.bundledHermes &&
+        !confirm(
+          "External Hermes tools can act outside Logios. Have you disabled tools on this API profile?",
+        ))
+    )
+      return;
+    wait(true);
+    warn("");
+    try {
+      await json("/api/models/setup", {
+        method: "PUT",
+        body: JSON.stringify({ id: chat.id, mail: true }),
+      });
+      await Promise.all([refresh(), useStore.getState().refresh()]);
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function perform(action: "run" | "enable" | "stop") {
+    if (
+      action === "enable" &&
+      !confirm(
+        "Automatically send new email excerpts from " +
+          box?.user +
+          " to " +
+          model +
+          " for sorting and drafts? Provider usage and fees may apply.",
+      )
+    )
+      return;
+    wait(true);
+    warn("");
+    tell("");
+    try {
+      const result = await post<{ processed: number; drafts: number }>(
+        "/api/mail/assistant",
+        { action, account: id, route: data.route },
+      );
+      tell(
+        action === "run"
+          ? result.processed
+            ? result.processed + " sorted · " + result.drafts + " drafts saved"
+            : "No unprocessed messages in the latest 25."
+          : action === "stop"
+            ? "Automatic processing stopped."
+            : "Watching for new mail.",
+      );
+      await refresh();
+      void useStore.getState().refresh();
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Sheet
+      open
+      title="Mail AI"
+      width={475}
+      onOpenChange={(v) => {
+        if (!v) close();
+      }}
+    >
+      <div className="grid grid-cols-1 p-5 gap-5">
+        <div>
+          <h2 className="text-xl font-medium">Sort mail and prepare replies</h2>
+          <p className="mt-1 text-sm text-t2">
+            Choose an inbox. Each account has its own automation setting.
+          </p>
+        </div>
+        <select
+          aria-label="AI inbox"
+          className={field}
+          disabled={busy}
+          value={id}
+          onChange={(e) => {
+            set(e.target.value);
+            tell("");
+            warn("");
+          }}
+        >
+          {data.boxes.map((b) => (
+            <option value={b.id} key={b.id}>
+              {b.user}
+            </option>
+          ))}
+        </select>
+        <Card flush className="divide-y divide-line">
+          {[
+            "Sort into Needs you and FYI",
+            "Save new reply drafts",
+            "Send messages",
+            "Trash mail or discard drafts",
+          ].map((item, i) => (
+            <div className="p-3 flex items-center gap-2 text-sm" key={item}>
+              {i < 2 ? (
+                <Check size={16} className="text-ok" />
+              ) : (
+                <ShieldCheck size={16} />
+              )}
+              <span className="flex-1">{item}</span>
+              <span className="text-t2">{i < 2 ? "Mail AI" : "Only you"}</span>
+            </div>
+          ))}
+        </Card>
+        {chat && (
+          <Button size="md" disabled={busy} onClick={() => void useChatModel()}>
+            Use {chat.label} for mail
+          </Button>
+        )}
+        <button
+          className="text-left flex gap-2 items-center"
+          onClick={() => settings("models")}
+        >
+          <Sparkles size={16} />
+          {model || (chat ? "Choose another model" : "Choose a mail model")}
+          <ArrowUpRight size={15} />
+        </button>
+        <p className="text-sm text-t2">
+          Sorting sends subjects and message excerpts to this model. Labels and
+          drafts stay in Logios. Existing drafts are skipped. Provider fees may
+          apply. Keep independent mailbox tools disconnected from your agent.
+        </p>
+        <Button
+          size="md"
+          variant="solid"
+          className="h-10"
+          disabled={!model || busy || !box?.online}
+          onClick={() => void perform("run")}
+        >
+          {busy ? "Working…" : "Sort and draft up to 8 recent messages"}
+        </Button>
+        <div className="border-t border-line pt-4 flex gap-4 items-center">
+          <span className="flex-1">
+            <span className="block font-medium">New mail</span>
+            <span className="text-sm text-t2">
+              {box?.auto
+                ? "Automatic · Checks every 90 seconds"
+                : "Only when you ask"}
+            </span>
+          </span>
+          <Button
+            disabled={busy || (!box?.auto && (!model || !box?.online))}
+            onClick={() => void perform(box?.auto ? "stop" : "enable")}
+          >
+            {box?.auto ? "Stop automation" : "Turn on automation"}
+          </Button>
+        </div>
+        {(feedback || box?.last) && (
+          <p role="status" className="text-sm">
+            {feedback || box?.last}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-warn">
+            {error}
+          </p>
+        )}
+        <Button size="md" variant="ghost" onClick={drafts}>
+          <Mail size={15} />
+          View drafts
+        </Button>
+      </div>
+    </Sheet>
+  );
+}

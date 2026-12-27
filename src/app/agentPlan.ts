@@ -19,7 +19,7 @@ export type Plan = {
   hermesProvider?: string;
   inboxUser?: string;
   githubRepo?: string;
-  inboxPreset?: "gmail" | "icloud" | "fastmail";
+  inboxPreset?: "gmail" | "hostinger" | "icloud" | "fastmail";
 };
 export const emptyPlan: Plan = {
   choices: {},
@@ -71,7 +71,7 @@ const options = {
   provider: "Use my connected AI model",
   local: "Whisper on this Mac",
   read: "Read-only inbox",
-  send: "Replies from a trusted iPhone",
+  send: "Send with Mac or iPhone approval",
   chat: "Choose in AI defaults",
   ollama: "Ollama",
   hermes: "Hermes",
@@ -429,7 +429,7 @@ export function instructions(
       !has("email") &&
       "Connect the inbox without enabling AI for mail.",
     has("mail") &&
-      "Do not send mail during setup. Replies require a trusted iPhone.",
+      "Do not send mail during setup. Sending requires Mac or trusted iPhone approval.",
     has("restic") &&
       "Do not stop services or run backups without separate confirmation.",
     "Test each choice with me and report what works, what needs my input and anything still unverified.",
@@ -449,9 +449,9 @@ export function suggestedPlan(
   const provider = model.split(":")[0];
   const route = provider === "local" ? "ollama" : provider;
   const choices = { ...plan.choices };
-  const inboxes = (["gmail", "icloud", "fastmail"] as const).filter((key) =>
-    features.includes(key + "-inbox"),
-  );
+  const inboxes = (
+    ["gmail", "hostinger", "icloud", "fastmail"] as const
+  ).filter((key) => features.includes(key + "-inbox"));
   for (const feature of features) {
     const id =
       feature === "chat"
@@ -513,9 +513,9 @@ export function privateDraft(plan: Plan, goal: string) {
     next.inboxPreset = domains[domain.toLowerCase()] ?? next.inboxPreset;
   }
   if (plan.choices.mail && !next.inboxPreset && !addresses.length) {
-    const named = (["gmail", "icloud", "fastmail"] as const).filter((key) =>
-      new RegExp("\\b" + key + "\\b", "i").test(goal),
-    );
+    const named = (
+      ["gmail", "hostinger", "icloud", "fastmail"] as const
+    ).filter((key) => new RegExp("\\b" + key + "\\b", "i").test(goal));
     if (named.length === 1) next.inboxPreset = named[0];
   }
   const repos = Array.from(goal.matchAll(githubSlug));

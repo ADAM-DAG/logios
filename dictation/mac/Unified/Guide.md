@@ -108,11 +108,13 @@ Choose **Review** on a Docker row or pick a machine under **Review and install**
 
 ## Add your inboxes
 
-In **Settings → Mail**, choose Gmail, iCloud Mail, Fastmail or manual IMAP. For a manual setup, enter the host without a port. Use a distinct label such as Work, enter your login and app password privately, then choose **Test and save**. The account must allow password-based IMAP over TLS on port 993. OAuth-only accounts are unsupported.
+In **Settings → Mail**, choose Gmail, Hostinger Mail, iCloud Mail, Fastmail or manual IMAP. For Gmail use a Google app password if available. For Hostinger Mail use the full address and mailbox password. For a manual setup, enter the host without a port. Use a distinct label such as Work, enter your login and app password privately, then choose **Test and save**. The account must allow password-based IMAP over TLS on port 993. OAuth-only accounts are unsupported.
 
 Choose **Add another inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
 
-Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. Sending requires a separately trusted iPhone. Mail AI is a separate choice.
+Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
+
+Choose **All inboxes** for a combined view or one account to load earlier mail and provider Sent. Search covers loaded mail. Mail supports a single recipient and plain text. Drafts and sorting stay on the dashboard. No live attachment support yet.
 
 ## Choose AI tools
 
@@ -120,7 +122,7 @@ Chat, email, photos and widgets start off. Discovery shows what is reachable. To
 
 - **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
 - **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
-- **Email AI** — Add a read-only inbox first. You can use different providers for chat and mail. Summaries and drafts share message text with the selected model on request.
+- **Email AI** — Open **Mail → Mail AI**, select one inbox and choose a model. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight items from the latest 25 per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
 - **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
 ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect ChatGPT plan** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.

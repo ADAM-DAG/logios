@@ -7,7 +7,7 @@ import { randomUUID, generateKeyPairSync, createHash, sign, X509Certificate } fr
 import { simpleParser } from "mailparser";
 import assert from "node:assert/strict";
 
-export async function nativeMail(t, { dir, cert, ports, commands, deliveries }) {
+export async function nativeMail(t, { dir, cert, ports, commands, deliveries, advance }) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const PORT = String(socket.address().port);
@@ -19,6 +19,8 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries }) 
     LOGIOS_TEST_SMTP: String(ports.get(465)),
   };
   await new Promise((resolve) => socket.close(resolve));
+  const fixture = process.env.LOGIOS_MAIL_DESK ? await mailGateway() : null;
+  if(fixture) env.LOGIOS_TEST_FIXTURES=String(fixture.gateway.address().port);
   const child = fixtureBoard(env);
   t.after(() => child.kill());
   const base = "http://127.0.0.1:" + PORT + "/api/";
@@ -45,6 +47,10 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries }) 
       host, smtpHost: host, user, secret: randomUUID(),
     }, "PUT");
     assert.equal(response.status, 200, "Connect both TLS services");
+  }
+  if (process.env.LOGIOS_MAIL_DESK) {
+    await mailDesk(base,run,call,commands,deliveries,fixture,advance);
+    return;
   }
   const duplicate = { host, user: "a@example.org", secret: randomUUID() };
   assert.equal((await call("services/mail", { ...duplicate, createOnly: true }, "PUT")).status, 409);
@@ -111,7 +117,12 @@ async function inboxSetup(base, run, host, call) {
       await page.screenshot({path:process.env.LOGIOS_MAIL_UI+"/"+label+".png"});
     };
     await settings();
+    await provider.selectOption("imap.hostinger.com");
+    await field("Mailbox password").fill(randomUUID());
+    await mail.getByRole("checkbox").check();
+    await mail.getByText(/smtp.hostinger.com/).waitFor();
     await provider.selectOption("imap.gmail.com");
+    assert.equal(await field("App password").inputValue(),"");
     await field("Username").fill("demo@example.org");
     await shot("gmail");
     await field("App password").fill(randomUUID());
@@ -166,4 +177,151 @@ async function inboxSetup(base, run, host, call) {
     assert.deepEqual(boxes.map(b=>[b.user,b.label,b.sending]),[["a@example.org","Primary",true]]);
     assert(!JSON.stringify(boxes).match(/password|secret/i));
   } finally {await browser.close()}
+}
+
+async function mailDesk(base,run,call,commands,deliveries,fixture,advance){
+  const {chromium}=await import("playwright-core");
+  const {calls,mode,gateway}=fixture;
+  const browser=await chromium.launch({channel:"chrome"});
+  try{
+    assert.equal((await call("services/hermes",{url:"http://127.0.0.1:"+gateway.address().port,secret:"fixture-secret"},"PUT")).status,200);
+    assert.equal((await call("models",{mail:"hermes",chat:"off",vision:"off"},"PUT")).status,200);
+    const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+    const macMailKey=publicKey.export({type:"spki",format:"der"}).toString("base64");
+    assert.equal((await call("login",{macMailKey,key:run("key")})).status,401);
+    const page=await browser.newPage({viewport:{width:1100,height:760}});
+    const errors=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    page.setDefaultTimeout(5500);
+    const ticket=run("ticket");
+    assert.ok((await page.request.post(base+"login",{data:{ticket,macMailKey}})).ok());
+    assert.equal((await call("login",{ticket,macMailKey})).status,401);
+    const workspace=async()=>await (await page.request.get(base+"mail/workspace")).json();
+    const before=await workspace();
+    assert.equal(before.mac,true);
+    assert.equal(before.boxes.length,2);
+    const box=before.boxes[0];
+    const act=(action)=>call("mail/assistant",{action,account:box.id,route:"hermes"});
+    assert.equal((await act("send")).ok,false);
+    assert.equal((await act("run")).status,422);
+    assert.equal((await workspace()).drafts.length,0);
+    mode.reject=false;
+    assert.equal((await call("models",{mail:"off",chat:"hermes",vision:"off"},"PUT")).status,200);
+    await call("ready",{});
+    await page.goto(new URL("/",base).href);
+    const click=name=>page.getByRole("button",{name,exact:true}).first().click();
+    const shot=async label=>{
+      await page.waitForTimeout(360);
+      await page.screenshot({path:process.env.LOGIOS_MAIL_DESK+"/"+label+".png"});
+    };
+    await page.locator("[data-splash]").waitFor({state:"detached"});
+    await page.locator("header nav").getByText(/^Mail/).first().click();
+    await page.getByText("Hello inbox",{exact:true}).first().waitFor();
+    await shot("inbox");
+    await click("Mail AI");
+    page.once("dialog", dialog=>dialog.accept());
+    await click("Use Hermes · default for mail");
+    await page.getByText("Hermes · default",{exact:true}).first().waitFor();
+    assert.equal((await workspace()).boxes[0].auto,false);
+    assert.equal(calls.length,1);
+    await shot("actions");
+    await click("Sort and draft up to 8 recent messages");
+    await page.getByText(/1 sorted/).waitFor();
+    assert.equal(calls.length,2);
+    assert.equal(calls[0].tool_choice,"none");
+    assert.doesNotMatch(JSON.stringify(calls),/fixture-secret|example\.org|Tea & coffee|127\.0\.0\.1/);
+    const after=await workspace();
+    assert.equal(after.drafts.length,1);
+    const draft=after.drafts[0];
+    assert.equal(draft.to,"alex@example.org");
+    assert.equal(draft.mailbox,box.user);
+    assert.equal(draft.by,"ai");
+    await act("run");
+    assert.equal(calls.length,2);
+    assert.equal((await act("enable")).status,200);
+    assert.equal((await workspace()).boxes[0].auto,true);
+    assert.equal((await act("stop")).status,200);
+    assert.equal((await workspace()).boxes[0].auto,false);
+    assert.equal(deliveries.length,0);
+    assert(!commands.includes("MOVE"));
+    await click("View drafts");
+    await click("Open draft");
+    await shot("draft");
+    const approval=(v)=>{
+      const payload=JSON.stringify({...v,at:Date.now()});
+      return {payload,signature:sign("sha256",Buffer.from(payload),privateKey).toString("base64")};
+    };
+    const submit=async input=>(await page.request.post(base+"mail/approve",{data:input})).status();
+    assert.equal(await submit({action:"send",id:draft.id}),403);
+    const proof=approval({...draft,action:"discard"});
+    assert.equal(await submit({...proof,payload:proof.payload.replace("discard","send")}),403);
+    assert.equal((await call("mail/approve",proof)).status,403);
+    assert.equal(await submit(approval({...draft,to:"other@example.org",action:"send"})),409);
+    page.once("dialog",dialog=>dialog.dismiss());
+    await click("Review & send");
+    await page.waitForTimeout(300);
+    assert.equal(deliveries.length,0);
+    assert.equal(await submit(proof),409);
+    await page.getByLabel("Subject",{exact:true}).fill("New reply title");
+    let approved;
+    page.once("dialog",async dialog=>{
+      approved=approval(JSON.parse(dialog.defaultValue()));
+      await dialog.accept(JSON.stringify(approved));
+    });
+    await click("Review & send");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    assert.equal(deliveries.length,1);
+    assert.equal((await simpleParser(deliveries[0])).subject,"New reply title");
+    assert.equal(await submit(approved),409);
+    assert.equal((await workspace()).sent.length,1);
+    await click("Compose");
+    await page.getByLabel("To",{exact:true}).fill("new@example.org");
+    await page.getByLabel("Subject",{exact:true}).fill("Project update");
+    await page.getByLabel("Message",{exact:true}).fill("Progress report.");
+    await click("Save draft");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    const fresh=(await workspace()).drafts[0];
+    assert.equal(fresh.kind,"new");
+    assert.equal(await submit(approval({...fresh,action:"discard"})),200);
+    assert.equal((await workspace()).drafts.length,0);
+    await click("Inbox");
+    await page.setViewportSize({width:390,height:844});
+    await shot("phone");
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const row=(await workspace()).rows[1];
+    const trash={...row,to:row.address,action:"trash"};
+    assert.equal(await submit(approval({...trash,validity:14})),400);
+    assert.equal(await submit(approval({...trash,subject:"Wrong"})),409);
+    assert(!commands.includes("MOVE"));
+    assert.equal(await submit(approval(trash)),200);
+    assert.equal(commands.filter(x=>x==="MOVE").length,1);
+    assert(!commands.includes("EXPUNGE"));
+    assert.equal((await act("enable")).status,200);
+    advance();
+    for(let i=0;i<50 && !(await workspace()).drafts.length;i++)await delay(100);
+    const automatic=await workspace();
+    assert.equal(automatic.drafts.length,1);
+    assert.equal(automatic.drafts[0].account,box.id);
+    assert.equal(calls.length,3);
+    assert.equal(deliveries.length,1);
+    assert.equal(commands.filter(x=>x==="MOVE").length,1);
+    assert.equal((await act("stop")).status,200);
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();gateway.close();}
+}
+
+
+async function mailGateway(){
+  const calls=[];
+  const mode={reject:true};
+  const gateway=createServer(async(req,res)=>{
+    res.setHeader("Content-Type","application/json");
+    if(req.url.endsWith("/v1/models"))return res.end(JSON.stringify({data:[{id:"fixture"}]}));
+    let b="";for await(const chunk of req)b+=chunk;calls.push(JSON.parse(b));
+    const action={index:0,label:"needs",draft:"I’ll check the details and get back to you today."};
+    if(mode.reject)action.send=true;
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify([action])}}]}));
+  }).listen(0,"127.0.0.1");
+  await once(gateway,"listening");
+  return {calls,mode,gateway};
 }

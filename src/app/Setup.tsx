@@ -61,7 +61,7 @@ const keywords: Record<string, string> = {
   vikunja: "tasks deadlines",
   homeassistant: "smart home sensors devices",
   compatible: "LM Studio llama.cpp",
-  mail: "imap smtp inbox gmail icloud fastmail",
+  mail: "imap smtp inbox gmail hostinger icloud fastmail",
   speech: "voice audio",
   ollama: "local models",
   n8n: "workflow automation",
