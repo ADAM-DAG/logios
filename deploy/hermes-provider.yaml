@@ -1,0 +1,3 @@
+# The owner chooses a provider and model in Hermes after startup.
+platform_toolsets:
+  api_server: []

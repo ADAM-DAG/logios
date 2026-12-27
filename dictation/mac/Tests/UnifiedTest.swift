@@ -25,6 +25,13 @@ struct UnifiedTest {
       if let web = dashboard.web, (try? await web.evaluateJavaScript(condition)) as? Bool == true {
         return
       }
+      // WebKit suspends sheet transitions when the test window is occluded.
+      // Keep this transparent, click-through fixture visible across Spaces.
+      if let panel = dashboard.web?.window, !panel.occlusionState.contains(.visible) {
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.level = .floating
+        panel.orderFrontRegardless()
+      }
       try await Task.sleep(for: .milliseconds(125))
     }
     print("Dashboard condition timed out:", condition)
@@ -41,6 +48,12 @@ struct UnifiedTest {
     let helper = Companion(
       executable: URL(fileURLWithPath: CommandLine.arguments[1]),
       home: URL(fileURLWithPath: CommandLine.arguments[2]))
+    let menu = NSMenu()
+    Dashboard.installMenus(menu)
+    precondition(menu.item(at: 0)?.submenu?.items.last?.keyEquivalent == "q")
+    precondition(menu.item(at: 1)?.submenu?.items.first?.keyEquivalent == "w")
+    precondition(!HermesLogin.validURL("https://auth.openai.com/codex/device", for: "openai-codex"))
+    precondition(!HermesLogin.validURL("https://x.ai@invalid.example", for: "xai-oauth"))
     let dashboard = Dashboard(helper)
     defer { dashboard.stop() }
     precondition(Dashboard.isDashboard(URL(string: "http://127.0.0.1:123/")!, port: 123))
@@ -51,16 +64,75 @@ struct UnifiedTest {
       try await wait(dashboard, for: "!!" + selector)
       _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
     }
-    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai")] {
+    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai"),("ssh","lab","hermes,ai")] {
       let invalid = try? StackInstall(request: ["target":target,"profiles":profiles,"starter":"no"], value:host)
       precondition(invalid == nil)
     }
+    let badStarter = try? StackInstall(request:["target":"ssh","profiles":"hermes","starter":"yes"],value:"lab")
+    precondition(badStarter == nil)
+    let badProvider = try? StackInstall.hermesCommand(host:"lab",provider:"openai-codex;echo",archive:URL(fileURLWithPath:"/tmp/unused"))
+    precondition(badProvider == nil)
     let split = try StackInstall(request:["target":"ssh","split":"yes","profiles":"ai,voice","starter":"yes"],value:"lab")
     precondition(split.port == 19887 && !split.local && split.starter)
     let mac = try StackInstall(request:["target":"mac","profiles":"kuma","starter":"no"],value:"")
     precondition(mac.port == 8787 && mac.local && mac.tools == "Uptime Kuma")
     dashboard.show()
-    try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Welcome to Logios')")
+    func checkMailApproval(_ view: WKWebView?) async throws {
+      guard let view, try await view.callAsyncJavaScript(
+        "return (await (await fetch('/api/mail/workspace')).json()).mac",
+        arguments: [:], in: nil, contentWorld: .page) as? Bool == true
+      else { throw AppFailure.generationFailed }
+    }
+    try await checkMailApproval(dashboard.web)
+    // An isolated test profile has no mailboxes. Exercise the real WebKit prompt
+    // and signature check with a nonexistent draft, without touching SMTP.
+    func reviewFixture(cancel: Bool) async throws {
+      let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+          if NSApp.modalWindow != nil {
+            NSApp.stopModal(withCode: cancel ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+          }
+        }
+      }
+      RunLoop.main.add(timer, forMode: .modalPanel)
+      defer { timer.invalidate() }
+      let result = try await dashboard.web?.callAsyncJavaScript("""
+        const review = prompt("Logios Mail", JSON.stringify({
+          action:"discard", id:"a".repeat(32), account:"b".repeat(20), mailbox:"fixture@example.org",
+          to:"example@example.org, person@example.net", cc:"copy@example.org", bcc:"hidden@example.net",
+          subject:"Test", text:"Test", kind:"new", base:"fixture", formatting:"c".repeat(64),
+          files:[{name:"notes.pdf",size:42,hash:"d".repeat(64)}]
+        }));
+        if (!review) return 0;
+        const chosen = JSON.parse(JSON.parse(review).payload);
+        if (chosen.bcc !== "hidden@example.net" || chosen.cc !== "copy@example.org" ||
+            chosen.files[0].name !== "notes.pdf" || chosen.files[0].size !== 42 ||
+            chosen.formatting !== "c".repeat(64)) return -1;
+        return (await fetch("/api/mail/approve", {method:"POST", headers:{"Content-Type":"application/json"}, body:review})).status;
+        """, arguments: [:], in: nil, contentWorld: .page)
+      guard result as? Int == (cancel ? 0 : 409) else { throw AppFailure.generationFailed }
+    }
+    try await reviewFixture(cancel: true)
+    try await reviewFixture(cancel: false)
+    print("Native mail review cancelled, signed and verified against an empty fixture.")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      (() => {
+        const a = document.createElement('a');
+        a.href = '/api/mail/files/fixture/0';
+        a.download = 'Fixture.txt';
+        document.body.appendChild(a);
+        a.click(); a.remove();
+      })()
+      """)
+    let downloaded = helper.home.appendingPathComponent("download-check.txt")
+    for _ in 0..<60 {
+      if FileManager.default.fileExists(atPath: downloaded.path) { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    guard try String(contentsOf: downloaded, encoding: .utf8) == "Mail download check"
+    else { throw AppFailure.generationFailed }
+    print("WebKit attachment download matched the saved file.")
     func snapshot(_ name: String) async throws {
       guard let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
         let web = dashboard.web else { return }
@@ -71,9 +143,50 @@ struct UnifiedTest {
       else { throw AppFailure.generationFailed }
       try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("webkit-" + name + ".png"))
     }
-    try await click("Set up with AI")
-    try await wait(dashboard, for: "document.body.innerText.includes('Choose a model to help you')")
+    try await wait(dashboard, for: "document.querySelector('.welcome-mark') && !document.querySelector('[data-intro]')")
+    guard let window = dashboard.web?.window else { throw AppFailure.generationFailed }
+    window.performClose(nil)
+    precondition(!window.isVisible)
+    dashboard.show()
+    precondition(window.isVisible)
+    try await snapshot("start")
+    try await click("This Mac")
+    try await snapshot("assistants")
+    try await click("ChatGPT")
+    try await snapshot("chatgpt-machine")
+    try await click("Use ChatGPT on a server")
+    try await panelButton("I already have SSH access")
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] input[aria-label=\"SSH host\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const planHost = document.querySelector('[role=dialog] input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(planHost, 'lab');
+      planHost.dispatchEvent(new Event('input',{bubbles:true}));
+      """)
+    try await panelButton("Check connection and hardware")
+    try await panelButton("Review server install")
+    try await panelButton("Check install plan")
+    try await panelButton("Install dashboard")
+    try await wait(dashboard, for: "document.body.innerText.includes('Open AI defaults on server')")
+    try await snapshot("chatgpt-server")
+    try await panelButton("Open AI defaults on server")
+    for _ in 0..<120 {
+      if let other = dashboard.stackView,
+        (try? await other.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan') && !window.webkit?.messageHandlers?.linuxSetup")) as? Bool == true { break }
+      try await Task.sleep(for:.milliseconds(125))
+    }
+    guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
+    try await checkMailApproval(server)
+    dashboard.disconnectStack()
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
+    dashboard.showSetup()
+    try await click("ChatGPT")
+    print("Direct server plan installs only the dashboard and opens AI defaults.")
+    try await click("Use ChatGPT on this Mac")
+    try await wait(dashboard, for: "document.body.innerText.includes('Continue with ChatGPT')")
     try await snapshot("assistant")
+    try await click("Cancel")
+    try await click("Back")
     try await click("Hermes")
     try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes')")
     try await snapshot("hermes")
@@ -105,14 +218,41 @@ struct UnifiedTest {
       try await wait(dashboard, for: "window.blockedInstall")
     }
     try await verifyPlanRequired()
+    try await Task.sleep(for: .milliseconds(350))
+    try await panelButton("ChatGPT subscription via Nous Portal")
+    try await wait(dashboard, for: "document.body.innerText.includes('link ChatGPT to a free Nous account')")
+    try await snapshot("hermes-provider")
     try await panelButton("Check install plan")
-    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes and Ollama')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes') && !!Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.trim() === 'Install Hermes')")
     try await snapshot("server-plan")
-    try await panelButton("Install Hermes and Ollama")
-    try await wait(dashboard, for: "document.body.innerText.includes('Hermes and Ollama are running')")
+    try await panelButton("Install Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('Docker ran out of private networks') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("server-error")
+    try await panelButton("Check server status")
+    try await wait(dashboard, for: "document.body.innerText.includes('Dashboard running · Hermes unavailable') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("server-status")
+    try await panelButton("Start saved services")
+    try await wait(dashboard, for: "document.body.innerText.includes('Hermes is running')")
     try await verifyPlanRequired()
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] a[href*=link_highlight]') && Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.disabled && b.innerText.includes('Sign in with Nous Portal'))")
     try await snapshot("server-connected")
-    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] input[type=checkbox]').click()")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] section input[type=checkbox]').click()")
+    print("ChatGPT plan sharing requires explicit confirmation before Nous sign-in.")
+    try await panelButton("Sign in with Nous Portal")
+    try await wait(dashboard, for: "document.body.innerText.includes('ABCD-1234') && !document.body.innerText.includes('discard-me')")
+    try await snapshot("device-code")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose a model') && !!document.querySelector('[role=dialog] option[value=\"1\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const modelChoice = document.querySelector('[role=dialog] select[aria-label="Hermes model"]');
+      if (modelChoice.options.length !== 2 || modelChoice.value !== '' || modelChoice.options[1].text !== 'openai/gpt-6-test' || !Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.disabled && b.innerText.includes('Save model'))) throw Error('Unexpected shared model choice');
+      modelChoice.value = '1';
+      modelChoice.dispatchEvent(new Event('change', {bubbles:true}));
+      """)
+    try await snapshot("model")
+    try await panelButton("Save model and restart Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('Nous Portal connected')")
+    print("Device challenge, model selection, recovery and Mac window controls passed.")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelectorAll('[role=dialog] input[type=checkbox]').item(1).click()")
     try await panelButton("Open in Logios")
     for _ in 0..<120 {
       if let other = dashboard.stackView,
@@ -140,20 +280,30 @@ struct UnifiedTest {
     }
     dashboard.selectStack(false)
     precondition(!web.isHidden && other.isHidden)
+    try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Connected')")
+    try await snapshot("manager")
     dashboard.selectStack(true)
     precondition(web.isHidden && !other.isHidden)
     dashboard.disconnectStack()
     precondition(!web.isHidden && dashboard.stackView == nil)
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
-    print("Private server dashboard, isolated WebKit, machine switching and disconnect passed.")
+    precondition(ServerSetup.startupHost(helper.home) == "lab")
+    web.reload()
+    try await wait(dashboard, for: "document.readyState === 'complete' && document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
+    await dashboard.openPreferredDashboard()
+    guard dashboard.stackView != nil, web.isHidden else { throw AppFailure.generationFailed }
+    dashboard.disconnectStack()
+    print("Private server dashboard, startup preference, isolated WebKit, machine switching and disconnect passed.")
+    try await wait(dashboard, for: "document.body.innerText.includes('Reconnect')")
+    _ = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Add services')).click()")
     try await click("Other provider")
     try await click("Chat and dictation")
     try await snapshot("goal")
-    try await click("Suggest setup")
+    try await click("Create setup plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Your draft setup')")
     try await snapshot("draft")
     try await click("Back")
-    try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Welcome to Logios')")
     print("WebKit connected-model suggestions and return to manual setup passed.")
     try await click("Open existing dashboard")
     try await wait(dashboard, for: "document.querySelector('[role=dialog]')?.innerText.includes('lab')")
@@ -162,16 +312,20 @@ struct UnifiedTest {
     try await wait(dashboard, for: "!document.querySelector('[aria-label=\"Forget lab\"]')")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
-    try await click("Mac + Linux server")
-    try await click("Use Tailscale")
+    precondition(ServerSetup.startupHost(helper.home).isEmpty)
+    try await click("Change machine")
+    try await click("This Mac")
+    try await click("Set up manually")
+    try await click("Add Linux server")
+    try await panelButton("Use Tailscale")
     try await wait(dashboard, for: "document.body.innerText.includes('Connect over Tailscale')")
-    try await click("Find my Tailscale address")
+    try await panelButton("Find my Tailscale address")
     try await panelButton("Next")
     try await wait(dashboard, for: "document.body.innerText.includes('Get your login address')")
     try await snapshot("tail-guide")
     try await panelButton("Next")
     try await panelButton("Return to setup")
-    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    try await wait(dashboard, for: "document.querySelectorAll('[role=dialog]').length === 1")
     _ = try await dashboard.web?.evaluateJavaScript("""
       const hostField = document.querySelector('input[aria-label="SSH host"]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(hostField, 'ssh workshop');
@@ -179,40 +333,39 @@ struct UnifiedTest {
       """)
     try await wait(dashboard, for: "hostField.value === 'workshop'")
     try await snapshot("tailscale")
-    try await click("Check connection and hardware")
+    try await panelButton("Check connection and hardware")
     try await wait(dashboard, for: "document.body.innerText.includes('Verify this computer first')")
     try await snapshot("first-login")
-    try await click("Compare on Mac")
+    try await panelButton("Compare on Mac")
     try await wait(dashboard, for: "document.body.innerText.includes('Only type yes')")
     try await snapshot("compare")
-    try await click("Change method")
-    try await click("I already have Linux")
-    try await click("Save pairing helper")
+    try await panelButton("Change method")
+    try await panelButton("I already have Linux")
+    try await panelButton("Save pairing helper")
     try await wait(dashboard, for: "document.body.innerText.includes('Code from the laptop')")
     let script = try String(contentsOf: helper.home.appendingPathComponent("logios-pair.py"), encoding: .utf8)
     precondition(script.contains("ssh-ed25519") && !script.contains("PRIVATE KEY"))
-    try await click("Change method")
-    try await click("This Mac")
-    try await click("Set up manually")
-    try await wait(dashboard, for: "document.body.innerText.includes('What would you like AI to help with?')")
-    try await wait(dashboard, for: "!!document.querySelector('option[value=chatgpt]')")
+    try await panelButton("Change method")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("AI chat")
     try await click("Email AI")
-    try await wait(dashboard, for: "document.body.innerText.includes('Change of plans')")
-    try await click("Choose plugins")
     try await click("Gitea")
+    try await snapshot("selected")
     try await click("Set up tools")
-    try await click("Review plan")
-    try await wait(dashboard, for: "document.body.innerText.includes('Manual setup')")
-    try await click("Back")
+    try await wait(dashboard, for: "!!document.querySelector('option[value=chatgpt]')")
+    try await snapshot("configure")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[aria-label=\"Set up Mail\"]').click()")
+    try await wait(dashboard, for: "document.body.innerText.includes('Add an inbox')")
+    try await snapshot("mail")
+    try await panelButton("Back to setup")
     try await wait(dashboard, for: "!!document.querySelector('select[aria-label=Gitea]')")
     _ = try await dashboard.web?.evaluateJavaScript("""
       const tool = document.querySelector('select[aria-label=Gitea]');
       tool.value = 'mac';
       tool.dispatchEvent(new Event('change', {bubbles:true}));
       """)
-    try await click("Review plan")
-    try await wait(dashboard, for: "document.body.innerText.includes('Docker setup')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Review and install')")
     try await click("This Mac")
     try await snapshot("tools")
     try await panelButton("Use Terminal instead")
@@ -233,17 +386,18 @@ struct UnifiedTest {
     try await wait(dashboard, for: "document.querySelectorAll('[role=dialog]').length === 1")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
-    try await click("Back")
-    try await click("Back")
-    try await click("Back")
-    try await click("Back")
-    try await click("Walk me through it")
+    try await click("Edit tools")
+    try await click("Setup tour")
     try await click("Skip this step")
     try await wait(dashboard, for: "document.body.innerText.includes('Proofread')")
     try await click("Next")
     try await click("Open dashboard")
     try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
-    print("First launch offered manual setup and the three-step tutorial.")
+    dashboard.showSetup()
+    try await wait(dashboard, for: "document.body.innerText.includes('Welcome to Logios')")
+    try await click("Skip setup")
+    try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
+    print("First launch, tutorial and direct menu re-entry passed.")
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
     try await wait(dashboard, for: "document.body.innerText.includes('Your services')")

@@ -28,6 +28,7 @@ final class MacHub: NSObject {
   }
 
   @objc func show() { dashboard.show() }
+  @objc private func setup() { dashboard.showSetup() }
   @objc private func signIn() { dashboard.signIn() }
 
   func populate(_ menu: NSMenu) {
@@ -38,6 +39,7 @@ final class MacHub: NSObject {
       return item
     }
     row("Open Dashboard", #selector(show), in: menu)
+    row("Set Up Logios…", #selector(setup), in: menu)
     row("Sign In to Dashboard", #selector(signIn), in: menu)
     menu.addItem(.separator())
     row("Typo Bouncer", nil, in: menu)

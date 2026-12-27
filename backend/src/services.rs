@@ -17,7 +17,7 @@ pub static CATALOG: LazyLock<V> = LazyLock::new(|| {
         ),
         ("n8n", "n8n", "Workflow automation", "/healthz"),
         ("speech", "Dictation", "Speech to text", "/health"),
-        ("mail", "Mail", "Read your inbox over IMAP", ""),
+        ("mail", "Mail", "Connect Gmail, Hostinger Mail or other IMAP inboxes", ""),
     ] {
         m[id] = json!({"name":name,"detail":detail,"path":path});
     }
@@ -44,6 +44,9 @@ pub fn profile(id: &str) -> bool {
 }
 pub fn managed(id: &str) -> V {
     match id {
+        "hermes" if profile("hermes") => {
+            json!({"url":"http://hermes-provider:8642","secret":env::var("HERMES_KEY").ok()})
+        }
         "hermes" if profile("ai") => {
             json!({"url":"http://hermes:8642","secret":env::var("HERMES_KEY").ok()})
         }

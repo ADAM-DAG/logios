@@ -35,6 +35,10 @@ export const icons: Record<string, typeof Mail> = {
   n8n: Network,
   speech: AudioLines,
 };
+export type AssistantRequest = { goal?: string; model?: string };
+export function setupWithAI(request: AssistantRequest = {}) {
+  window.dispatchEvent(new CustomEvent("logios:assist", { detail: request }));
+}
 export function settings(section = "") {
   const target = "#services" + (section ? "/" + section : "");
   if (location.hash !== target) location.hash = target;

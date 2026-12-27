@@ -23,7 +23,7 @@ import {
   macApp,
   selectedSection,
 } from "@/lib/services";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
 export type Options = {
@@ -52,6 +52,8 @@ const sectionIcons = {
   reports: Terminal,
   about: Info,
 };
+const FocusedSection = createContext<string | undefined>(undefined);
+
 function Section({
   id,
   title,
@@ -63,6 +65,19 @@ function Section({
   detail: string;
   children: ReactNode;
 }) {
+  const focus = useContext(FocusedSection);
+  if (focus) {
+    if (focus !== id && !(focus === "notifications" && id === "alerts"))
+      return null;
+    return (
+      <section className="grid gap-3 p-4 text-sm min-w-0">
+        {focus === "notifications" && (
+          <h3 className="font-medium text-base">{title}</h3>
+        )}
+        {children}
+      </section>
+    );
+  }
   const Icon = sectionIcons[id];
   return (
     <details
@@ -92,12 +107,18 @@ function Section({
   );
 }
 export function Preferences({
+  focus,
+  task,
+  provider,
   options: o,
   ai,
   openService,
   change,
   refresh,
 }: {
+  focus?: string;
+  task?: "chat" | "mail";
+  provider?: string;
   options: Options;
   ai: AI;
   openService: (id: string) => void;
@@ -126,10 +147,12 @@ export function Preferences({
   const [push, status] = useState("");
   const field = "bg-bg w-full border border-line rounded-md p-2 mt-1 text-base";
   return (
-    <>
-      <h2 className="mb-4 text-xl font-medium tracking-tight">
-        Personalize Logios
-      </h2>
+    <FocusedSection.Provider value={focus}>
+      {!focus && (
+        <h2 className="mb-4 text-xl font-medium tracking-tight">
+          Personalize Logios
+        </h2>
+      )}
       <Card flush className="divide-y divide-line overflow-hidden">
         <Section
           id="models"
@@ -144,6 +167,8 @@ export function Preferences({
           }
         >
           <Models
+            task={task}
+            provider={provider}
             ai={ai}
             change={change}
             refresh={refresh}
@@ -545,6 +570,6 @@ export function Preferences({
           </div>
         </Section>
       </Card>
-    </>
+    </FocusedSection.Provider>
   );
 }

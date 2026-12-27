@@ -5,7 +5,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -143,7 +143,9 @@ port.close();
 const browser = await chromium.launch(
   process.platform === "darwin" ? { channel: "chrome" } : {},
 );
-const child = fixtureBoard(env);
+const session = process.argv.includes("--server");
+if (session) env.LOGIOS_PLAN_PORT = env.PORT;
+let child = fixtureBoard(env);
 try {
   for (let n = 0; n < 80; n++) {
     if (await fetch(base + "/api/health").catch(() => false)) break;
@@ -168,6 +170,14 @@ try {
   const panel = page.locator("#setting-models");
   const button = (name) => panel.getByRole("button", { name, exact: true });
   await button("Connect ChatGPT plan").waitFor();
+  if (session) {
+    await panel.getByText(/keeps sign-in tokens in memory/).waitFor();
+    assert.equal((await models()).plan.sessionOnly, true);
+    if (process.env.TUTORIAL_SHOTS)
+      await page.screenshot({
+        path: join(process.env.TUTORIAL_SHOTS, "server-consent.png"),
+      });
+  }
   assert.deepEqual(requests, []);
   for (grant of ["denied", "declined", "nonce"]) {
     flow = new URL((await (await api("chatgpt/start", {})).json()).url)
@@ -202,10 +212,20 @@ try {
   assert.equal(catalog.routes.mail, "off");
   assert.equal(catalog.routes.vision, "off");
   assert(!JSON.stringify(catalog).includes("fixture-access"));
-  assert.equal(
-    statSync(join(env.LOGIOS_HOME, "chatgpt.json")).mode & 0o777,
-    0o600,
-  );
+  const credentialPath = join(env.LOGIOS_HOME, "chatgpt.json");
+  const checkSession = () => {
+    assert(!existsSync(credentialPath));
+    const registration = JSON.parse(
+      readFileSync(join(env.LOGIOS_HOME, "chatgpt-registration.json"), "utf8"),
+    );
+    assert.deepEqual(registration, {
+      host: flow.get("ext_agent_host_id"),
+      client,
+      subject: "fixture",
+    });
+  };
+  if (session) checkSession();
+  else assert.equal(statSync(credentialPath).mode & 0o777, 0o600);
   const choice = catalog.models[0].id;
   assert(
     (await api("services/hermes", { url: "https://hermes.test" }, "PUT")).ok(),
@@ -273,45 +293,74 @@ try {
     /Widget saved to Home/,
   );
   assert.equal(calls.length, 4);
-  const proposal = await api("models/setup", {
-    id: choice,
-    goal: "Add an inbox",
-  });
-  assert.deepEqual(await proposal.json(), { features: ["inbox"] });
-  assert.equal(calls.length, 5);
-  assert.doesNotMatch(
-    JSON.stringify(calls.at(-1)),
-    /alex@|hermes.test|fixture-access/,
-  );
-  assert.equal((await models()).routes.chat, "hermes");
-  await page.reload();
-  page.once("dialog", (dialog) => dialog.accept());
-  await button("Disconnect").click();
-  await button("Connect ChatGPT plan").waitFor();
-  assert.equal(revocations, 1);
-  const after = await models();
-  assert.equal(after.plan.connected, false);
-  assert.equal(after.models.length, 1);
-  assert.equal(after.routes.chat, "hermes");
-  assert.equal(after.routes.widgets, "off");
-  assert.equal(after.routes.vision, "off");
-  assert(
-    !readFileSync(join(env.LOGIOS_HOME, "chatgpt.json"), "utf8").includes(
-      "fixture-rotated",
-    ),
-  );
-  const reauth = new URL((await (await api("chatgpt/start", {})).json()).url)
-    .searchParams;
-  assert.equal(reauth.get("client_id"), client);
-  assert.equal(reauth.get("ext_agent_host_id"), flow.get("ext_agent_host_id"));
-  assert.equal(
-    (await api("models/setup", { id: choice, goal: "Add an inbox" })).status(),
-    422,
-  );
-  assert.equal(calls.length, 5);
-  console.log(
-    "Plan consent, session, model isolation, streaming, photos, mail and sign-out passed",
-  );
+  if (session) {
+    checkSession();
+    await (await api("models", routes, "PUT")).text();
+    const exit = once(child, "exit");
+    child.kill();
+    await exit;
+    child = fixtureBoard(env);
+    for (let n = 0; n < 80; n++) {
+      if (await fetch(base + "/api/health").catch(() => false)) break;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    const clean = await models();
+    assert.equal(clean.plan.connected, false);
+    assert.equal(clean.routes.chat, "off");
+    assert.equal(clean.routes.vision, "off");
+    assert(!clean.models.some((m) => m.id.startsWith("chatgpt:")));
+    const again = new URL((await (await api("chatgpt/start", {})).json()).url)
+      .searchParams;
+    assert.equal(again.get("client_id"), client);
+    assert.equal(again.get("ext_agent_host_id"), flow.get("ext_agent_host_id"));
+    checkSession();
+    console.log("Server token isolation, refresh, request and restart passed");
+  } else {
+    const proposal = await api("models/setup", {
+      id: choice,
+      goal: "Add an inbox",
+    });
+    assert.deepEqual(await proposal.json(), { features: ["inbox"] });
+    assert.equal(calls.length, 5);
+    assert.doesNotMatch(
+      JSON.stringify(calls.at(-1)),
+      /alex@|hermes.test|fixture-access/,
+    );
+    assert.equal((await models()).routes.chat, "hermes");
+    await page.reload();
+    page.once("dialog", (dialog) => dialog.accept());
+    await button("Disconnect").click();
+    await button("Connect ChatGPT plan").waitFor();
+    assert.equal(revocations, 1);
+    const after = await models();
+    assert.equal(after.plan.connected, false);
+    assert.equal(after.models.length, 1);
+    assert.equal(after.routes.chat, "hermes");
+    assert.equal(after.routes.widgets, "off");
+    assert.equal(after.routes.vision, "off");
+    assert(
+      !readFileSync(join(env.LOGIOS_HOME, "chatgpt.json"), "utf8").includes(
+        "fixture-rotated",
+      ),
+    );
+    const reauth = new URL((await (await api("chatgpt/start", {})).json()).url)
+      .searchParams;
+    assert.equal(reauth.get("client_id"), client);
+    assert.equal(
+      reauth.get("ext_agent_host_id"),
+      flow.get("ext_agent_host_id"),
+    );
+    assert.equal(
+      (
+        await api("models/setup", { id: choice, goal: "Add an inbox" })
+      ).status(),
+      422,
+    );
+    assert.equal(calls.length, 5);
+    console.log(
+      "Plan consent, session, model isolation, streaming, photos, mail and sign-out passed",
+    );
+  }
 } finally {
   child.kill();
   mock.close();

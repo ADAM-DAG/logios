@@ -3,8 +3,14 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   tools,
+  setupTasks,
+  resolveSetup,
+  initialMethod,
   currentPlan,
   suggestedPlan,
+  privateDraft,
+  setupGoal,
+  hasSetupSecret,
   loginAddress,
   validHost,
   chooseTool,
@@ -30,6 +36,20 @@ const prompt = (values) => {
   const plan = { ...emptyPlan, server: true, ...values };
   return instructions(plan, prepare(plan, catalog), "55555");
 };
+
+test("Only working, complete services are marked connected", () => {
+  for (const flags of [
+    {},
+    { partial: true },
+    { paused: true },
+    { needsKey: true },
+  ]) {
+    const service = tools([
+      { id: "mail", name: "Mail", status: "up", ...flags },
+    ]).find((t) => t.id === "mail");
+    assert.equal(service.ready, !Object.keys(flags).length);
+  }
+});
 
 test("Plan only installable profiles and deduplicate the AI stack per machine", () => {
   const choices = Object.fromEntries(catalog.map((t) => [t.id, "ssh"]));
@@ -260,4 +280,142 @@ test("Guided providers and AI suggestions schedule no installs or sending", () =
   assert.deepEqual(prepare(proposed, catalog).targets, []);
   assert.deepEqual(original.choices, { models: "ollama" });
   assert.doesNotMatch(prompt(proposed), /account:model|agent apply/);
+});
+
+test("A Linux default follows new services while saved connections and overrides stay put", () => {
+  const plan = { ...emptyPlan, host: "lab", server: true, defaultServer: true };
+  const get = (id) => catalog.find((tool) => tool.id === id);
+  assert.equal(initialMethod(plan, get("github")), "setup");
+  const connected = tools([
+    { id: "gitea", name: "Gitea", status: "down" },
+  ]).find((t) => t.id === "gitea");
+  assert.equal(initialMethod(plan, connected), "setup");
+  const proposed = suggestedPlan(
+    plan,
+    catalog,
+    ["gitea", "dictation", "inbox", "chat"],
+    "chatgpt:sample",
+  );
+  assert.deepEqual(prepare(proposed, catalog).targets, [
+    { target: "ssh", services: ["voice", "gitea"] },
+  ]);
+  const split = chooseTool(proposed, catalog, "speech", "mac");
+  const tasks = setupTasks(split, catalog, "chatgpt:sample", {
+    chat: "off",
+    mail: "off",
+  });
+  assert.deepEqual(tasks, {
+    speech: "install",
+    gitea: "choose",
+    mail: "connect",
+    models: "model",
+  });
+  const resolved = resolveSetup(split, tasks, { ...tasks, gitea: "connect" });
+  assert.equal(resolved.choices.gitea, "existing");
+  assert.equal(resolved.choices.speech, "mac");
+  assert.equal(resolved.host, "lab");
+  const install = resolveSetup(split, tasks, { ...tasks, gitea: "install" });
+  assert.equal(install.choices.gitea, "ssh");
+  assert.deepEqual(
+    prepare(withoutServer(proposed, catalog), catalog).targets,
+    [],
+  );
+  for (const reply of [
+    { ...tasks, mail: "install" },
+    { ...tasks, extra: "connect" },
+    { ...tasks, speech: "connect" },
+    { gitea: "install" },
+    { ...tasks, gitea: "run-command" },
+  ])
+    assert.throws(() => resolveSetup(split, tasks, reply));
+});
+test("The assistant respects separate providers, saved routes and draft-only mail consent", () => {
+  const plan = {
+    ...emptyPlan,
+    choices: { models: "chat", email: "chatgpt", mail: "read" },
+  };
+  const tasks = setupTasks(plan, catalog, "hermes", {
+    chat: "local:saved",
+    mail: "off",
+  });
+  assert.deepEqual(tasks, { models: "keep", email: "manual", mail: "connect" });
+  assert.equal(
+    setupTasks(plan, catalog, "chatgpt:sample", { chat: "off", mail: "off" })
+      .email,
+    "model",
+  );
+});
+
+test("server Hermes has its own provider and never pulls implicit local models", () => {
+  const values = {
+    ...emptyPlan,
+    host: "user@lab",
+    server: true,
+    choices: { hermes: "ssh", speech: "ssh" },
+    starter: true,
+  };
+  const prepareStack = (plan) => setupCommands(plan, prepare(plan, catalog))[0];
+  const hosted = prepareStack(values);
+  assert.match(hosted.check, /--services voice,hermes --new-only/);
+  assert.equal(
+    hosted.hermes,
+    "python3 logios.py hermes --ssh user@lab --provider nous",
+  );
+  assert.doesNotMatch(hosted.install, /--starter-models/);
+  assert.match(
+    prompt({ ...values, hermesProvider: "anthropic" }),
+    /hermes --ssh user@lab --provider anthropic/,
+  );
+  const shared = { ...values, hermesProvider: "nous-chatgpt" };
+  assert.equal(prepareStack(shared).hermes, hosted.hermes);
+  assert.equal(prepareStack(shared).sharePlan, true);
+  assert.equal(hosted.sharePlan, false);
+  assert.match(
+    prompt(shared),
+    /Plan sharing privately.*portal.nousresearch.com/,
+  );
+  assert.doesNotMatch(
+    prompt(shared),
+    /--provider nous-chatgpt|openai-codex|--starter-models/,
+  );
+  const local = prepareStack({ ...values, hermesProvider: "ollama" });
+  assert.match(local.install, /--services voice,ai --starter-models/);
+  assert.equal(local.hermes, undefined);
+  const both = prepareStack({
+    ...values,
+    choices: { hermes: "ssh", ollama: "ssh" },
+  });
+  assert.match(both.check, /--services ai --starter-models/);
+  assert.equal(both.hermes, undefined);
+});
+
+test("Setup keeps account details in the draft and limits inbox presets", () => {
+  const goal = "Use me+dev@iCloud.com and https://github.com/demo/private.";
+  assert.equal(setupGoal(goal), "Use icloud and GitHub repository");
+  const plan = suggestedPlan(emptyPlan, catalog, ["inbox", "github"], "hermes");
+  const draft = privateDraft(plan, goal);
+  assert.equal(draft.inboxUser, "me+dev@iCloud.com");
+  assert.equal(draft.inboxPreset, "icloud");
+  assert.equal(draft.githubRepo, "demo/private");
+  assert.equal(privateDraft(plan, "Set up Hostinger Mail").inboxPreset, "hostinger");
+  assert.equal(suggestedPlan(emptyPlan, catalog, ["hostinger-inbox"], "hermes").inboxPreset, "hostinger");
+  const batch = "Set up Hostinger inboxes, a@example.org, b@example.org, A@example.org";
+  assert(!setupGoal(batch).includes("@"));
+  assert.deepEqual(privateDraft(plan,batch).inboxUsers,["a@example.org","b@example.org"]);
+  assert.deepEqual(privateDraft(plan,"Add 15 Hostinger inboxes").inboxUsers,[]);
+  assert.equal(privateDraft(plan, "Set up Gmail").inboxPreset, "gmail");
+  assert.equal(privateDraft(plan, "user@example.org").inboxPreset, undefined);
+  assert.equal(
+    privateDraft(plan, "a@gmail.com b@gmail.com").inboxUser,
+    undefined,
+  );
+  assert.equal(privateDraft(emptyPlan, goal).githubRepo, undefined);
+  assert.equal(
+    suggestedPlan(emptyPlan, catalog, ["unknown-inbox"], "hermes").choices.mail,
+    undefined,
+  );
+  assert.equal(chooseTool(draft, catalog, "mail", "").inboxUser, undefined);
+  assert.ok(hasSetupSecret("My password is fake"));
+  assert.ok(hasSetupSecret("API key=fixture"));
+  assert.ok(!hasSetupSecret("Help me create an app password"));
 });

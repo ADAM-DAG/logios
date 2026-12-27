@@ -15,12 +15,12 @@ import { localReport, mergeLimits } from "./telemetry.mjs";
 
 const profiles = process.env.LOGIOS_SERVICES?.split(",") ?? [];
 export const managed = {};
-if (profiles.includes("ai")) {
+if (profiles.includes("hermes") || profiles.includes("ai")) {
   managed.hermes = {
-    url: "http://hermes:8642",
+    url: profiles.includes("hermes") ? "http://hermes-provider:8642" : "http://hermes:8642",
     secret: process.env.HERMES_KEY,
   };
-  managed.ollama = { url: "http://ollama:11434" };
+  if (profiles.includes("ai")) managed.ollama = { url: "http://ollama:11434" };
 }
 if (profiles.includes("automation")) managed.n8n = { url: "http://n8n:5678" };
 if (profiles.includes("voice"))

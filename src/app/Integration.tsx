@@ -25,6 +25,7 @@ export type IntegrationItem = {
   status: "unknown" | "up" | "down";
   detail: string;
   partial?: boolean;
+  needsKey?: boolean;
   target?: Record<string, string>;
   shortcut?: boolean;
   installed?: { url?: string; latest?: number; volumes?: number };
@@ -382,6 +383,7 @@ function Fields({
 }
 
 export function Integration({
+  inline,
   item,
   items,
   preview,
@@ -393,6 +395,7 @@ export function Integration({
   item: IntegrationItem;
   items: IntegrationItem[];
   preview: boolean;
+  inline?: string;
   adding: number;
   install?: () => void;
   refresh: (reset: boolean) => void;
@@ -445,16 +448,22 @@ export function Integration({
     }
   }
   return (
-    <div id={"setting-" + item.id} ref={ref} className="scroll-mb-24">
-      <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
+    <div
+      id={inline ? undefined : "setting-" + item.id}
+      ref={ref}
+      className="scroll-mb-24"
+    >
+      {!inline && (
+        <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
+      )}
       {open && install && (
         <div className="px-5 pb-3">
           <InstallButton install={install} />
         </div>
       )}
-      {open && (
+      {(open || inline) && (
         <form
-          className="grid grid-cols-1 gap-3 px-5 pb-5"
+          className={"grid grid-cols-1 gap-3 " + (inline ? "" : "px-5 pb-5")}
           onSubmit={(e) => {
             e.preventDefault();
             void commit(e.currentTarget);
@@ -495,6 +504,7 @@ export function Integration({
           )}
           {!replacing && choice.form?.category === "Custom" && (
             <PluginTemplate
+              expanded={inline === "template" || undefined}
               saved={connected ? choice.target : undefined}
               load={(values) => {
                 setError("");
@@ -509,7 +519,11 @@ export function Integration({
             key={choice.id + ":" + template.count}
             onShortcut={setShortcut}
             item={
-              template.values ? { ...choice, target: template.values } : choice
+              template.values
+                ? { ...choice, target: template.values }
+                : choice.id === "custom" && inline && inline !== "template"
+                  ? { ...choice, target: { mode: inline } }
+                  : choice
             }
             preview={preview}
             save={save}

@@ -237,7 +237,7 @@ function Findings({ data: d }: { data: Inventory }) {
           {!supported
             ? "Confirm support for this CPU before installing."
             : small
-              ? "Keep AI models on your Mac or use an existing provider."
+              ? "Use a subscription or API with Hermes to avoid running models here."
               : "Check the model size and Docker storage before downloading."}
         </p>
         {(d.battery || d.lid) && (
@@ -292,6 +292,7 @@ export function ServerSetup({
   update,
   planTools,
   continueLabel,
+  allowOffline = false,
   useExisting,
 }: {
   host: string;
@@ -300,6 +301,7 @@ export function ServerSetup({
   update: (host: string) => void;
   planTools: () => void;
   continueLabel?: string;
+  allowOffline?: boolean;
   useExisting: () => void;
 }) {
   const tail = stage === "tailscale";
@@ -724,7 +726,7 @@ export function ServerSetup({
                   {continueLabel ?? "Choose tools"} <ArrowRight size={16} />
                 </Button>
               ) : (
-                (!continueLabel || !bridge) &&
+                (allowOffline || !continueLabel || !bridge) &&
                 !blocked &&
                 valid &&
                 !busy && (

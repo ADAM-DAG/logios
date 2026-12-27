@@ -1,3 +1,4 @@
+import { MailDesk } from "./MailDesk";
 import { History } from "./History";
 
 import { Segmented } from "@/ui";
@@ -20,6 +21,8 @@ export default function MailView() {
   const count = useStore((s) => s.overview?.history?.total);
   const connected = useStore((s) => s.overview?.services.some((x) => x.id === "mail"));
   const [tab, choose] = useState<"inbox" | "history" | undefined>();
+  const desk = useStore((s) => s.live && s.overview?.mailDesk);
+  if (desk && connected) return <MailDesk history={!!count} focus={<Inbox />} />;
   if (!count) return <Inbox />;
   const active = tab ?? (connected ? "inbox" : "history");
   return (

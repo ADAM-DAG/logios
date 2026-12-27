@@ -137,6 +137,23 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(env["LOGIOS_PORT"], "9012")
         self.assertEqual(env["LOGIOS_N8N_PORT"], "9013")
 
+    def test_hermes_provider_handoff(self):
+        self.checks.return_value.update(launcher="python3 logios.py", remote=True)
+        self.cli.return_value = "Hermes up\n"
+        with patch.dict("os.environ", {"LOGIOS_WIZARD_INSTANCE": "lab"}):
+            installer.install("docker", ["hermes"], False, None, provider="nous")
+        self.assertEqual(installer.STATUS["stage"], "ready")
+        self.assertEqual(installer.STATUS["hermesLauncher"],
+                         "python3 logios.py hermes --provider nous --instance lab")
+        self.assertEqual([c.args[0] for c in self.cli.call_args_list], ["install", "check"])
+
+    def test_plan_sharing_uses_standard_nous_login(self):
+        self.checks.return_value.update(launcher="python3 logios.py", remote=True)
+        self.cli.return_value = "Hermes up\n"
+        installer.install("docker", ["hermes"], False, None, provider="nous-chatgpt")
+        self.assertEqual(installer.STATUS["hermesProvider"], "nous-chatgpt")
+        self.assertEqual(installer.STATUS["hermesLauncher"], "python3 logios.py hermes --provider nous")
+
     def test_custom_model_install_skips_downloads(self):
         self.cli.return_value = "Hermes up\nOllama up\nChat unselected\nOllama empty\nHermes starter absent\nChat private-marker"
         installer.install("docker", ["ai"], False, None, starter=False)

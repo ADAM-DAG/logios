@@ -2,12 +2,61 @@ const $ = (id) => document.getElementById(id);
 const token = location.hash.slice(1) || sessionStorage.getItem("setup");
 history.replaceState(null, "", "/");
 if (token) sessionStorage.setItem("setup", token);
-const [docker, preview] = document.querySelectorAll("input[name=mode]");
+const docker = document.querySelector("input[value=docker]");
+const preview = document.querySelector("input[value=preview]");
 const coreChoices = [...document.querySelectorAll("#options input[value]")];
-const [ai, , automation] = coreChoices;
+const [hermes, ai, , automation] = coreChoices;
+const sharedPlan = "nous-chatgpt";
+const nousSettings =
+  "https://portal.nousresearch.com/account-settings?link_highlight=openai";
+function planSharingHint(id, visible) {
+  const box = $(id);
+  box.hidden = !visible;
+  if (!visible) return;
+  if (document.activeElement?.value === sharedPlan)
+    requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" }));
+  if (box.childElementCount) return;
+  const link = document.createElement("a");
+  link.href = nousSettings;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.textContent = "Link ChatGPT in Nous Portal ↗";
+  box.append(
+    link,
+    " and enable Plan sharing. Sign in to Hermes with that same Nous account. Check that your GPT model is covered. Other models and tools may cost extra.",
+  );
+}
+function providerChoices(groups) {
+  for (const id of ["provider", "agentProvider"]) {
+    if ($(id).options.length) continue;
+    for (const [label, entries] of Object.entries(groups)) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const [key, name] of Object.entries(entries)) {
+        group.append(new Option(name, key));
+        if (key === "nous")
+          group.append(
+            new Option("ChatGPT subscription via Nous Portal", sharedPlan),
+          );
+      }
+      $(id).append(group);
+    }
+  }
+}
+for (const id of ["options", "agentServices"]) {
+  const local = $(id).querySelector('input[value="ai"]');
+  const hosted = $(id).querySelector('input[value="hermes"]');
+  $(id).addEventListener("input", (event) => {
+    if (event.target === local && local.checked) hosted.checked = false;
+    if (event.target === hosted && hosted.checked) {
+      local.checked = false;
+      $(id === "options" ? "starter" : "agentStarter").checked = false;
+    }
+  });
+}
 let choices = coreChoices;
 let host,
-  method = "welcome",
+  method = "local",
   busy = false;
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg";
@@ -148,7 +197,8 @@ function firstRun(apps, backup) {
         }
       };
       applyBackup(backup);
-      if (backup?.state === "running") setTimeout(() => void pollBackup(), 1500);
+      if (backup?.state === "running")
+        setTimeout(() => void pollBackup(), 1500);
       button.onclick = async () => {
         if (
           !confirm(
@@ -175,24 +225,20 @@ function changed() {
     choices.some((x) => x.checked !== host.selected.includes(x.value))
   );
 }
-const wide = window.matchMedia("(min-width: 801px)");
-wide.addEventListener("change", select);
 function select() {
   if (!host) return;
   const stack = docker.checked;
-  const machine = document.querySelector(".machine");
-  if (wide.matches && stack) {
-    if (machine.previousElementSibling !== $("options"))
-      $("options").after(machine);
-  } else if (machine.nextElementSibling !== $("advanced"))
-    $("advanced").before(machine);
+  $("providerRow").hidden = !hermes.checked;
+  planSharingHint(
+    "planSharing",
+    hermes.checked && $("provider").value === sharedPlan,
+  );
   $("starterRow").hidden = !ai.checked;
   $("ports").hidden = !stack || host.existing || host.remote;
   $("n8nRow").hidden = !automation.checked;
-  if (!automation.checked) $("automationPort").value = host.automation;
   $("stop").hidden = !stack || !host.existing;
   $("reports").hidden = !preview.checked || !host.t3;
-  $("previewInfo").hidden = !preview.checked;
+
   $("options").hidden = !stack;
   $("appCard").hidden = !stack;
   const selected = choices.slice(coreChoices.length).filter((x) => x.checked);
@@ -200,7 +246,27 @@ function select() {
     ? selected.length + " selected"
     : "";
   $("appsPortRow").hidden = !selected.some((x) => x.value !== "restic");
-  $("count").textContent = coreChoices.filter((x) => x.checked).length + " / 3";
+  const count = coreChoices.filter((x) => x.checked).length;
+  $("count").textContent = count ? count + " selected" : "";
+  const names = {
+    hermes: "Hermes · " + $("provider").selectedOptions[0].textContent,
+    ai: "Local AI",
+    voice: "Dictation",
+    automation: "Automations",
+  };
+  const enabled = stack
+    ? choices
+        .filter((x) => x.checked)
+        .map((x) => names[x.value] ?? host.apps[x.value].name)
+    : [];
+  if (stack && ai.checked && $("starter").checked)
+    enabled.splice(1, 0, "Starter models");
+  if (preview.checked && host.t3 && $("t3").checked)
+    enabled.push("T3 activity");
+  $("summary").textContent =
+    !stack && !preview.checked
+      ? "No runtime available"
+      : [stack ? "Docker dashboard" : "Dashboard", ...enabled].join(" · ");
   $("install").disabled = busy || !(stack || preview.checked);
   $("install").querySelector("span").textContent =
     !stack && preview.checked
@@ -210,15 +276,18 @@ function select() {
           ? "Apply changes"
           : "Start Logios"
         : "Install Logios";
+  const removed = choices
+    .filter((x) => !x.checked && host.selected.includes(x.value))
+    .map((x) => names[x.value] ?? host.apps[x.value].name);
   $("hint").textContent =
     !stack && !preview.checked
       ? host.remote
-        ? "Install Docker or Node.js on this server."
-        : "Install Docker or Node.js, or choose an SSH server."
+        ? "Check the requirements for this server below."
+        : "Check System details or choose SSH server."
       : !stack
         ? "Runs in this terminal until you close it."
-        : changed()
-          ? "Unselected services will stop. Their data stays on this machine."
+        : changed() && removed.length
+          ? removed.join(", ") + " will stop. Saved data stays on this machine."
           : host.existing
             ? "Uses your existing configuration and data."
             : host.remote
@@ -254,7 +323,11 @@ function select() {
       ? [
           [
             "Dashboard",
-            host.native ? "Rust binary" : host.cargo && host.node ? "Build from source" : "Unavailable",
+            host.native
+              ? "Rust binary"
+              : host.cargo && host.node
+                ? "Build from source"
+                : "Unavailable",
             "LayoutDashboard",
             host.native || (host.cargo && host.node) ? "good" : "bad",
           ],
@@ -292,17 +365,24 @@ function select() {
 function showMethod(next) {
   method = next;
   const agent = method === "agent";
-  const picker = method === "welcome" || method === "targets";
-  $("welcome").hidden = method !== "welcome";
-  $("targets").hidden = method !== "targets";
-  $("previous").hidden = host.remote || method === "welcome";
-  $("previous").querySelector("span").textContent =
-    agent || picker ? "Setup method" : "Location";
+  $("setup").hidden = false;
+  $("routes").hidden = host.remote;
+  for (const button of $("routes").querySelectorAll("button"))
+    button.setAttribute("aria-pressed", String(button.id === method));
+  $("refresh").hidden = method !== "local";
   $("choose").hidden = method !== "local";
-  $("handoff").hidden = !agent && method !== "remote";
+  $("handoff").hidden = method === "local";
   $("targetRow").hidden = $("profileRow").hidden = !agent;
   $("actionRow").hidden = agent;
-  $("method").textContent = agent ? "Set up with your AI agent" : "SSH server";
+  $("heading").textContent = host.remote
+    ? host.existing
+      ? "Manage Logios on your server"
+      : "Set up Logios on your server"
+    : method === "local" && host.existing
+      ? "Manage Logios"
+      : host.existing
+        ? "Set up Logios"
+        : "Welcome to Logios";
   $("commandTitle").textContent = agent
     ? "Instructions for your agent"
     : host.shell;
@@ -310,24 +390,27 @@ function showMethod(next) {
     ? "Copy instructions"
     : "Copy command";
   if (!$("handoff").hidden) updateSnippet();
-  window.scrollTo(0, 0);
-  document
-    .querySelector("section:not([hidden]) h1")
-    .focus({ preventScroll: true });
+  if (!host.remote && method === "remote")
+    $("sshHost").focus({ preventScroll: true });
 }
 function updateSnippet() {
   const agent = method === "agent",
     remote = !agent || $("target").value === "remote",
     connect = !agent && $("action").value === "connect";
   $("sshRow").hidden = !remote;
-  const name = $("sshHost").value.trim(),
+  const name = $("sshHost")
+      .value.trim()
+      .replace(/^ssh[ \t]+/, ""),
     instance = $("instance").value.trim();
   const validHost =
     !remote ||
-    /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name);
+    (name !== "ssh" &&
+      /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(
+        name,
+      ));
   const validInstance =
     !instance || /^[a-z0-9][a-z0-9_-]{0,40}$/.test(instance);
-  const target = validHost ? name : "user@server";
+  const target = name;
   let suffix = instance && validInstance ? " --instance " + instance : "";
   $("customPorts").hidden = connect;
   $("customWizardRow").hidden = agent;
@@ -359,10 +442,10 @@ function updateSnippet() {
           .filter(Boolean)
           .join(" · ");
   $("methodHint").textContent = agent
-    ? "These preferences are optional. Your agent can help you choose them."
+    ? "Leave choices on Ask me first to decide with your agent."
     : connect
       ? "The server must already be running. Closing this tunnel leaves your services online."
-      : "The server needs Python 3.9+, Docker and Compose. SSH handles authentication in your terminal; use an SSH key or agent to forward optional app ports automatically.";
+      : "The server needs Python 3.9+, Docker and Compose. Use an SSH key or agent to forward optional app ports automatically.";
   $("instruction").textContent = agent
     ? "Paste into a coding agent with terminal access to this folder. You’ll approve the plan before it installs anything."
     : "Run this on your computer and leave the terminal open. " +
@@ -387,8 +470,23 @@ function updateSnippet() {
     .map((k) => host.apps[k].name)
     .join(", ");
   $("fullHint").hidden = profile !== "full";
+  const custom = profile === "custom";
+  $("agentServices").hidden = !agent || !custom;
+  const services = custom
+    ? [...document.querySelectorAll("#agentServices input[value]:checked")].map(
+        (x) => x.value,
+      )
+    : [];
+  $("agentProviderRow").hidden = !services.includes("hermes");
+  const share =
+    services.includes("hermes") && $("agentProvider").value === sharedPlan;
+  planSharingHint("agentPlanSharing", share);
+  $("agentStarterRow").hidden = !services.includes("ai");
+  const starter =
+    profile === "full" ||
+    (services.includes("ai") && $("agentStarter").checked);
   const selected = [
-    ...(profile === "full" ? ["ai", "voice", "automation"] : []),
+    ...(profile === "full" ? ["ai", "voice", "automation"] : services),
     ...optional,
   ];
   const options =
@@ -396,7 +494,11 @@ function updateSnippet() {
       ? ""
       : " --services " +
         (selected.join(",") || "core") +
-        (profile === "full" ? " --starter-models" : "");
+        (starter ? " --starter-models" : "");
+  if ($("copy").disabled) {
+    $("snippet").textContent = "";
+    return;
+  }
   $("snippet").textContent = agent
     ? [
         "Guide me through Logios setup. Read AGENTS.md beside logios.py. Ask one question at a time, starting with what I want to do.",
@@ -421,6 +523,18 @@ function updateSnippet() {
             suffix +
             options +
             (options ? "" : " and the agreed service flags."),
+        services.includes("hermes")
+          ? "Use Hermes with " +
+            $("agentProvider").selectedOptions[0].textContent +
+            ". Leave authentication to me. Show me how to run logios.py hermes --provider " +
+            (share ? "nous" : $("agentProvider").value) +
+            " privately on the selected host and instance."
+          : "",
+        share
+          ? "I will enable Plan sharing privately at " +
+            nousSettings +
+            " and verify model coverage. Do not select paid alternatives."
+          : "",
         "Check resources. Explain downloads and costs. Wait for my approval before making changes. Guide me through private sign-ins, never ask for secrets in chat. Verify each feature with me and list what still needs setup.",
       ]
         .filter(Boolean)
@@ -430,11 +544,10 @@ function updateSnippet() {
       target +
       suffix;
 }
-$("previous").onclick = () =>
-  showMethod(method === "local" || method === "remote" ? "targets" : "welcome");
-$("manual").onclick = () => showMethod("targets");
 for (const id of ["local", "remote", "agent"])
-  $(id).onclick = () => showMethod(id);
+  $(id).onclick = () => {
+    if (!busy && !host.remote) showMethod(id);
+  };
 $("destination").oninput = updateSnippet;
 $("copy").onclick = async () => {
   try {
@@ -458,23 +571,14 @@ async function inspect() {
   try {
     const previous = host;
     host = await api("checks");
+    providerChoices(host.hermesProviders);
     appChoices();
     $("host").textContent = host.os;
 
     $("tunnel").hidden = !host.remote;
     const local = host.os.startsWith("macOS") ? "This Mac" : "This device";
     $("localName").textContent = local;
-    $("localInfo").textContent = host.existing
-      ? "Manage the existing installation on this device."
-      : "Use Docker for services or start just the dashboard.";
     $("machineTitle").textContent = host.remote ? "SSH server" : local;
-    $("heading").textContent = host.existing
-      ? "Manage Logios"
-      : host.remote
-        ? "Set up on your SSH server"
-        : local === "This Mac"
-          ? "Set up on this Mac"
-          : "Set up on this device";
     if (host.remoteDocker || (host.docker && !host.localDocker)) {
       host.docker = "";
       $("docker").textContent =
@@ -483,33 +587,19 @@ async function inspect() {
       $("docker").textContent = host.docker
         ? host.existing
           ? "Use your existing Docker installation"
-          : "Run the dashboard and services with Docker"
+          : "Choose tools to install with Docker."
         : "Start Docker with Compose to use this option";
     const canPreview = host.native || (host.cargo && host.node);
     $("node").textContent = host.native
-      ? "Run your local Logios binary"
+      ? "Connect tools you already use. No Docker needed."
       : canPreview
-        ? "Build the Rust dashboard from source"
+        ? "Build from source and connect your existing services."
         : "Use the standalone ZIP or install Rust, Node.js 24+ and npm to build";
-    rows($("specs"), [
-      [
-        "Docker",
-        host.docker ? "Running" : "Unavailable",
-        "Container",
-        host.docker ? "good" : "bad",
-      ],
-      ...(host.cpus
-        ? [
-            ["Processors", host.cpus + " CPUs", "Cpu"],
-            ["Docker memory", host.memoryGiB + " GB", "MemoryStick"],
-          ]
-        : []),
-      ["Free on this drive", host.disk + " GB", "HardDrive"],
-    ]);
     rows($("versions"), [
       ["Docker", host.docker || "Unavailable"],
       ["Compose", host.compose || "Unavailable"],
       ["Node.js", host.node || "Unavailable"],
+      ["Rust / Cargo", host.cargo ? "Installed" : "Unavailable"],
     ]);
     $("runtimeLinks").hidden = !!host.docker && !!canPreview;
     const preserve =
@@ -527,11 +617,11 @@ async function inspect() {
       !preserve ||
       !((docker.checked && host.docker) || (preview.checked && canPreview))
     ) {
-      docker.checked = !!host.docker;
-      preview.checked = !host.docker && !!canPreview;
+      docker.checked = !!host.docker && (host.existing || !canPreview);
+      preview.checked = !docker.checked && !!canPreview;
     }
     if (!preserve) {
-      $("starter").checked = !host.existing || !host.selected.includes("ai");
+      $("starter").checked = false;
       for (const x of choices)
         x.checked = host.existing
           ? host.selected.includes(x.value)
@@ -541,8 +631,20 @@ async function inspect() {
 
     $("check").hidden = $("progress").hidden = $("failure").hidden = true;
     $("stop").disabled = busy = false;
+    document.body.classList.toggle("welcome", !host.remote && !host.existing);
     showMethod(host.remote ? "local" : method);
     select();
+    if (
+      !previous &&
+      document.body.classList.contains("welcome") &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const stop = () => document.body.classList.remove("introducing");
+      document.body.classList.add("introducing");
+      document.addEventListener("keydown", stop, { once: true });
+      document.addEventListener("pointerdown", stop, { once: true });
+      $("setup").addEventListener("animationend", stop, { once: true });
+    }
   } finally {
     $("refresh").disabled = false;
   }
@@ -550,10 +652,10 @@ async function inspect() {
 async function progress() {
   const s = await api("status");
   if (s.stage === "choose") return inspect();
+  document.body.classList.remove("welcome", "introducing");
+  $("refresh").hidden = true;
   $("check").hidden =
-    $("welcome").hidden =
-    $("previous").hidden =
-    $("targets").hidden =
+    $("setup").hidden =
     $("handoff").hidden =
     $("choose").hidden =
     $("failure").hidden =
@@ -674,6 +776,14 @@ async function progress() {
     ]);
     $("health").replaceChildren(heading, dl);
   }
+  $("hermesSetup").hidden = !(ready && s.hermesLauncher);
+  if (ready && s.hermesLauncher) {
+    $("hermesHint").textContent = s.remote
+      ? "Run this in a second SSH session on this server."
+      : "Run this in a private terminal on this machine.";
+    planSharingHint("installedPlanSharing", s.hermesProvider === sharedPlan);
+    $("hermesCommand").textContent = s.hermesLauncher;
+  }
   $("open").hidden = !ready;
   $("back").hidden = !error && !stopped;
   if (!ready && !error && !stopped)
@@ -702,7 +812,10 @@ $("install").onclick = () => {
     )
   )
     return;
-  const inputs = [$("boardPort"), $("automationPort")];
+  const inputs = [
+    $("boardPort"),
+    ...(automation.checked ? [$("automationPort")] : []),
+  ];
   const invalid = [
     ...inputs,
     ...($("appsPortRow").hidden ? [] : [$("appsPort")]),
@@ -713,15 +826,26 @@ $("install").onclick = () => {
     return;
   }
   submit("install", {
+    hermesProvider:
+      docker.checked && hermes.checked ? $("provider").value : undefined,
     appsStart:
       $("ports").hidden || $("appsPortRow").hidden
         ? undefined
         : $("appsPort").valueAsNumber,
-    ports: $("ports").hidden ? undefined : inputs.map((x) => x.valueAsNumber),
-    starter: $("starter").checked,
-    reports: preview.checked && $("t3").checked,
+    ports: $("ports").hidden
+      ? undefined
+      : [
+          $("boardPort").valueAsNumber,
+          automation.checked
+            ? $("automationPort").valueAsNumber
+            : host.automation,
+        ],
+    starter: docker.checked && ai.checked && $("starter").checked,
+    reports: preview.checked && host.t3 && $("t3").checked,
     mode: docker.checked ? "docker" : "preview",
-    choices: choices.filter((x) => x.checked).map((x) => x.value),
+    choices: docker.checked
+      ? choices.filter((x) => x.checked).map((x) => x.value)
+      : [],
   });
 };
 $("open").onclick = async () => {

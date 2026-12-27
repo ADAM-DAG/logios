@@ -121,21 +121,28 @@ impl Store {
             && equals(st(&input["ticket"]), st(&t["token"]))
         {
             self.save("setup-ticket", &V::Null)?
-        } else if !equals(st(&input["key"]), &key) {
+        } else if input.get("macMailKey").is_some() || !equals(st(&input["key"]), &key) {
             return fail(401, "Incorrect access key");
         }
         let expiry = now() + 604_800_000;
-        Ok(format!("{expiry}.{}", sign(&key, &format!("web:{expiry}"))))
+        // Bind Mac approval keys to unique sessions even for simultaneous logins.
+        let tag = format!("{expiry}.{}", random());
+        Ok(format!("{tag}.{}", sign(&key, &format!("web:{tag}"))))
     }
     pub fn authorized(&self, h: &HeaderMap) -> Result<bool> {
         let key = self.owner()?;
         if equals(header(h, "authorization"), &format!("Bearer {key}")) {
             return Ok(true);
         }
-        let Some((t, s)) = cookie(h, "logios").split_once('.') else {
+        let Some((t, s)) = cookie(h, "logios").rsplit_once('.') else {
             return Ok(false);
         };
-        Ok(t.parse::<i64>().unwrap_or_default() > now()
+        Ok(t.split('.')
+            .next()
+            .unwrap_or_default()
+            .parse::<i64>()
+            .unwrap_or_default()
+            > now()
             && equals(s, &sign(&key, &format!("web:{t}"))))
     }
     pub fn cli(&self, cmd: &str) -> Result<()> {

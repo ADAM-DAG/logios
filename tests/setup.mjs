@@ -87,10 +87,19 @@ try {
   });
   const page = await context.newPage();
   await page.goto(url);
-  await page.locator("#welcome").waitFor();
-  assert.ok(await page.locator("#targets").isHidden());
-  assert.ok(await page.locator("#install").isHidden());
+  await page.locator("#choose").waitFor();
+  assert.ok(await page.locator("#install").isVisible());
+  assert.equal(
+    await page.locator("#local").getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.ok(await page.locator("#handoff").isHidden());
   if (!docker) {
+    await page.getByRole("heading", { name: "Welcome to Logios" }).waitFor();
+    await page.waitForFunction(
+      () => !document.body.classList.contains("introducing"),
+    );
+    assert.ok(await page.locator("#welcome-mark").isVisible());
     mkdirSync("build", { recursive: true });
     await page.screenshot({
       path: "build/welcome.png",
@@ -134,16 +143,8 @@ try {
       await page.evaluate(() => navigator.clipboard.readText()),
       brief,
     );
-    await page.locator("#previous").click();
+    await page.locator("#local").click();
   }
-  await page.locator("#manual").click();
-  assert.ok(await page.locator("#agent").isHidden());
-  if (!docker)
-    await page.screenshot({
-      path: "build/location.png",
-      animations: "disabled",
-    });
-  await page.locator("#local").click();
   await page.locator("#choose").waitFor();
   await page
     .getByText("Logios · Created by ADAM DAG", { exact: true })
@@ -168,6 +169,64 @@ try {
       .first()
       .evaluate((svg) => svg.getBBox().width);
     assert.ok(rendered > 0, "Installer icons should render");
+    if (!docker) {
+      // Exercise Docker choices without starting Docker or changing the host.
+      await page.route("**/checks", async (route) => {
+        const data = await (await route.fetch()).json();
+        await route.fulfill({
+          json: {
+            ...data,
+            localDocker: true,
+            remoteDocker: false,
+            docker: "28",
+            compose: "2",
+            cpus: 8,
+            memoryGiB: 16,
+          },
+        });
+      });
+      await page.locator("#refresh").click();
+      await page.locator("[value=docker]:enabled").waitFor();
+      await page.locator("[value=docker]").check();
+      assert.equal(await page.locator("#options input:checked").count(), 0);
+      assert.ok(await page.locator("#starterRow").isHidden());
+      await page.locator("#options [value=ai]").check();
+      assert.ok(!(await page.locator("#starter").isChecked()));
+      await page.locator("#starter").check();
+      await page.locator("#options [value=hermes]").check();
+      assert.equal(
+        await page.locator("#provider").inputValue(),
+        "nous",
+      );
+      assert.ok(await page.locator("#starterRow").isHidden());
+      assert.ok(!(await page.locator("#starter").isChecked()));
+      assert.ok(!(await page.locator("#options [value=ai]").isChecked()));
+      await page.locator("#provider").focus();
+      await page.locator("#provider").selectOption("nous-chatgpt");
+      assert.match(await page.locator("#summary").innerText(), /ChatGPT subscription via Nous Portal/);
+      assert.equal(await page.locator("#planSharing a").getAttribute("href"),
+        "https://portal.nousresearch.com/account-settings?link_highlight=openai");
+      assert.ok(await page.locator("#planSharing").isVisible());
+      await page.waitForFunction(() => document.getElementById("planSharing").getBoundingClientRect().bottom <= document.querySelector("#choose footer").getBoundingClientRect().top);
+      await page.screenshot({path: "build/nous-sharing33.png", animations: "disabled"});
+      await page.locator("#provider").selectOption("custom");
+      assert.ok(await page.locator("#planSharing").isHidden());
+      assert.match(
+        await page.locator("#summary").innerText(),
+        /Custom API endpoint/,
+      );
+      await page.screenshot({
+        path: "build/hermes-provider.png",
+        animations: "disabled",
+      });
+      await page.locator("#options [value=ai]").check();
+      assert.ok(await page.locator("#providerRow").isHidden());
+      await page.locator("#starter").check();
+      await page.screenshot({
+        path: "build/services.png",
+        animations: "disabled",
+      });
+    }
     if (await page.locator("#options").isVisible()) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({
@@ -212,6 +271,7 @@ try {
       }
     }
     if (!docker) {
+      await page.unroute("**/checks");
       // Check recovery without changing the runtimes installed on the test machine.
       await page.route("**/checks", async (route) => {
         const response = await route.fetch();
@@ -243,12 +303,14 @@ try {
       await page.waitForSelector("#install:enabled");
       await page.locator("#advanced summary").click();
     }
-    await page.locator("#previous").click();
     await page.locator("#remote").click();
     assert.equal(await page.locator("#install").isVisible(), false);
+    await page.locator("#sshHost").fill("ssh ");
+    assert.ok(await page.locator("#copy").isDisabled());
+    assert.equal(await page.locator("#snippet").textContent(), "");
     await page.locator("#sshHost").fill("-oProxyCommand=bad");
     assert.equal(await page.locator("#copy").isDisabled(), true);
-    await page.locator("#sshHost").fill("demo@home-server");
+    await page.locator("#sshHost").fill("ssh demo@home-server");
     assert.match(
       await page.locator("#snippet").textContent(),
       /remote demo@home-server$/,
@@ -273,8 +335,6 @@ try {
     await page.locator("#customBoard").fill("");
     await page.locator("#more summary").click();
     await page.setViewportSize({ width: 320, height: 740 });
-    await page.locator("#previous").click();
-    await page.locator("#previous").click();
     await page.locator("#agent").click();
     await page.locator("#target").selectOption("remote");
     await page.locator("#agentApps summary").click();
@@ -283,6 +343,41 @@ try {
     assert.match(
       await page.locator("#snippet").textContent(),
       /--services kuma\b/,
+    );
+    await page.locator("#profile").selectOption("custom");
+    await page.locator("#agentServices [value=voice]").check();
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /--services voice,kuma/,
+    );
+    await page.locator("#remote").click();
+    assert.ok(await page.locator("#agentServices").isHidden());
+    assert.doesNotMatch(
+      await page.locator("#snippet").textContent(),
+      /--services/,
+    );
+    await page.locator("#agent").click();
+    assert.ok(await page.locator("#agentServices [value=voice]").isChecked());
+    await page.locator("#agentServices [value=hermes]").check();
+    await page.locator("#agentProvider").selectOption("nous-chatgpt");
+    assert.match(await page.locator("#snippet").textContent(), /--provider nous privately[\s\S]*Plan sharing/);
+    assert.ok(await page.locator("#agentPlanSharing").isVisible());
+    await page.locator("#agentProvider").selectOption("gemini");
+    assert.ok(await page.locator("#agentPlanSharing").isHidden());
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /--services hermes,voice,kuma[\s\S]*hermes --provider gemini/,
+    );
+    await page.locator("#agentServices [value=ai]").check();
+    await page.locator("#agentStarter").check();
+    assert.match(
+      await page.locator("#snippet").textContent(),
+      /--services ai,voice,kuma --starter-models/,
+    );
+    await page.locator("#agentServices [value=ai]").uncheck();
+    assert.doesNotMatch(
+      await page.locator("#snippet").textContent(),
+      /--starter-models/,
     );
     await page.locator("#profile").selectOption("full");
     const prompt = await page.locator("#snippet").textContent();
@@ -304,8 +399,6 @@ try {
       await page.locator("#snippet").textContent(),
       /demo@home-server/,
     );
-    await page.locator("#previous").click();
-    await page.locator("#manual").click();
     await page.locator("#local").click();
     await page.setViewportSize({ width: 1250, height: 875 });
     if (!docker)
@@ -319,7 +412,16 @@ try {
     await page.screenshot({ path: "build/wizard.png" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: "build/wizard-mobile.png" });
+    const payload = page.waitForRequest(
+      (req) => req.url() === base + "/install",
+    );
     await page.locator("#install").click();
+    if (!docker) {
+      const body = (await payload).postDataJSON();
+      assert.deepEqual(body.choices, []);
+      assert.equal(body.starter, false);
+      assert.equal(body.mode, "preview");
+    }
     await page
       .locator("#open:not([hidden]), #back:not([hidden])")
       .waitFor({ timeout: 1800000 });

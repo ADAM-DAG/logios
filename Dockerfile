@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY src src
+COPY installer/providers.json installer/providers.json
 COPY public public
 COPY index.html tsconfig.json vite.config.ts LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 RUN npm run build

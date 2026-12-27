@@ -50,6 +50,7 @@ class BackupTests(unittest.TestCase):
                     "board",
                     "agent",
                     "models",
+                    "provider-data",
                     "speech",
                     "workflows",
                     "kuma-data",
@@ -67,6 +68,12 @@ class BackupTests(unittest.TestCase):
             ),
             ["board", "workflows"],
         )
+
+    def test_provider_volume_is_required_independently_of_local_models(self):
+        actual = backup.inventory("lab", rows("board", "snapshots", "provider-data"), ["hermes", "restic"])
+        self.assertEqual(actual, ["board", "provider-data"])
+        with self.assertRaises(RuntimeError):
+            backup.inventory("lab", rows("board", "snapshots", "agent", "models"), ["hermes", "restic"])
 
     def test_incomplete_or_foreign_sources_abort(self):
         for value in (

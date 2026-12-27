@@ -2,12 +2,22 @@ import { MailboxSettings, type Mailbox } from "./MailboxSettings";
 import { Integration, type IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
-import { Fragment, useState, useEffect, useRef, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  Fragment,
+  useState,
+  useEffect,
+  useRef,
+  type FormEvent,
+} from "react";
 import {
   dashboardBeta,
   linuxBeta,
   macApp,
   selectedSection,
+  setupWithAI,
+  type AssistantRequest,
 } from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
@@ -16,15 +26,29 @@ import { Preferences, type Options } from "./Preferences";
 import { SetupTour, type TourStart } from "./SetupTour";
 import { ProviderForm } from "./ProviderForm";
 import { ServiceButton, configured } from "./ServiceButton";
+
+import { SetupStart } from "./SetupStart";
+import { machineBridge, Manager } from "./Machines";
 import { SetupAssistant } from "./SetupAssistant";
-import { currentPlan, tools, canInstall, type Plan } from "./agentPlan";
+import {
+  currentPlan,
+  tools,
+  canInstall,
+  validHost,
+  type Plan,
+  setupGoal,
+  emptyPlan,
+} from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
+
+const AgentSetup = lazy(async () => ({
+  default: (await import("./AgentSetup")).AgentSetup,
+}));
 
 type Service = IntegrationItem & {
   mailboxes?: Mailbox[];
   managed: boolean;
-  needsKey?: boolean;
 };
 const keywords: Record<string, string> = {
   custom: "plugin template integration link health json addon",
@@ -37,7 +61,7 @@ const keywords: Record<string, string> = {
   vikunja: "tasks deadlines",
   homeassistant: "smart home sensors devices",
   compatible: "LM Studio llama.cpp",
-  mail: "imap smtp inbox gmail icloud fastmail",
+  mail: "imap smtp inbox gmail hostinger icloud fastmail",
   speech: "voice audio",
   ollama: "local models",
   n8n: "workflow automation",
@@ -60,7 +84,9 @@ function Connection({
   n8nPort,
   inline,
   install,
+  mailAssist,
   existing,
+  preferServer,
   host,
 }: {
   item: Service;
@@ -68,8 +94,10 @@ function Connection({
   n8nPort?: number;
   inline?: boolean;
   existing?: boolean;
+  preferServer?: boolean;
   host?: string;
   install?: () => void;
+  mailAssist?: () => void;
 }) {
   const [open, setOpen] = useState(() => selectedSection() === item.id);
   const [error, setError] = useState("");
@@ -97,6 +125,7 @@ function Connection({
       item={item}
       inline={inline}
       existing={existing}
+      preferServer={preferServer}
       host={host}
       install={install}
       save={save}
@@ -110,6 +139,7 @@ function Connection({
       <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
       {open && mail && (
         <MailboxSettings
+          assist={mailAssist}
           boxes={item.mailboxes ?? []}
           change={change}
           refresh={refresh}
@@ -140,9 +170,51 @@ function Connection({
 export function Setup() {
   const [screen, setScreen] = useState("loading");
   const [agentPlan, setAgentPlan] = useState<Plan>();
-  const [resume, setResume] = useState(false);
-  const [tour, setTour] = useState<TourStart | null>(null);
-  const [assist, setAssist] = useState(false);
+  // Enter through the welcome animation only on first run or an explicit replay.
+  // All Back actions return to the same choices immediately.
+  const [route, setTour] = useState<TourStart | "welcome" | "suggest" | null>(
+    null,
+  );
+  const tour = route === "welcome" ? "start" : route;
+  const [previous, setPrevious] = useState<TourStart | null>(null);
+  const [intent, setIntent] = useState<AssistantRequest>();
+  const [assistant, setAssistant] = useState("");
+  const [provider, setProvider] = useState("");
+  const [preferred, setPreferred] = useState("");
+  const [managed, manage] = useState("");
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => {
+    if (!macApp || screen !== "services" || (tour && tour !== "start")) return;
+    let active = true;
+    function refresh() {
+      machineBridge()
+        ?.postMessage({ action: "listStacks", value: "" })
+        .then((reply) => {
+          if (!active) return;
+          setPreferred(
+            reply.startup && validHost(reply.startup) ? reply.startup : "",
+          );
+          setHosts(reply.hosts?.filter(validHost) ?? []);
+        })
+        .catch(() => {});
+    }
+    refresh();
+    window.addEventListener("logios:machines", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("logios:machines", refresh);
+    };
+  }, [screen, tour]);
+  function suggest(id = "") {
+    setIntent(undefined);
+    setPrevious(tour === "suggest" ? null : tour);
+    setProvider(id);
+    setTour("suggest");
+  }
+  async function saveDefaults(id: string, chat: boolean, mail: boolean) {
+    await change("models/setup", { id, chat, mail }, "PUT");
+    await load(true);
+  }
   const [first, setFirst] = useState(false);
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
@@ -182,6 +254,7 @@ export function Setup() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const initialLaunch = useRef(true);
   async function load(force = false, fresh = false) {
     pending.current?.abort();
     const request = new AbortController();
@@ -204,13 +277,27 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
+      const launching = initialLaunch.current;
+      initialLaunch.current = false;
+      if (macApp && launching && !settings) {
+        const saved = await machineBridge()
+          ?.postMessage({ action: "listStacks", value: "" })
+          .catch(() => undefined);
+        if (request.signal.aborted) return;
+        if (saved?.startup && validHost(saved.startup)) {
+          manage(saved.startup);
+          setScreen("manager");
+          return;
+        }
+      }
       if (!settings && (data.ready || (dashboardBeta && !macApp))) {
         setScreen("app");
         startLiveSync();
         return;
       }
-      if (!force)
-        setTour(macApp && !settings && !data.ready ? "machines" : null);
+      if (!force) {
+        setTour(macApp && !settings && !data.ready ? "welcome" : null);
+      }
       setFirst(!data.ready);
       setItems(data.services);
       setAi(data.ai);
@@ -224,9 +311,15 @@ export function Setup() {
   }
   useEffect(() => {
     function handleHash() {
-      const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
+      const ticket = location.hash.match(
+        /^#ticket=([a-f0-9]{64})(&setup|&models)?$/,
+      );
       if (ticket) {
-        history.replaceState(null, "", "/");
+        history.replaceState(
+          null,
+          "",
+          ticket[2] === "&models" ? "/#services/models" : "/",
+        );
         void change("login", { ticket: ticket[1] })
           .then(() => load(!!ticket[2]))
           .catch(() => setScreen("login"));
@@ -235,11 +328,39 @@ export function Setup() {
       // Re-evaluate the current route on Back and Forward, including a hashless Home.
       void load();
     }
+    function openSetup() {
+      if (!macApp || document.querySelector('[role="dialog"]')) return;
+      setTour("welcome");
+      setError("");
+      void load(true);
+    }
+    function manageServer(event: Event) {
+      const host = (event as CustomEvent<string>).detail;
+      if (!macApp || !host || !validHost(host)) return;
+      pending.current?.abort();
+      setBusy(false);
+      manage(host);
+      setTour(null);
+      setScreen("manager");
+    }
+    function assist(event: Event) {
+      setIntent((event as CustomEvent<AssistantRequest>).detail);
+      setPrevious(null);
+      setTour("suggest");
+      setError("");
+      void load(true);
+    }
     handleHash();
+    window.addEventListener("logios:managed", manageServer);
+    window.addEventListener("logios:assist", assist);
+    window.addEventListener("logios:setup", openSetup);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {
       pending.current?.abort();
+      window.removeEventListener("logios:managed", manageServer);
+      window.removeEventListener("logios:assist", assist);
+      window.removeEventListener("logios:setup", openSetup);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("logios:settings", handleHash);
     };
@@ -296,7 +417,6 @@ export function Setup() {
       }
       history.replaceState(null, "", "/");
       setTour(null);
-      setAssist(false);
       setFirst(false);
       setScreen("app");
       startLiveSync();
@@ -307,9 +427,59 @@ export function Setup() {
     }
   }
   if (screen === "app") return <App />;
-  const touring = screen === "services" && tour;
-  const helping = screen === "services" && macApp && assist && ai;
-  const plan = agentPlan ?? currentPlan(ai);
+  if (screen === "manager")
+    return (
+      <Manager
+        host={managed}
+        settings={() => {
+          setTour(null);
+          void load(true);
+        }}
+        dashboard={() => void leave()}
+        error={error}
+        busy={busy}
+        setup={() => {
+          setAgentPlan({
+            ...emptyPlan,
+            host: managed,
+            server: true,
+            defaultServer: true,
+          });
+          setAssistant("");
+          setTour("start");
+          void load(true);
+        }}
+      />
+    );
+  if (macApp && screen === "loading") {
+    return (
+      <div
+        role="status"
+        className="grid h-full place-items-center text-t2 setup-connecting"
+      >
+        Connecting…
+      </div>
+    );
+  }
+  const setup =
+    screen === "services" && (macApp || tour === "suggest") ? tour : null;
+  const available =
+    ai?.models.filter((m) => !ai.needsStarter || m.id !== "hermes") ?? [];
+  const initialModel =
+    available.find((m) => m.id === intent?.model) ??
+    available.find((m) => m.id === ai?.routes.chat) ??
+    (available.length === 1 ? available[0] : undefined);
+  const suggesting = setup === "suggest";
+  const touring = !suggesting && setup !== "start" && setup;
+  const plan = agentPlan ?? {
+    ...currentPlan(ai),
+    ...(preferred
+      ? { host: preferred, server: true, defaultServer: true }
+      : {}),
+  };
+  const model = ai?.models.find(
+    (m) => m.id === assistant && !(m.id === "hermes" && ai.needsStarter),
+  );
   function installer(item: Service) {
     if (!macApp || configured(item) || !canInstall(item.id)) return;
     return () => {
@@ -317,21 +487,114 @@ export function Setup() {
         ...plan,
         choices: {
           ...plan.choices,
-          [item.id]: plan.choices[item.id] === "ssh" ? "ssh" : "mac",
+          [item.id]:
+            plan.choices[item.id] === "ssh" ||
+            (!plan.choices[item.id] && plan.defaultServer)
+              ? "ssh"
+              : "mac",
         },
       });
       setTour("configure");
     };
   }
-  function beginAI(from: TourStart | null) {
-    setTour(from);
-    setAssist(true);
+  function showSettings(id?: string) {
+    setTour(null);
+    setError("");
+    if (id) showSetting(id);
+  }
+  function editor(
+    id: string,
+    navigate: (id: string) => void,
+    saved: () => void,
+    draft = plan,
+  ) {
+    const refresh = () => load(true);
+    if (
+      prefs &&
+      ai &&
+      ["models", "email", "writing", "notifications", "chatgpt"].includes(id)
+    ) {
+      return (
+        <Preferences
+          focus={id === "email" || id === "chatgpt" ? "models" : id}
+          task={
+            id === "email"
+              ? "mail"
+              : id === "models" || id === "chatgpt"
+                ? "chat"
+                : undefined
+          }
+          provider={id === "chatgpt" ? "chatgpt" : draft.choices[id]}
+          ai={ai}
+          options={prefs}
+          openService={(target) =>
+            navigate(target === "models" ? "chatgpt" : target)
+          }
+          change={change}
+          refresh={refresh}
+        />
+      );
+    }
+    const item = items.find((s) => s.id === id);
+    if (!item)
+      return (
+        <p role="alert">
+          This service is unavailable. Try refreshing in Settings.
+        </p>
+      );
+    if (id === "mail")
+      return (
+        <MailboxSettings
+          boxes={item.mailboxes ?? []}
+          change={change}
+          replies={draft.choices.mail === "send"}
+          preset={draft.inboxPreset}
+          initialUser={draft.inboxUser}
+          initialUsers={draft.inboxUsers}
+          refresh={async () => {
+            await refresh();
+            saved();
+          }}
+        />
+      );
+    const method = draft.choices[id] ?? "setup";
+    if (item.form)
+      return (
+        <Integration
+          item={
+            id === "github" && draft.githubRepo && !configured(item)
+              ? { ...item, target: { repo: draft.githubRepo } }
+              : item
+          }
+          items={items}
+          inline={method}
+          adding={0}
+          preview={!!prefs?.dashboardOnly}
+          save={change}
+          refresh={() => {
+            saved();
+            void refresh();
+          }}
+        />
+      );
+    return (
+      <Connection
+        item={item}
+        inline
+        existing={method === "existing"}
+        preferServer={
+          method === "ssh" || (method === "setup" && draft.defaultServer)
+        }
+        host={draft.host}
+        refresh={() => {
+          saved();
+          return refresh();
+        }}
+      />
+    );
   }
   const settingsPage = (
-    <main
-      hidden={!!touring || !!helping}
-      className="h-full overflow-y-auto px-5"
-    >
+    <main hidden={!!setup} className="h-full overflow-y-auto px-5">
       <div
         className={
           "mx-auto " +
@@ -415,15 +678,16 @@ export function Setup() {
             {ai && (
               <SetupGuide
                 items={items}
-                assist={() => beginAI(null)}
+                assist={() => setupWithAI()}
                 ai={ai}
                 first={first}
-                resume={resume}
+                resume={
+                  !!agentPlan && Object.keys(agentPlan.choices).length > 0
+                }
                 open={showSetting}
                 startTour={(start) => {
                   setError("");
-                  setResume(false);
-                  setTour(start);
+                  setTour(start === "start" ? "welcome" : start);
                 }}
               />
             )}
@@ -537,6 +801,18 @@ export function Setup() {
                         />
                       ) : (
                         <Connection
+                          mailAssist={
+                            available.length
+                              ? () =>
+                                  setupWithAI({
+                                    goal: "Connect my inbox and help me summarize email and draft replies.",
+                                  })
+                              : undefined
+                          }
+                          preferServer={
+                            plan.choices[item.id] === "ssh" ||
+                            (!plan.choices[item.id] && plan.defaultServer)
+                          }
                           host={plan.server ? plan.host : ""}
                           existing={plan.choices[item.id] === "existing"}
                           key={item.id}
@@ -619,15 +895,63 @@ export function Setup() {
   );
   return (
     <>
-      {helping && (
-        <SetupAssistant
-          ai={helping}
-          catalog={tools(items)}
+      {setup === "start" && ai && (
+        <SetupStart
+          intro={route === "welcome"}
           plan={plan}
-          back={() => setAssist(false)}
+          hosts={hosts}
+          change={setAgentPlan}
+          ai={ai}
+          assist={suggest}
           manual={() => {
-            setAssist(false);
-            setTour("ai");
+            setAssistant("");
+            setTour("tools");
+          }}
+          settings={() => showSettings()}
+          tutorial={() => {
+            setPrevious("start");
+            setTour("note");
+          }}
+          busy={busy}
+          error={error}
+          finish={() => void leave()}
+        />
+      )}
+      {suggesting && ai && (
+        <SetupAssistant
+          ai={ai}
+          catalog={tools(items)}
+          plan={
+            intent
+              ? {
+                  ...emptyPlan,
+                  host: plan.host,
+                  server: plan.server,
+                  defaultServer: plan.defaultServer,
+                }
+              : plan
+          }
+          initialProvider={
+            intent
+              ? ((initialModel ?? available[0])?.id
+                  .split(":")[0]
+                  .replace(/^local$/, "ollama") ?? "")
+              : provider
+          }
+          initialModel={intent ? initialModel?.id : undefined}
+          initialGoal={intent?.goal}
+          editor={editor}
+          done={() => showSettings()}
+          reviewing={previous === "configure"}
+          useModel={(id) => {
+            setAssistant(id);
+            setTour(previous === "configure" ? "configure" : "tools");
+          }}
+          back={() => setTour(previous)}
+          manual={() => {
+            if (!macApp) return showSettings();
+            setAssistant("");
+            setTour("tools");
           }}
           connect={(provider) => {
             const item = items.find((i) => i.id === provider);
@@ -635,6 +959,7 @@ export function Setup() {
               item && (
                 <Connection
                   inline
+                  preferServer={plan.defaultServer}
                   host={plan.server ? plan.host : ""}
                   key={item.id}
                   item={item}
@@ -648,7 +973,7 @@ export function Setup() {
             const response = await fetch("/api/models/setup", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ goal, id }),
+              body: JSON.stringify({ goal: setupGoal(goal), id }),
               signal,
             });
             const data = await response.json();
@@ -656,35 +981,56 @@ export function Setup() {
               throw Error(data.error || "Could not suggest tools. Try again.");
             return data.features;
           }}
-          apply={async (id, chat, mail) => {
-            await change("models/setup", { id, chat, mail }, "PUT");
-            await load(true);
-          }}
-          accept={(draft) => {
+          apply={saveDefaults}
+          accept={(draft, id) => {
+            if (!macApp) return showSettings();
+            setAssistant(id);
             setAgentPlan(draft);
-            setAssist(false);
             setTour("configure");
           }}
         />
       )}
-      {touring && !helping && (
-        <SetupTour
-          start={touring}
-          items={items}
-          plan={plan}
-          assist={beginAI}
-          change={setAgentPlan}
-          open={(id, fromReview) => {
-            setResume(!!fromReview);
-            setTour(null);
-            setError("");
-            if (id) showSetting(id);
-          }}
-          finish={() => void leave()}
-          busy={busy}
-          error={error}
-        />
-      )}
+      {touring &&
+        (touring === "note" ? (
+          <SetupTour
+            back={() => setTour(previous === "start" ? "start" : "tools")}
+            open={showSettings}
+            finish={() => void leave()}
+            busy={busy}
+            error={error}
+          />
+        ) : (
+          <Suspense
+            fallback={
+              <p role="status" className="p-6 text-t2">
+                Loading tools…
+              </p>
+            }
+          >
+            <AgentSetup
+              step={touring}
+              go={setTour}
+              items={items}
+              plan={plan}
+              assist={() =>
+                suggest(model?.id.split(":")[0].replace(/^local$/, "ollama"))
+              }
+              model={model}
+              routes={ai?.routes}
+              saveDefaults={saveDefaults}
+              tutorial={() => {
+                setPrevious("tools");
+                setTour("note");
+              }}
+              change={setAgentPlan}
+              settings={() => showSettings()}
+              editor={editor}
+              finish={() => void leave()}
+              busy={busy}
+              error={error}
+            />
+          </Suspense>
+        ))}
       {settingsPage}
     </>
   );

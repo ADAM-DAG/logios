@@ -1,0 +1,110 @@
+import AppKit
+import CryptoKit
+import WebKit
+
+private final class NoMailRedirect: NSObject, URLSessionTaskDelegate {
+  func urlSession(_ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
+  ) async -> URLRequest? { nil }
+}
+
+// The browser gets a normal HttpOnly session. Only this process holds the
+// per-view signing key. Never expose the local setup bridge to the server.
+@MainActor
+final class MailApproval {
+  private let key = P256.Signing.PrivateKey()
+
+  func open(_ view: WKWebView, link: URL) async {
+    guard let port = link.port, Dashboard.isDashboard(link, port: port),
+      let fragment = link.fragment, fragment.hasPrefix("ticket="),
+      let ticket = fragment.dropFirst(7).split(separator: "&").first,
+      ticket.count == 64,
+      let endpoint = URL(string: "http://127.0.0.1:\(port)/api/login")
+    else { return }
+    var request = URLRequest(url: endpoint, timeoutInterval: 12)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try? JSONEncoder().encode([
+      "ticket": String(ticket), "macMailKey": key.publicKey.derRepresentation.base64EncodedString(),
+    ])
+    let session = URLSession(configuration: .ephemeral, delegate: NoMailRedirect(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    do {
+      let (_, response) = try await session.data(for: request)
+      guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+        let header = http.value(forHTTPHeaderField: "Set-Cookie"),
+        let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie":header], for: endpoint)
+          .first(where: { $0.name == "logios" && $0.isHTTPOnly && $0.domain == "127.0.0.1" })
+      else { throw AppFailure.generationFailed }
+      await view.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+      var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
+      parts?.fragment = fragment.hasSuffix("&models") ? "services/models" : nil
+      if let target = parts?.url { view.load(URLRequest(url: target)) }
+    } catch {
+      // Never pass a Mac approval ticket to page scripts on a failed exchange.
+      view.load(URLRequest(url: endpoint.deletingLastPathComponent().deletingLastPathComponent()))
+    }
+  }
+
+  struct FileReview: Codable {
+    let name, hash: String
+    let size: UInt64
+  }
+
+  struct Review: Codable {
+    let action, id, account, mailbox, to, subject: String
+    let base, text, kind, cc, bcc, formatting: String?
+    let files: [FileReview]?
+    let uid, validity: UInt64?
+    let gmailId: String?
+    var at: Int64?
+  }
+
+  func confirm(_ input: String, machine: String) -> String? {
+    guard input.utf8.count < 360000,
+      var review = try? JSONDecoder().decode(Review.self, from: Data(input.utf8)),
+      ["send","discard","trash"].contains(review.action),
+      [review.mailbox, review.to, review.cc ?? "", review.bcc ?? ""].allSatisfy({
+        !$0.contains(where: { $0.isNewline }) && $0.utf8.count <= 16384
+      })
+    else { return nil }
+    let trash = review.action == "trash"
+    let send = review.action == "send"
+    let verb = trash ? "Move to Trash" : send ? "Send email" : "Discard draft"
+    let alert = NSAlert()
+    alert.messageText = verb + "?"
+    let files = review.files ?? []
+    var headers = [(trash ? "From" : "To") + "  " + review.to]
+    if let cc = review.cc, !cc.isEmpty { headers.append("Cc  " + cc) }
+    if let bcc = review.bcc, !bcc.isEmpty { headers.append("Bcc  " + bcc) }
+    let count = headers.reduce(0) { $0 + $1.split(separator: "@").count - 1 }
+    alert.informativeText = "\(machine)  ·  \(review.mailbox)"
+    if !trash {
+      alert.informativeText += "\n\(count) recipient\(count == 1 ? "" : "s")  ·  \(files.count) attachment\(files.count == 1 ? "" : "s")"
+    }
+    for file in files {
+      headers.append("📎  \(file.name)  ·  \(file.size) bytes")
+    }
+    let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:420,height:280))
+    let text = NSTextView(frame: scroll.bounds)
+    text.isEditable = false
+    text.isRichText = false
+    text.font = .systemFont(ofSize: 13)
+    text.textContainerInset = NSSize(width:8,height:8)
+    text.isVerticallyResizable = true
+    text.textContainer?.widthTracksTextView = true
+    text.string = headers.joined(separator: "\n") + "\n\n" + review.subject + "\n\n" + (trash ? "This moves the message to the provider’s Trash." : review.text ?? "")
+    scroll.hasVerticalScroller = true
+    scroll.documentView = text
+    alert.accessoryView = scroll
+    alert.addButton(withTitle:"Cancel")
+    alert.addButton(withTitle:verb)
+    guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+    review.at = Int64(Date().timeIntervalSince1970 * 1000)
+    guard let bytes = try? JSONEncoder().encode(review),
+      let signature = try? key.signature(for:bytes).derRepresentation,
+      let response = try? JSONEncoder().encode(["payload":String(decoding: bytes, as: UTF8.self),
+        "signature":signature.base64EncodedString()]) else { return nil }
+    return String(decoding: response, as: UTF8.self)
+  }
+}

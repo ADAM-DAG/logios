@@ -1,4 +1,4 @@
-// Optional ChatGPT plan access for a local dashboard. No discovery, account
+// Optional ChatGPT plan access for a single-owner dashboard. No discovery, account
 // registration or outbound requests during normal dashboard startup.
 use super::*;
 use ring::{digest, signature};
@@ -9,6 +9,59 @@ pub const API: &str = "https://api.openai.com/v1";
 const FILE: &str = "chatgpt.json";
 const DYNAMIC: &str = "dynamic_agent_client";
 const GRANT: &str = "chatgpt.tokens.use.direct";
+
+// A single-owner Docker dashboard can accept a loopback callback over SSH.
+// Only registration identifiers survive a restart. Never load the local
+// desktop credential file or serialize the remote OAuth response to disk.
+const REGISTRATION: &str = "chatgpt-registration.json";
+
+pub struct ServerSession {
+    pub port: u16,
+    account: Mutex<V>,
+}
+
+fn registration(account: &V) -> V {
+    json!({"host":account["host"], "client":account["client"], "subject":account["subject"]})
+}
+
+impl ServerSession {
+    pub fn open(disk: &Store) -> Result<Option<Self>> {
+        let Ok(value) = env::var("LOGIOS_PLAN_PORT") else {
+            return Ok(None);
+        };
+        let port = value.parse::<u16>()?;
+        ensure!(port > 0);
+        let account = Mutex::new(registration(&disk.read(REGISTRATION)?));
+        Ok(Some(Self { port, account }))
+    }
+}
+
+pub fn allowed(a: &App, host: &str) -> bool {
+    a.local_plan
+        || a.server_plan
+            .as_ref()
+            .is_some_and(|s| host == format!("127.0.0.1:{}", s.port))
+}
+
+fn read_account(a: &App) -> Result<V> {
+    match &a.server_plan {
+        Some(session) => Ok(session.account.lock().unwrap().clone()),
+        None => a.disk.read(FILE),
+    }
+}
+
+fn save_account(a: &App, saved: &V) -> Result<()> {
+    let Some(session) = &a.server_plan else {
+        return a.disk.save(FILE, saved);
+    };
+    let mut account = session.account.lock().unwrap();
+    let ids = registration(saved);
+    if ids != registration(&account) {
+        a.disk.save(REGISTRATION, &ids)?;
+    }
+    *account = saved.clone();
+    Ok(())
+}
 
 #[derive(Default)]
 pub struct Login {
@@ -206,7 +259,7 @@ impl Attempt {
         .await?;
         let claims = identity(st(&t["id_token"]), &keys, client, &self.nonce)?;
         let _lock = a.disk.lock("chatgpt.lock")?;
-        let mut saved = a.disk.read(FILE)?;
+        let mut saved = read_account(a)?;
         ensure!(saved["tokens"].is_null());
         if self.client != DYNAMIC {
             ensure!(saved["client"] == *client && saved["subject"] == claims["sub"]);
@@ -217,7 +270,7 @@ impl Attempt {
         saved["client"] = json!(client);
         saved["subject"] = claims["sub"].clone();
         saved["email"] = claims["email"].clone();
-        a.disk.save(FILE, &saved)
+        save_account(a, &saved)
     }
 }
 
@@ -296,10 +349,10 @@ pub async fn manage(a: &App, i: &Input, action: &str) -> Result<Response> {
         }
         ("POST", "start") => {
             let _lock = a.disk.lock("chatgpt.lock")?;
-            let mut saved = a.disk.read(FILE)?;
+            let mut saved = read_account(a)?;
             ensure!(saved["tokens"].is_null());
             let (attempt, url) = Attempt::start(port, &mut saved, i.data["new"] == true)?;
-            a.disk.save(FILE, &saved)?;
+            save_account(a, &saved)?;
             login.pending = Some(attempt);
             login.status = "waiting";
             reply(json!({"url":url.as_str()}))
@@ -311,14 +364,14 @@ pub async fn manage(a: &App, i: &Input, action: &str) -> Result<Response> {
         }
         ("POST", "disconnect") => {
             let _lock = a.disk.lock("chatgpt.lock")?;
-            let mut saved = a.disk.read(FILE)?;
+            let mut saved = read_account(a)?;
             login.pending = None;
             login.status = "";
             let revoked = revoke(a, &saved).await;
             for k in ["tokens", "models", "email"] {
                 remove(&mut saved, k);
             }
-            a.disk.save(FILE, &saved)?;
+            save_account(a, &saved)?;
             a.edit(|s| {
                 chat::reset_routes(s, "chatgpt");
                 Ok(())
@@ -332,12 +385,12 @@ pub async fn manage(a: &App, i: &Input, action: &str) -> Result<Response> {
 // Read only cached choices. The dashboard must never receive the credential record.
 pub fn options(a: &App, d: &V, list: &[V]) -> V {
     let mut result = chat::options(d, list);
-    if !a.local_plan {
+    if !a.local_plan && a.server_plan.is_none() {
         return result;
     }
-    let saved = a.disk.read(FILE).unwrap_or_default();
+    let saved = read_account(a).unwrap_or_default();
     let connected = saved["tokens"].is_object();
-    result["plan"] = json!({"connected":connected,"email":saved["email"],"returning":saved["client"].is_string()});
+    result["plan"] = json!({"sessionOnly":a.server_plan.is_some(),"connected":connected,"email":saved["email"],"returning":saved["client"].is_string()});
     if connected {
         result["models"]
             .as_array_mut()
@@ -359,11 +412,11 @@ pub fn options(a: &App, d: &V, list: &[V]) -> V {
 }
 
 pub async fn request(a: &App, route: &str) -> Result<reqwest::RequestBuilder> {
-    ensure!(a.local_plan);
+    ensure!(a.local_plan || a.server_plan.is_some());
     // The Mac writing helper is a separate process. Serialize rotating refresh
     // tokens across it and the dashboard, and recheck the account after locking.
     let _lock = a.disk.lock("chatgpt.lock")?;
-    let mut saved = a.disk.read(FILE)?;
+    let mut saved = read_account(a)?;
     ensure!(arr(&saved["models"]).iter().any(|m| m["id"] == route));
     let t = &saved["tokens"];
     ensure!(scopes(t));
@@ -384,7 +437,7 @@ pub async fn request(a: &App, route: &str) -> Result<reqwest::RequestBuilder> {
             }
         }
         saved["tokens"] = fresh;
-        a.disk.save(FILE, &saved)?;
+        save_account(a, &saved)?;
     }
     ensure!(scopes(&saved["tokens"]));
     Ok(a.http

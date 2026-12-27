@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useMedia } from "@/lib/media";
 import { useStore } from "@/lib/store";
-import { icons, dashboardBeta, settings } from "@/lib/services";
+import { icons, dashboardBeta, settings, setupWithAI } from "@/lib/services";
 import { Card, CardHeader, Button, IconButton, Tip, AsciiMark } from "@/ui";
 import { useNow } from "./useNow";
 
@@ -335,6 +335,7 @@ export function Connect({ mail = false }: { mail?: boolean }) {
         {mail ? "Add an inbox" : "Set up reports"}
         <ChevronRight size={14} />
       </Button>
+      {mail && <Button size="md" className="mt-2" onClick={() => setupWithAI({goal:"Connect my inbox and help me summarize email and draft replies."})}>Set up mail with AI</Button>}
       {mail && (
         <Button
           variant="ghost"

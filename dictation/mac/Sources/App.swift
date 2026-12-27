@@ -13,7 +13,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
     let app = NSApplication.shared
     let controller = Dictation()
+    #if LOGIOS_UNIFIED
+    app.setActivationPolicy(.regular)
+    #else
     app.setActivationPolicy(.accessory)
+    #endif
     app.delegate = controller
     withExtendedLifetime(controller) { app.run() }
   }
@@ -123,6 +127,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key)
     }
     main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+    #if LOGIOS_UNIFIED
+    Dashboard.installMenus(main)
+    #endif
     NSApp.mainMenu = main
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.menu = menu

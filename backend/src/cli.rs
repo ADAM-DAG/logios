@@ -18,7 +18,7 @@ pub fn provision(disk: &Store) -> Result<()> {
             .map_err(|_| anyhow::anyhow!("Invalid APNs key"))?;
         return disk.write(&name, &data);
     }
-    let s: V = serde_json::from_slice(&data)?;
+    let mut s: V = serde_json::from_slice(&data)?;
     let fields: &[&str] = match name.as_str() {
         "smtp.json" => &["host", "from", "user", "password"],
         "apns.json" => &["team", "keyId", "bundle"],
@@ -29,6 +29,11 @@ pub fn provision(disk: &Store) -> Result<()> {
             .iter()
             .all(|k| !st(&s[*k]).is_empty() && !st(&s[*k]).contains(['\r', '\n']))
     );
+    if name == "smtp.json" {
+        let _lock = disk.lock("smtp.lock")?;
+        mail_credentials::protect_smtp(disk, &mut s)?;
+        return disk.save(&name, &s);
+    }
     disk.save(&name, &s)
 }
 pub async fn health(http: &reqwest::Client, port: u16) -> Result<()> {

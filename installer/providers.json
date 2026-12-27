@@ -1,0 +1,26 @@
+{
+  "Accounts and subscriptions": {
+    "nous": "Nous Portal",
+    "anthropic": "Anthropic · Claude",
+    "xai-oauth": "Grok · xAI",
+    "minimax-oauth": "MiniMax"
+  },
+  "API keys": {
+    "openrouter": "OpenRouter",
+    "openai-api": "OpenAI API",
+    "gemini": "Google Gemini",
+    "deepseek": "DeepSeek"
+  },
+  "Cloud platforms": {
+    "bedrock": "AWS Bedrock",
+    "vertex": "Google Vertex AI",
+    "azure-foundry": "Azure Foundry"
+  },
+  "Your own server": {
+    "custom": "Custom API endpoint",
+    "lmstudio": "LM Studio"
+  },
+  "More options": {
+    "all": "All Hermes providers"
+  }
+}

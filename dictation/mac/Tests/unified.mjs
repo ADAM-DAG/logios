@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
@@ -44,27 +45,52 @@ assert.match(link.hash,/^#ticket=[a-f0-9]{64}$/);
 try {
   const url = "http://127.0.0.1:" + server.address().port;
   mkdirSync(home, {mode:0o700});
+  const file = Buffer.from("Mail download check");
+  const hash = createHash("sha256").update(file).digest("hex");
+  writeFileSync(join(home, "mail-file-"+hash), file, {mode:0o600});
   writeFileSync(join(home, "settings.json"), JSON.stringify({
+    sentMail:[{id:"fixture",files:[{hash,name:"Fixture.txt",size:file.length}]}],
     plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
   }), {mode:0o600});
   // The actual packaged CLI must target only the checked alias. No network or Docker.
+  // Each dashboard connection consumes a fresh single-use ticket, just like SSH.
+  symlinkSync(helper, join(home, "dashboard-helper"));
   writeFileSync(join(home, "ssh"), `#!/bin/sh
 set -eu
 while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
 case "$2" in
+  *"logios_hermes_login"*)
+    echo '{"phase":"device","url":"https://portal.nousresearch.com/device","code":"ABCD-1234","access_token":"discard-me"}'
+    /bin/sleep 2
+    echo '{"phase":"authorized"}'
+    echo '{"phase":"models","models":["test-model","openai/gpt-6-test","openai/gpt-oss-20b"]}'
+    read -r idx
+    [ "$idx" = 1 ] || exit 12
+    echo '{"phase":"connected"}'
+    exit 0 ;;
   *"logios.py ticket && cat >/dev/null")
-    echo '${link.hash.slice(8)}'
+    LOGIOS_HOME="$HOME-board" "$HOME/dashboard-helper" ticket
     exec /bin/cat ;;
 esac
 /bin/cat >/dev/null
 case "$2" in
   *"save plan")
-    echo '{"ok":true,"installed":true,"private_https":false,"services":["ai"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
-  *"preview plan --port 8787 --services ai --new-only")
-    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["ai"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
-  *"save apply --port 8787 --services ai --new-only")
-    echo '{"ok":true,"services":["ai"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Ollama":"up","Hermes":"up"}}' ;;
+    echo '{"ok":true,"installed":true,"private_https":false,"services":["hermes"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
+  *"preview plan --port 8787 --services core --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":[],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services core --new-only")
+    echo '{"ok":true,"services":[],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up"}}' ;;
+  *"preview plan --port 8787 --services hermes --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["hermes"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services hermes --new-only")
+    echo '{"ok":false,"state":"failed","problem":"network_pool","issues":["discard-me"]}'
+    exit 1 ;;
+  *"preview status")
+    echo '{"ok":false,"state":"unhealthy","installed":true,"private_https":false,"current":["hermes"],"ports":{"dashboard":8787},"services":["hermes"],"checks":{"Dashboard":"up","Hermes":"down","untrusted":"discard-me"}}'
+    exit 1 ;;
+  *"save apply --port 8787 --services hermes --resume-only")
+    echo '{"ok":true,"services":["hermes"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Hermes":"up"}}' ;;
   *) exit 11 ;;
 esac
 `, {mode:0o700});

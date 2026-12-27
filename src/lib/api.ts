@@ -35,6 +35,7 @@ export interface Overview {
   apps?: { id: string; name: string; url?: string; latest?: number; volumes?: number }[];
   panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
+  mailDesk?: boolean;
   mailModel?: string | null;
   chatStatus?: "off" | "unselected" | "unavailable" | "untested" | "tested";
   reports: boolean;
@@ -73,7 +74,7 @@ export interface MailDetail {
   draft?: string;
 }
 
-const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
+export const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const res = await fetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
@@ -91,7 +92,7 @@ const json = async <T>(path: string, init?: RequestInit): Promise<T> => {
   return (await res.json()) as T;
 };
 
-const post = <T>(path: string, body?: unknown) =>
+export const post = <T>(path: string, body?: unknown) =>
   json<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {

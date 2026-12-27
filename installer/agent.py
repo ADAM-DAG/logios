@@ -12,9 +12,14 @@ import urllib.request
 
 from . import NETWORK_HINT, NO_NETWORK_RANGE
 from . import ROOT, available, checks, health, probe, settings, setup_state
-from .apps import APPS, SERVICES, app_ports, port_issues
+from .apps import APPS, SERVICES, app_ports, conflicting_ai, port_issues
 
-LABELS = {"ai": ("Hermes", "Ollama"), "voice": ("Dictation",), "automation": ("n8n",)}
+LABELS = {
+    "ai": ("Hermes", "Ollama"),
+    "hermes": ("Hermes",),
+    "voice": ("Dictation",),
+    "automation": ("n8n",),
+}
 
 
 LABELS.update({k: ("Installed " + app["name"],) for k, app in APPS.items()})
@@ -76,6 +81,11 @@ def handoff(plan, setup):
         todo.append(
             "Claim the private n8n owner account on first use. Add an API key to show workflows."
         )
+    if "hermes" in plan["services"] and setup["chat"] != "tested":
+        todo.append(
+            "Owner only: run python3 logios.py hermes on the target, choose a provider "
+            "and model, then select Hermes in AI defaults and run Test chat."
+        )
     if "ai" in plan["services"] and setup["chat"] not in ("tested", "off"):
         if setup["missingHermesStarter"]:
             todo.append(
@@ -95,6 +105,8 @@ def handoff(plan, setup):
 
 def selection(value):
     items = [] if value == "core" else value.split(",")
+    if conflicting_ai(items):
+        raise RuntimeError("Choose hermes or ai, not both.")
     if not set(items) <= set(SERVICES):
         raise RuntimeError(
             "Choose core or a comma-separated selection of " + ",".join(SERVICES) + "."
@@ -134,6 +146,19 @@ def plan_install(args):
                     "Docker project already exists. Restore its config or use another instance."
                 )
                 break
+    # Check only the public capability label. Never read a container's credentials.
+    board = ""
+    if existing and not issues and not config.get("LOGIOS_ORIGIN"):
+        board = probe(
+            "docker", "ps", "--filter", "label=com.docker.compose.project=" + project,
+            "--filter", "label=com.docker.compose.service=board",
+            "--format", '{{.ID}} {{.Label "app.logios.chatgpt"}}',
+        )
+    if getattr(args, "resume_only", False) and (
+        not existing or selected != previous or args.reconfigure or args.new_only
+        or config.get("LOGIOS_ORIGIN")
+    ):
+        issues.append("Resume requires an existing installation with the same services.")
     if existing and getattr(args, "new_only", False):
         issues.append("Logios is already installed. Connect to it instead.")
     if existing and previous != selected and not args.reconfigure:
@@ -173,6 +198,8 @@ def plan_install(args):
         resources=h["resources"],
         project=project,
         installed=existing,
+        plan_session=bool(re.fullmatch(r"[a-f0-9]+ session", board)),
+        dashboard_update=bool(re.fullmatch(r"[a-f0-9]+", board)),
         services=selected,
         current=previous,
         ports=ports,
@@ -217,6 +244,14 @@ def execute(args):
             project=plan["project"],
             **json.loads(result.stdout),
         )
+    if args.action == "update-dashboard":
+        if not plan["dashboard_update"]:
+            return dict(plan, ok=False, state="blocked", next="Check the running private dashboard.")
+        if run_cli("update-dashboard").returncode:
+            return dict(plan, ok=False, state="failed", problem="compose")
+        updated = plan_install(args)
+        return dict(updated, ok=updated["plan_session"],
+                    state="updated" if updated["plan_session"] else "failed")
     if args.action == "status":
         return inspect_stack(plan)
     if args.action == "stop":
@@ -235,6 +270,7 @@ def execute(args):
             plan,
             ok=False,
             state="failed",
+            problem="network_pool" if code == NO_NETWORK_RANGE else "compose",
             next=(
                 NETWORK_HINT
                 if code == NO_NETWORK_RANGE
@@ -273,6 +309,7 @@ def main(argv):
             choices=(
                 "plan",
                 "apply",
+                "update-dashboard",
                 "status",
                 "stop",
                 "backup",
@@ -292,6 +329,11 @@ def main(argv):
             "--new-only",
             action="store_true",
             help="Refuse to start or change an existing installation",
+        )
+        parser.add_argument(
+            "--resume-only",
+            action="store_true",
+            help="Start only an existing installation with the same saved services",
         )
         parser.add_argument(
             "--reconfigure",
@@ -326,11 +368,14 @@ def main(argv):
             ):
                 raise RuntimeError("Use restore --into with a new instance name.")
         if agent and args.action == "catalog":
+            from .hermes import GROUPS as providers
+
             print(
                 json.dumps(
                     {
                         "ok": True,
                         "services": list(SERVICES),
+                        "hermes_providers": providers,
                         "apps": APPS,
                         "connections": "agent services catalog",
                     }
@@ -355,7 +400,7 @@ def main(argv):
         if (
             agent
             and args.action not in ("apply", "plan")
-            and (args.services or args.reconfigure or args.starter_models or args.new_only)
+            and (args.services or args.reconfigure or args.starter_models or args.new_only or args.resume_only)
         ):
             raise RuntimeError("Use selection flags only with plan and apply.")
         if not args.ssh:

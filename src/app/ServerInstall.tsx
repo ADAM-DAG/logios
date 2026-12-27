@@ -2,34 +2,47 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "radix-ui";
 import { ArrowLeft, Server } from "lucide-react";
 import { Button, Sheet } from "@/ui";
+import { ChatGPTMachine } from "./Machines";
+import { defaultProvider } from "./HermesProvider";
 import { StackPanel } from "./StackPanel";
 import { ServerSetup } from "./ServerSetup";
 import type { ServerStage } from "./ServerGuide";
 import { SetupArt } from "./SetupArt";
-import { validHost } from "./agentPlan";
+import { validHost, chatGPTViaNous, hermesLoginProvider } from "./agentPlan";
 
 export function ServerInstall({
   name,
+  chatGPT = false,
   host: saved = "",
   disabled,
+  primary,
   existing,
 }: {
   name: string;
+  chatGPT?: boolean;
   host?: string;
   disabled: boolean;
+  primary?: boolean;
   existing: () => void;
 }) {
   const [open, show] = useState(false);
   const [host, update] = useState("");
   const [stage, setStage] = useState<ServerStage>("choose");
   const [review, proceed] = useState(false);
+  const hermes = name === "Hermes";
+  const [provider, select] = useState(hermes ? defaultProvider : "ollama");
+  const local = provider === "ollama";
+  const direct = chatGPT && provider !== chatGPTViaNous;
+  const profile = direct ? "core" : local ? "ai" : "hermes";
   const [starter, download] = useState(false);
   const [busy, working] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const ssh = " --ssh " + host;
   const flags =
     ssh +
-    " --services ai --port 8787 --new-only" +
+    " --services " +
+    profile +
+    " --port 8787 --new-only" +
     (starter ? " --starter-models" : "");
   const stack = {
     host,
@@ -37,6 +50,14 @@ export function ServerInstall({
     install: "python3 logios.py agent apply" + flags,
     status: "python3 logios.py agent status" + ssh,
     connect: "python3 logios.py connect" + ssh,
+    sharePlan: provider === chatGPTViaNous,
+    hermes:
+      direct || local
+        ? undefined
+        : "python3 logios.py hermes" +
+          ssh +
+          " --provider " +
+          hermesLoginProvider(provider),
   };
   useLayoutEffect(() => {
     panel.current?.parentElement?.scrollTo(0, 0);
@@ -51,18 +72,43 @@ export function ServerInstall({
     setStage(validHost(saved) ? "ssh" : "choose");
     update(validHost(saved) ? saved : "");
   }
+  function start() {
+    choose();
+    proceed(validHost(saved));
+    show(true);
+  }
   return (
     <>
-      <Button
-        size="md"
-        disabled={disabled}
-        onClick={() => {
-          choose();
-          show(true);
-        }}
-      >
-        <Server size={15} /> Install on server
-      </Button>
+      {chatGPT ? (
+        <div className="divide-y divide-line">
+          <ChatGPTMachine
+            server
+            disabled={disabled}
+            open={() => {
+              select(defaultProvider);
+              start();
+            }}
+          />
+          <ChatGPTMachine
+            server
+            viaHermes
+            disabled={disabled}
+            open={() => {
+              select(chatGPTViaNous);
+              start();
+            }}
+          />
+        </div>
+      ) : (
+        <Button
+          size="md"
+          variant={primary ? "solid" : "soft"}
+          disabled={disabled}
+          onClick={start}
+        >
+          <Server size={15} /> Install on server
+        </Button>
+      )}
       <Tooltip.Provider>
         <Sheet
           open={open}
@@ -70,7 +116,11 @@ export function ServerInstall({
             if (!busy) show(v);
           }}
           width={review ? 500 : 850}
-          title={name + " on Linux"}
+          title={
+            chatGPT && !direct
+              ? "ChatGPT with Hermes on Linux"
+              : name + " on Linux"
+          }
         >
           <div
             ref={panel}
@@ -89,8 +139,14 @@ export function ServerInstall({
                       Choose your server
                     </h3>
                     <p className="text-t2">
-                      Run Hermes and Ollama together on Linux. We’ll check the
-                      machine first.
+                      {direct
+                        ? "Connect your ChatGPT plan directly to Logios on a private Linux server you control."
+                        : chatGPT
+                          ? "Run Hermes on your server and share your ChatGPT plan through Nous Portal."
+                          : hermes
+                            ? "Choose a provider or use local models through Hermes on Linux."
+                            : "Run Hermes and Ollama together on Linux."}{" "}
+                      We’ll check the machine first.
                     </p>
                   </div>
                 )}
@@ -109,18 +165,40 @@ export function ServerInstall({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-t2">Linux server</span>
+                  <span
+                    className="text-sm text-t2 min-w-0 truncate"
+                    title={host}
+                  >
+                    {host} · Linux
+                  </span>
                   <Button disabled={!!busy} variant="ghost" onClick={choose}>
                     <ArrowLeft size={14} /> Change server
                   </Button>
                 </div>
                 <StackPanel
+                  key={provider}
                   stack={stack}
-                  profiles={["ai"]}
+                  main={host === saved && (primary || chatGPT)}
+                  provider={direct ? undefined : provider}
+                  changeProvider={
+                    hermes
+                      ? (id) => {
+                          select(id);
+                          download(false);
+                        }
+                      : undefined
+                  }
+                  profiles={[profile]}
                   remote
                   starter={starter}
-                  tools={["Hermes", "Ollama"]}
-                  existing={connect}
+                  tools={
+                    direct
+                      ? ["Logios dashboard"]
+                      : local
+                        ? ["Hermes", "Ollama"]
+                        : ["Hermes"]
+                  }
+                  existing={chatGPT ? undefined : connect}
                   changeStarter={download}
                   close={() => show(false)}
                   working={working}

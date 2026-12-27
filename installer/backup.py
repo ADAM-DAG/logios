@@ -19,6 +19,7 @@ from .services import snapshot_time
 # project volume or the repository itself as backup input.
 DATA = {
     "ai": ("agent", "models"),
+    "hermes": ("provider-data",),
     "voice": ("speech",),
     "automation": ("workflows",),
     "gitea": ("git-data", "git-config"),
@@ -123,7 +124,7 @@ def restored_config(data, project):
     if "stack.env" not in files:
         raise RuntimeError("Missing saved stack settings.")
     rows = files["stack.env"].decode().splitlines()
-    rows = [r for r in rows if not r.startswith("LOGIOS_PROJECT=")]
+    rows = [r for r in rows if not r.startswith(("LOGIOS_PROJECT=", "LOGIOS_DEFAULT_SUBNET=", "LOGIOS_APPS_SUBNET="))]
     files["stack.env"] = (
         "\n".join([*rows, "LOGIOS_PROJECT=" + project]) + "\n"
     ).encode()

@@ -119,27 +119,37 @@ export function SetupGuide({
   const [agent, setAgent] = useState(false);
   const [copy, setCopy] = useState("");
   const steps = remaining(items, ai, first);
-  if (!steps.length && !first && !macApp) return null;
+  if (!steps.length && !first && !macApp && !ai.models.length) return null;
   return (
     <section
       aria-label="Setup guide"
       className="mb-6 border-y border-line py-3"
     >
       <div className="flex items-center gap-2 flex-wrap">
+        {!macApp && !!ai.models.length && (
+          <Button size="md" variant="solid" onClick={assist}>
+            <Bot size={17} /> Set up with AI
+          </Button>
+        )}
         {macApp ? (
           <>
             <Button
               size="md"
               className="h-9"
               variant={resume ? "solid" : "soft"}
-              onClick={() => startTour(resume ? "review" : "machines")}
+              onClick={() => startTour(resume ? "configure" : "start")}
             >
               <SlidersHorizontal size={16} />
               {resume ? "Resume setup" : "Setup planner"}
             </Button>
-            <Button size="md" className="h-9" onClick={assist}>
+            <Button
+              size="md"
+              variant={ai.models.length ? "solid" : "soft"}
+              className="h-9"
+              onClick={assist}
+            >
               <Bot size={17} />
-              {ai.models.length ? "Continue with AI" : "Set up with AI"}
+              Set up with AI
             </Button>
             <Machines />
             <Button

@@ -54,11 +54,16 @@ APPS = {
 WEB = tuple(k for k, v in APPS.items() if "path" in v)
 GROUPS = {
     "ai": ["hermes", "ollama"],
+    "hermes": ["hermes-provider"],
     "voice": ["speech"],
     "automation": ["n8n"],
     **{k: [k] for k in APPS},
 }
 SERVICES = tuple(GROUPS)
+
+
+def conflicting_ai(services):
+    return "ai" in services and "hermes" in services
 
 
 def app_ports(board, start=None):

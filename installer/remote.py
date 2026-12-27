@@ -80,11 +80,11 @@ with tempfile.TemporaryDirectory(dir=base) as tmp:
 """
 
 
-def ssh_base(host, agent):
+def ssh_base(host, agent, *, interactive=False):
     validate_host(host)
     cmd = [
         "ssh",
-        "-T",
+        "-t" if interactive else "-T",
         "-o",
         "ConnectTimeout=12",
         "-o",
@@ -130,6 +130,7 @@ def agent_options(args):
         "starter_models",
         "reconfigure",
         "new_only",
+        "resume_only",
     ):
         value = getattr(args, name, None)
         if value is not None and value is not False:
@@ -142,7 +143,7 @@ def agent_options(args):
 def transfer(mode, args):
     data = bundle()
     revision = hashlib.sha256(data).hexdigest()
-    save = mode != "agent" or args.action == "apply"
+    save = mode != "agent" or args.action in ("apply", "update-dashboard")
     command = shlex.join(
         [
             "python3",
@@ -287,6 +288,7 @@ def dispatch(mode, args):
             [
                 f'LOGIOS_CONFIG="$HOME/.config/logios-{args.instance}"',
                 f"LOGIOS_PROJECT=logios-{args.instance}",
+                f"LOGIOS_WIZARD_INSTANCE={args.instance}",
             ]
         )
     # Hold the SSH connection after the wizard exits, until the user closes Terminal.

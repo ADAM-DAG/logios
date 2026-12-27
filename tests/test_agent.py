@@ -64,8 +64,36 @@ class PlanTests(unittest.TestCase):
         )
         result = self.call("apply")
         self.assertFalse(result["ok"])
+        self.assertEqual(result["problem"], "network_pool")
         self.assertIn("network address ranges", result["next"])
         self.run_cli.assert_called_once()
+
+    @patch("installer.agent.inspect_stack", side_effect=lambda plan: plan)
+    def test_resume_only_requires_unchanged_project(self, _inspect_stack):
+        flags = ("--services", "hermes", "--resume-only", "--port", "8787")
+        self.assertFalse(self.call("apply", *flags)["ok"])
+        self.checks.return_value.update(existing=True, selected=["ai"])
+        self.assertFalse(self.call("apply", *flags)["ok"])
+        self.checks.return_value.update(selected=["hermes"])
+        self.assertFalse(self.call("apply", *flags, "--reconfigure")["ok"])
+        self.assertFalse(self.call("apply", *flags, "--new-only")["ok"])
+        self.run_cli.assert_not_called()
+        self.assertTrue(self.call("apply", *flags)["ok"])
+        self.run_cli.assert_called_once_with("start", env=None)
+        self.assertIn("--resume-only", remote.agent_options(SimpleNamespace(resume_only=True)))
+
+    def test_update_only_running_legacy_dashboard(self):
+        self.assertFalse(self.call("update-dashboard")["ok"])
+        self.checks.return_value.update(existing=True, selected=["hermes"])
+        self.assertFalse(self.call("update-dashboard")["ok"])
+        self.run_cli.assert_not_called()
+        self.probe.side_effect = ["aabbcc", "ddeeff session"]
+        updated = self.call("update-dashboard")
+        self.assertEqual(updated["state"], "updated")
+        self.assertTrue(updated["plan_session"])
+        self.run_cli.assert_called_once_with("update-dashboard")
+        self.settings.return_value.update(LOGIOS_ORIGIN="https://test.invalid")
+        self.assertFalse(self.call("update-dashboard")["ok"])
 
     def test_installable_catalog_and_port_selection(self):
         catalog = self.call("catalog")
@@ -169,6 +197,19 @@ class PlanTests(unittest.TestCase):
             "configure",
         )
         self.run_cli.assert_not_called()
+
+    @patch("installer.agent.urllib.request.build_opener")
+    def test_hermes_without_local_models(self, opener):
+        self.assertIn("hermes", self.call("catalog")["services"])
+        self.assertFalse(self.call("plan", "--services", "ai,hermes")["ok"])
+        self.assertFalse(self.call("apply", "--services", "hermes", "--starter-models")["ok"])
+        self.run_cli.assert_not_called()
+        opener.return_value.open.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
+        self.run_cli.return_value = subprocess.CompletedProcess([], 0, "Hermes up\nChat unselected")
+        result = self.call("apply", "--services", "hermes", "--new-only")
+        self.assertEqual(result["checks"], {"Hermes": "up", "Dashboard": "up"})
+        self.assertIn("logios.py hermes", " ".join(result["next"]))
+        self.assertEqual([c.args[0] for c in self.run_cli.call_args_list], ["install", "check"])
 
     @patch("installer.agent.urllib.request.build_opener")
     def test_apply_and_resume(self, opener):

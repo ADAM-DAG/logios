@@ -18,7 +18,7 @@ import time
 import urllib.request
 import webbrowser
 
-from .apps import APPS, SERVICES, app_ports, port_issues
+from .apps import APPS, SERVICES, app_ports, conflicting_ai, port_issues
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = Path(os.environ.get("LOGIOS_CONFIG", Path.home() / ".config/logios")).resolve()
@@ -119,6 +119,8 @@ def docker_endpoint():
 
 
 def checks():
+    from .hermes import GROUPS as providers
+
     endpoint = docker_endpoint()
     local = endpoint.startswith(("unix://", "npipe://"))
     docker = probe("docker", "info", "--format", "{{.ServerVersion}}") if local else ""
@@ -167,6 +169,7 @@ def checks():
         disk=shutil.disk_usage(ROOT).free // 2**30,
         existing=SETTINGS.exists(),
         apps=APPS,
+        hermesProviders=providers,
         appPorts=app_ports(
             port("LOGIOS_PORT", 8787),
             settings().get("LOGIOS_APPS_PORT", os.getenv("LOGIOS_APPS_PORT")),
@@ -199,7 +202,7 @@ def build_preview(node):
         inputs = (
             "package.json", "package-lock.json", "node_modules/.package-lock.json",
             "vite.config.ts", "tsconfig.json", "index.html", "NOTICE", "LICENSE",
-            "THIRD_PARTY_NOTICES.md",
+            "THIRD_PARTY_NOTICES.md", "installer/providers.json",
         )
         parts = [node, platform.system(), platform.machine()]
         parts.append(digest(ROOT / name for name in inputs))
@@ -315,7 +318,7 @@ def stop():
         )
 
 
-def install(mode, choices, reports, ports, starter=True, apps_start=None):
+def install(mode, choices, reports, ports, starter=True, apps_start=None, provider="all"):
     global CHILD
     try:
         step("Checking your host")
@@ -480,8 +483,21 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
                 STATUS["apps"] = {
                     name: app for name, app in STATUS["apps"].items() if not app["port"]
                 }
+        hermes_launcher = ""
+        if mode == "docker" and "hermes" in choices:
+            from .hermes import PROVIDERS
+
+            login = "nous" if provider == "nous-chatgpt" else provider
+            if login not in PROVIDERS:
+                provider = login = "all"
+            hermes_launcher = host["launcher"] + " hermes --provider " + login
+            instance = os.getenv("LOGIOS_WIZARD_INSTANCE")
+            if instance:
+                hermes_launcher += " --instance " + shlex.quote(instance)
         STATUS.update(
             stage="ready",
+            hermesLauncher=hermes_launcher,
+            hermesProvider=provider if hermes_launcher else "",
             mode=mode,
             remote=host["remote"],
             board=board,
@@ -671,6 +687,7 @@ class Handler(BaseHTTPRequestHandler):
                     mode not in ("docker", "preview")
                     or not isinstance(choices, list)
                     or not set(choices) <= set(SERVICES)
+                    or conflicting_ai(choices)
                     or len(choices) != len(set(choices))
                     or (
                         data.get("appsStart") is not None
@@ -701,6 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                     ports,
                     data.get("starter", True) is True,
                     data.get("appsStart"),
+                    data.get("hermesProvider", "all"),
                 ),
                 daemon=True,
             ).start()

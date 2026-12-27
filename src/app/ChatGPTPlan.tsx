@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { ProviderIcon } from "@/ui/ProviderIcon";
+import { ChatGPTMachine } from "./Machines";
 import { Button } from "@/ui";
 
 export type PlanAccount = {
   connected: boolean;
+  sessionOnly?: boolean;
   returning: boolean;
   email?: string;
 };
@@ -27,7 +29,9 @@ export function PlanUsage() {
 export function ChatGPTPlan({
   account,
   refresh,
+  setup = false,
 }: {
+  setup?: boolean;
   account: PlanAccount;
   refresh: () => void;
 }) {
@@ -118,6 +122,13 @@ export function ChatGPTPlan({
   }
   return (
     <div className="grid gap-2 min-w-0">
+      {account.sessionOnly && (
+        <p className="text-sm text-t2">
+          {account.connected
+            ? "Connected until you disconnect ChatGPT or restart this dashboard. Closing the Mac app leaves this session running."
+            : "Only connect on a private server you control. Logios keeps sign-in tokens in memory until the dashboard restarts. Requests for the tasks you enable go to OpenAI and count toward your plan."}
+        </p>
+      )}
       {account.connected ? (
         <>
           <div className="flex items-center flex-wrap gap-2">
@@ -149,10 +160,10 @@ export function ChatGPTPlan({
           )}
         </>
       ) : link ? (
-        <>
+        <div className={setup ? "grid gap-3 p-4" : "grid gap-2"}>
           <p className="text-t2">
-            Allow plan usage in your browser, then return here. Your models stay
-            the same until you save.
+            Approve access to your plan in your browser, then return to Logios.
+            Your models stay the same until you save.
           </p>
           <div className="flex flex-wrap gap-3 items-center">
             <a
@@ -182,7 +193,9 @@ export function ChatGPTPlan({
               Cancel
             </Button>
           </div>
-        </>
+        </div>
+      ) : setup ? (
+        <ChatGPTMachine disabled={busy} open={() => void act("start")} />
       ) : (
         <Button
           className="justify-self-start"

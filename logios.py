@@ -13,9 +13,13 @@ import sys
 import time
 
 from installer import docker_endpoint
-from installer.apps import GROUPS, SERVICES, app_ports, port_env, app_health
+from installer.apps import GROUPS, SERVICES, app_ports, conflicting_ai, port_env, app_health
 
 root = Path(__file__).resolve().parent
+if sys.argv[1:2] == ["hermes"]:
+    from installer.hermes import main
+
+    sys.exit(main(sys.argv[2:]))
 if sys.argv[1:3] == ["agent", "services"]:
     from installer.services import main
 
@@ -50,6 +54,7 @@ parser.add_argument(
         "restore",
         "check",
         "update",
+        "update-dashboard",
         "trust",
         "revoke",
         "provision",
@@ -110,6 +115,7 @@ if args.command in (
     "install",
     "start",
     "update",
+    "update-dashboard",
     "configure",
     "stop",
     "model",
@@ -136,6 +142,8 @@ if args.command == "install":
         )
     if not set(selection.split(",")) <= set(SERVICES) and selection != "core":
         sys.exit("Unknown service")
+    if conflicting_ai(selection.split(",")):
+        sys.exit("Choose hermes or ai, not both.")
     overrides = {}
     for name in (
         "LOGIOS_PORT",
@@ -191,6 +199,9 @@ base = [
 ]
 
 
+if env.get("LOGIOS_DEFAULT_SUBNET"):
+    base.extend(["-f", "deploy/networks.compose.yaml"])
+
 if env.get("LOGIOS_REPORT_DIR"):
     base.extend(["-f", "deploy/t3.compose.yaml"])
 
@@ -210,6 +221,8 @@ def configure(selection):
     ):
         sys.exit("Choose core or a selection of " + ",".join(SERVICES))
     updated = "" if selection == "core" else selection
+    if conflicting_ai(updated.split(",")):
+        sys.exit("Choose hermes or ai, not both.")
     removed = set(env["COMPOSE_PROFILES"].split(",")) - set(updated.split(","))
     groups = GROUPS
     stop = [name for group in removed for name in groups.get(group, [])]
@@ -267,10 +280,15 @@ def pull_model():
 try:
     if args.command == "configure":
         configure(args.services)
-    if args.command in ("install", "start", "configure", "update"):
-        from installer import compose_up
+    if args.command in ("install", "start", "configure", "update", "update-dashboard"):
+        from installer.networks import start_stack
 
-        compose_up(base + ["up", "-d", "--build"], env)
+        if args.command == "update-dashboard":
+            if env.get("LOGIOS_ORIGIN"):
+                sys.exit("Use the existing private HTTPS dashboard.")
+            compose("up", "-d", "--no-deps", "--build", "board")
+        else:
+            start_stack(base, env, settings)
         for _ in range(60):
             result = subprocess.run(
                 base + ["exec", "-T", "board", "logios", "health"],

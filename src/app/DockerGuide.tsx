@@ -9,12 +9,11 @@ import {
   Laptop,
   Server,
   Terminal,
-  ChevronRight,
 } from "lucide-react";
 import { Button, Card, Sheet } from "@/ui";
 import { rise } from "@/lib/motion";
 import { Command, SetupArt } from "./SetupArt";
-import type { setupCommands } from "./agentPlan";
+import { nousSettings, type setupCommands } from "./agentPlan";
 
 type Stack = ReturnType<typeof setupCommands>[number];
 
@@ -97,14 +96,15 @@ export function DockerGuide({
   stack,
   tools,
   remote,
-  manual,
+  dialog,
 }: {
   stack: Stack;
   tools: string[];
   remote: boolean;
-  manual?: boolean;
+  dialog?: { open: boolean; show: (open: boolean) => void };
 }) {
-  const [open, show] = useState(false);
+  const [manualOpen, toggle] = useState(false);
+  const { open, show } = dialog ?? { open: manualOpen, show: toggle };
   const [index, go] = useState(0);
   const [approved, approve] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -138,6 +138,32 @@ export function DockerGuide({
         "Look for “running” and “up” for each service. If a check fails, resolve the reported issue and review the plan again before retrying.",
       command: stack.status,
     },
+    ...(stack.hermes
+      ? [
+          {
+            scene: "ssh" as const,
+            title: "Connect Hermes",
+            detail: stack.sharePlan ? (
+              <>
+                Enable Plan sharing in{" "}
+                <a
+                  className="underline"
+                  href={nousSettings}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Nous Portal ↗
+                </a>
+                . Sign in with the same Nous account and verify your GPT model
+                is covered before approving the restart.
+              </>
+            ) : (
+              "Sign in privately on this server. Choose a model, then approve the Hermes restart. Keep device codes and keys out of chat."
+            ),
+            command: stack.hermes,
+          },
+        ]
+      : []),
     {
       scene: "connect",
       title: "Open your dashboard",
@@ -151,24 +177,11 @@ export function DockerGuide({
   const Icon = remote ? Server : Laptop;
   return (
     <>
-      {manual ? (
+      {!dialog && (
         <Button variant="ghost" size="md" onClick={() => show(true)}>
           <Terminal size={15} />
           Use Terminal instead
         </Button>
-      ) : (
-        <button
-          aria-label={"Docker setup · " + stack.host}
-          onClick={() => show(true)}
-          className="flex gap-3 items-center py-4 px-4 text-left w-full hover:bg-card-hover"
-        >
-          <Icon size={20} className="text-t2 shrink-0" />
-          <span className="flex-1 min-w-0 [overflow-wrap:anywhere]">
-            <span className="block font-medium">{stack.host}</span>
-            <span className="block text-sm text-t2">{tools.join(" · ")}</span>
-          </span>
-          <ChevronRight className="text-t2 shrink-0" size={16} />
-        </button>
       )}
       <Tooltip.Provider>
         <Sheet
@@ -192,13 +205,16 @@ export function DockerGuide({
                 variant="solid"
                 className="h-10"
                 disabled={index === 1 && !approved}
-                onClick={() => (index === 4 ? show(false) : go(index + 1))}
+                onClick={() =>
+                  index === steps.length - 1 ? show(false) : go(index + 1)
+                }
               >
                 {
                   [
                     "Folder ready",
                     "Review install",
                     "Check status",
+                    ...(stack.hermes ? ["Set up Hermes"] : []),
                     "Connect",
                     "Back to review",
                   ][index]
@@ -214,7 +230,9 @@ export function DockerGuide({
               <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
                 {stack.host}
               </span>
-              <span className="text-sm text-t2">Step {index + 1} of 5</span>
+              <span className="text-sm text-t2">
+                Step {index + 1} of {steps.length}
+              </span>
             </div>
             <div className="flex gap-1">
               {steps.map(({ scene }, i) => (

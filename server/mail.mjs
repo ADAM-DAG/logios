@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import { state, persist, read } from "./state.mjs";
 
+import { password, protect } from "./mail-credentials.mjs";
+
 const cache = new WeakMap();
 export function inbox(settings) {
   const found = cache.get(settings);
@@ -43,10 +45,12 @@ export function smtpFor(draft) {
   const list = accounts();
   const account = list.find((a) => accountId(a) === draft.account);
   if (draft.account && !account) return null;
-  if (account?.smtp) return account.smtp;
+  if (account?.google) return null;
+  if (account?.smtp)
+    return { ...account.smtp, password: password(account.smtp, "password") };
   const fallback = read("smtp.json", null);
   return fallback && (!draft.account || fallback.from === account.user)
-    ? fallback
+    ? { ...fallback, password: password(fallback, "password") }
     : null;
 }
 export async function connectMail(input, settings) {
@@ -60,6 +64,8 @@ export async function connectMail(input, settings) {
   }
   validateSave();
   settings.label = String(input.label || settings.user).slice(0, 100);
+  const login = settings.secret;
+  protect(settings, "secret");
   await inbox(settings);
   if (input.smtpHost) {
     if (
@@ -70,7 +76,7 @@ export async function connectMail(input, settings) {
     const smtp = {
       host: input.smtpHost,
       user: settings.user,
-      password: input.smtpSecret || settings.secret,
+      password: input.smtpSecret || login,
       from: settings.user,
     };
     const { createTransport } = await import("nodemailer");
@@ -87,6 +93,7 @@ export async function connectMail(input, settings) {
     } finally {
       transport.close();
     }
+    protect(smtp, "password");
     settings.smtp = smtp;
   } else if (old?.smtp) settings.smtp = old.smtp;
   validateSave();
@@ -104,7 +111,9 @@ export function disconnectMail(id) {
   persist();
   return true;
 }
-async function load({ host, user, secret }) {
+async function load(account) {
+  const { host, user } = account;
+  const secret = password(account, "secret");
   const [{ ImapFlow }, { simpleParser }] = await Promise.all([
     import("imapflow"),
     import("mailparser"),
