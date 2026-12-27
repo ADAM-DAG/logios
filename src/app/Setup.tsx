@@ -124,6 +124,7 @@ function Connection({
     <ProviderForm
       item={item}
       inline={inline}
+      refresh={refresh}
       existing={existing}
       preferServer={preferServer}
       host={host}
@@ -312,13 +313,15 @@ export function Setup() {
   useEffect(() => {
     function handleHash() {
       const ticket = location.hash.match(
-        /^#ticket=([a-f0-9]{64})(&setup|&models)?$/,
+        /^#ticket=([a-f0-9]{64})(&setup|&models|&speech)?$/,
       );
       if (ticket) {
         history.replaceState(
           null,
           "",
-          ticket[2] === "&models" ? "/#services/models" : "/",
+          ticket[2] === "&models" || ticket[2] === "&speech"
+            ? "/#services/" + ticket[2].slice(1)
+            : "/",
         );
         void change("login", { ticket: ticket[1] })
           .then(() => load(!!ticket[2]))

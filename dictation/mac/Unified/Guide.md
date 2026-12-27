@@ -94,6 +94,8 @@ To change providers, repeat the server check for that standalone installation an
 
 ## Install a new stack only if needed
 
+Already running Logios on Linux? Open that dashboard in the Mac app and go to **Settings → Dictation**. Choose **Install on this server** and confirm the server name. Logios downloads CPU Whisper and its model before restarting the dashboard. Other services keep running. When the card says **Running**, choose **Test with audio file** to preview a transcript. If it says **Offline**, choose **Start dictation**. This only changes Home and Ask on that dashboard. The Mac keyboard shortcut keeps its own engine.
+
 Skip this section when reusing an existing service. Docker services have their own dashboard. Bundled Ollama, Hermes and speech are private to the stack. For the Mac menu, use a separately reachable provider or a local option. Do not expose internal ports to make the two dashboards share data.
 
 Choose **Review** on a Docker row or pick a machine under **Review and install**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Install tools** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.

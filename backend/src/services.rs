@@ -252,6 +252,10 @@ pub async fn inspect(a: &App, d: &V, id: &str, s: &V, fresh: bool) -> V {
         "managed": managed(id).is_object()&&d["plugins"][id].is_null(),
         "status": "unknown",
     });
+    if id == "speech" {
+        info["docker"] = json!(env::var_os("LOGIOS_SERVICES").is_some());
+        info["bundled"] = json!(profile("voice"));
+    }
     if let Some((url, _)) = installed(id) {
         info["installed"] = json!({"url":url});
         if s["localApp"] == true && s["url"] == url {

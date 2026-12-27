@@ -1,3 +1,4 @@
+import { SpeechSetup } from "./SpeechSetup";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -109,6 +110,7 @@ export function InstallButton({ install }: { install: () => void }) {
 export function ProviderForm({
   item,
   save,
+  refresh,
   busy,
   error,
   install,
@@ -118,6 +120,7 @@ export function ProviderForm({
   host,
 }: {
   item: IntegrationItem & { managed: boolean };
+  refresh: () => Promise<void>;
   save: (values: object, method: string) => Promise<void>;
   busy: boolean;
   error: string;
@@ -149,10 +152,8 @@ export function ProviderForm({
       : item.id === "n8n"
         ? "n8n API key"
         : "API key";
-  return (
-    <div
-      className={"grid gap-3 min-w-0 text-sm " + (inline ? "" : "px-4 pb-4")}
-    >
+  const controls = (
+    <>
       {guide && (
         <div className="flex gap-2 flex-wrap">
           {server && (
@@ -272,8 +273,7 @@ export function ProviderForm({
           )}
           {item.id === "speech" && (
             <p className="text-t2">
-              Use a speech server with a health check and transcription API. The
-              first transcription may download a model.
+              Use a service that supports /health and /v1/audio/transcriptions.
             </p>
           )}
           {item.id === "hermes" && (
@@ -369,7 +369,22 @@ export function ProviderForm({
           </div>
         </form>
       )}
-      {install && !server && <InstallButton install={install} />}
+      {install && !server && item.id !== "speech" && (
+        <InstallButton install={install} />
+      )}
+    </>
+  );
+  return (
+    <div
+      className={"grid gap-3 min-w-0 text-sm " + (inline ? "" : "px-4 pb-4")}
+    >
+      {item.id === "speech" && !(inline && existing) ? (
+        <SpeechSetup item={item} host={host} refresh={refresh}>
+          {controls}
+        </SpeechSetup>
+      ) : (
+        controls
+      )}
     </div>
   );
 }

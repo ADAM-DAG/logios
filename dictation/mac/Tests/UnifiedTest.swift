@@ -278,6 +278,21 @@ struct UnifiedTest {
         try png.write(to: URL(fileURLWithPath:path).appendingPathComponent("webkit-switcher.png"))
       }
     }
+    guard try await other.evaluateJavaScript("""
+      navigator.userAgent.includes("LogiosServer/1") &&
+        prompt("Logios Dictation","status") === "idle" &&
+        prompt("Logios Dictation","install --ssh other") === null
+      """) as? Bool == true else { throw AppFailure.generationFailed }
+    _ = try await other.evaluateJavaScript("""
+      window.addEventListener("logios:dictation", event => window.voiceResult = event.detail);
+      prompt("Logios Dictation","install") === "busy"
+      """)
+    for _ in 0..<100 {
+      if try await other.evaluateJavaScript("window.voiceResult === 'ready'") as? Bool == true { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    guard try await other.evaluateJavaScript("window.voiceResult === 'ready'") as? Bool == true
+      else { throw AppFailure.generationFailed }
     dashboard.selectStack(false)
     precondition(!web.isHidden && other.isHidden)
     try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Connected')")

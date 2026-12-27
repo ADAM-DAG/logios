@@ -38,7 +38,7 @@ const server = createServer(async (req, res) => {
   }
 }).listen(0, "127.0.0.1");
 await once(server, "listening");
-const board = spawn(helper, ["companion"], {env:{PATH:process.env.PATH,LOGIOS_HOME:home+"-board"}});
+const board = spawn(helper, ["companion"], {env:{PATH:process.env.PATH,LOGIOS_HOME:home+"-board",LOGIOS_SERVICES:""}});
 const [line] = await once(board.stdout,"data");
 const link = new URL(line.toString().trim());
 assert.match(link.hash,/^#ticket=[a-f0-9]{64}$/);
@@ -86,6 +86,8 @@ case "$2" in
   *"save apply --port 8787 --services hermes --new-only")
     echo '{"ok":false,"state":"failed","problem":"network_pool","issues":["discard-me"]}'
     exit 1 ;;
+  *"preview add-dictation --port ${link.port}")
+    echo '{"ok":true,"state":"ready"}' ;;
   *"preview status")
     echo '{"ok":false,"state":"unhealthy","installed":true,"private_https":false,"current":["hermes"],"ports":{"dashboard":8787},"services":["hermes"],"checks":{"Dashboard":"up","Hermes":"down","untrusted":"discard-me"}}'
     exit 1 ;;

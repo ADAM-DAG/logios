@@ -18,19 +18,30 @@ export function ServiceButton({
   const reachOnly =
     item.needsKey ||
     ["hermes", "ollama", "compatible", "speech"].includes(item.id);
-  const state = item.paused
-    ? "Paused"
-    : item.shortcut
-      ? "Shortcut"
+  const speech = item.id === "speech";
+  const state = speech
+    ? item.status === "up"
+      ? item.managed
+        ? "Running"
+        : "Connected"
       : item.status === "down"
         ? "Offline"
-        : item.partial
-          ? "Partial"
-          : item.status === "up"
-            ? reachOnly
-              ? "Reachable"
-              : "Connected"
-            : "Installed";
+        : item.docker
+          ? "Not installed"
+          : "Not connected"
+    : item.paused
+      ? "Paused"
+      : item.shortcut
+        ? "Shortcut"
+        : item.status === "down"
+          ? "Offline"
+          : item.partial
+            ? "Partial"
+            : item.status === "up"
+              ? reachOnly
+                ? "Reachable"
+                : "Connected"
+              : "Installed";
   return (
     <button
       className="flex items-center px-4 py-3.5 gap-3 w-full rounded-xl text-left hover:bg-card-hover"
@@ -44,12 +55,17 @@ export function ServiceButton({
           {item.name}
         </span>
         {(active || open) && (
-          <span className="block text-xs text-t2 truncate" title={item.detail}>
-            {item.detail}
+          <span
+            className="block text-xs text-t2 truncate"
+            title={
+              speech && item.managed ? "Whisper on this server" : item.detail
+            }
+          >
+            {speech && item.managed ? "Whisper on this server" : item.detail}
           </span>
         )}
       </span>
-      {active && (
+      {(active || speech) && (
         <span className="flex items-center gap-2 text-xs text-t2">
           {item.status !== "unknown" && !item.shortcut && !item.paused && (
             <span
@@ -57,7 +73,7 @@ export function ServiceButton({
                 "size-1.5 rounded-full " +
                 (item.status === "down" || item.partial || item.needsKey
                   ? "bg-warn"
-                  : reachOnly
+                  : reachOnly && !speech
                     ? "bg-t2"
                     : "bg-ok")
               }
@@ -66,7 +82,7 @@ export function ServiceButton({
           {state}
         </span>
       )}
-      {active || open ? (
+      {active || open || speech ? (
         <ChevronRight
           className={"text-t2 " + (open ? "rotate-90" : "")}
           size={14}
