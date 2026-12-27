@@ -170,7 +170,14 @@ export function SetupStart({
                         detail:
                           "Run and manage Logios here. Services are available while your Mac is awake.",
                         action: () => {
-                          change({ ...plan, defaultServer: false });
+                          const usesServer = Object.values(plan.choices).some(
+                            (method) => method === "ssh" || method === "auto",
+                          );
+                          change({
+                            ...plan,
+                            ...(!usesServer && { server: false, host: "" }),
+                            defaultServer: false,
+                          });
                           choose(false);
                         },
                       },

@@ -122,6 +122,9 @@ struct UnifiedTest {
     guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
     dashboard.disconnectStack()
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
+    dashboard.showSetup()
+    try await click("ChatGPT")
     print("Direct server plan installs only the dashboard and opens AI defaults.")
     try await click("Use ChatGPT on this Mac")
     try await wait(dashboard, for: "document.body.innerText.includes('Continue with ChatGPT')")
@@ -229,6 +232,8 @@ struct UnifiedTest {
     precondition(!web.isHidden && dashboard.stackView == nil)
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     precondition(ServerSetup.startupHost(helper.home) == "lab")
+    web.reload()
+    try await wait(dashboard, for: "document.readyState === 'complete' && document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
     await dashboard.openPreferredDashboard()
     guard dashboard.stackView != nil, web.isHidden else { throw AppFailure.generationFailed }
     dashboard.disconnectStack()
