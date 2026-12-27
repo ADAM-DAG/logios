@@ -25,10 +25,10 @@ struct UnifiedTest {
       // CSS animations pause when the display locks. Use the normal skip gesture
       // on each hidden welcome screen, including setup re-entry.
       if let web = dashboard.web, (try? await web.evaluateJavaScript("""
-        if (document.hidden && document.querySelector('[data-intro]')) {
+        if (document.visibilityState === 'hidden' && document.querySelector('[data-intro]')) {
           window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))
         }
-        if (document.hidden) {
+        if (document.visibilityState === 'hidden') {
           for (const animation of document.getAnimations()) {
             if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish()
           }
@@ -37,20 +37,13 @@ struct UnifiedTest {
         """)) as? Bool == true {
         return
       }
-      // WebKit suspends sheet transitions when the test window is occluded.
-      // Keep this transparent, click-through fixture visible across Spaces.
-      if let panel = dashboard.web?.window, !panel.occlusionState.contains(.visible) {
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.level = .floating
-        panel.orderFrontRegardless()
-      }
       try await Task.sleep(for: .milliseconds(125))
     }
     print("Dashboard condition timed out:", condition)
     if let web = dashboard.web {
       print(
         try await web.evaluateJavaScript(
-          "[document.readyState,document.visibilityState,window.innerWidth,document.body.innerText.slice(0,200)]"
+          "[document.readyState,document.visibilityState,window.innerWidth,document.querySelector('[role=dialog]')?.getAttribute('data-state') ?? '-',document.getAnimations().length]"
         ) as Any)
     }
     throw AppFailure.timedOut
@@ -105,15 +98,8 @@ struct UnifiedTest {
     // An isolated test profile has no mailboxes. Exercise the real WebKit prompt
     // and signature check with a nonexistent draft, without touching SMTP.
     func reviewFixture(cancel: Bool) async throws {
-      let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
-        MainActor.assumeIsolated {
-          if NSApp.modalWindow != nil {
-            NSApp.stopModal(withCode: cancel ? .alertFirstButtonReturn : .alertSecondButtonReturn)
-          }
-        }
-      }
-      RunLoop.main.add(timer, forMode: .modalPanel)
-      defer { timer.invalidate() }
+      MacTest.approveReview = !cancel
+      defer { MacTest.approveReview = false }
       let result = try await dashboard.web?.callAsyncJavaScript("""
         const review = prompt("Logios Mail", JSON.stringify({
           action:"discard", id:"a".repeat(32), account:"b".repeat(20), mailbox:"fixture@example.org",
@@ -481,6 +467,9 @@ struct UnifiedTest {
     try await click("Skip setup")
     try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
     print("First launch, tutorial and direct menu re-entry passed.")
+    hub.shortcuts()
+    dashboard.finishSettings()
+    try await MacTest.inboxShortcut(dashboard)
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
     try await wait(dashboard, for: "!!document.querySelector('#setting-speech')")
@@ -529,6 +518,25 @@ struct UnifiedTest {
       language: "en", clean: true, accurate: true)
     precondition(speech.text == "Sample response." && !speech.local)
     print("Swift-to-Rust proofreading, protected numbers and speech fixture passed.")
+    try Data().write(to: helper.home.appendingPathComponent("slow-login"))
+    let opening = Task { try await dashboard.openStack(lab, archive: dashboard.archive) }
+    let started = helper.home.appendingPathComponent("login-started")
+    for _ in 0..<100 {
+      if FileManager.default.fileExists(atPath: started.path) { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    guard FileManager.default.fileExists(atPath: started.path),
+      dashboard.connecting == "lab", dashboard.stackView == nil, dashboard.canInteract(with: web)
+    else { throw AppFailure.generationFailed }
+    let before = ContinuousClock.now
+    dashboard.disconnectStack()
+    do {
+      try await opening.value
+      throw AppFailure.generationFailed
+    } catch is CancellationError {}
+    precondition(before.duration(to: .now) < .seconds(2) && dashboard.connecting == nil)
+    precondition(dashboard.canInteract(with: web))
+    print("A stalled server login stayed cancellable with the Mac dashboard active.")
     if SystemLanguageModel.default.isAvailable {
       let result = try await OnDeviceModel().correct(
         "i have a meeting at 12:30.", limit: 500, command: .proofread)

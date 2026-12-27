@@ -58,6 +58,13 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       let request = message.body as? [String: String], let action = request["action"],
       var value = request["value"]
     else { throw AppFailure.generationFailed }
+    // The local manager can refresh its list while a server is selected.
+    // Background documents cannot open panels or initiate new operations.
+    if !["listStacks", "hermesStatus", "hermesCancel"].contains(action) {
+      guard let view = message.webView, dashboard.canInteract(with: view) else {
+        throw AppFailure.generationFailed
+      }
+    }
     busy = true
     defer { busy = false }
     var output: URL?
@@ -233,22 +240,26 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       #endif
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
       let folder = parent.appendingPathComponent(name, isDirectory: true)
-      let files = FileManager.default
-      do {
-        try files.createDirectory(
-          at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-      } catch {
-        return ["error": "Choose a writable location without an existing \(name) folder."]
-      }
-      let extract = Process()
-      extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-      extract.arguments = ["-x", "-k", archive.path, folder.path]
-      extract.standardError = FileHandle.nullDevice
-      try extract.run()
-      extract.waitUntilExit()
-      guard extract.terminationStatus == 0,
-        files.fileExists(atPath: folder.appendingPathComponent("logios.py").path)
-      else { return ["error": "Extraction failed. Use the manual steps in a fresh folder."] }
+      let error = try await Task.detached { () throws -> String? in
+        let files = FileManager.default
+        do {
+          try files.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch {
+          return "Choose a writable location without an existing \(name) folder."
+        }
+        let extract = Process()
+        extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        extract.arguments = ["-x", "-k", archive.path, folder.path]
+        extract.standardError = FileHandle.nullDevice
+        try extract.run()
+        extract.waitUntilExit()
+        guard extract.terminationStatus == 0,
+          files.fileExists(atPath: folder.appendingPathComponent("logios.py").path)
+        else { return "Extraction failed. Use the manual steps in a fresh folder." }
+        return nil
+      }.value
+      if let error { return ["error": error] }
       #if !LOGIOS_TEST
       NSWorkspace.shared.activateFileViewerSelecting([folder])
       #endif

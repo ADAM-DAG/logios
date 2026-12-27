@@ -5,16 +5,33 @@ import WebKit
 
 @MainActor
 enum MacTest {
-  // A locked display suspends WebKit's frame clock. Drive transitions in the
-  // hidden local test window without changing the app or the remote document.
+  final class Window: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+  }
+
+  static var approveReview = false
+
+  // Keep the Carbon handler and synthesize conflicts inside this process.
+  // Never claim a global shortcut from a running copy of Logios.
+  static var bindings: [UInt32: HotkeyShortcut] = [:]
+  static func bind(_ shortcut: HotkeyShortcut, id: UInt32) -> Bool {
+    guard !bindings.values.contains(shortcut) else { return false }
+    bindings[id] = shortcut
+    return true
+  }
+
+  // WebKit suspends its frame clock for an invisible test window.
   static func keepAnimating(_ config: WKWebViewConfiguration) {
     config.preferences.inactiveSchedulingPolicy = .none
     let frames = WKUserScript(
       source: """
-        if (document.hidden) {
-          window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);
-          window.cancelAnimationFrame = id => clearTimeout(id);
-        }
+        // Run the fixture's normal initial sync, and let Motion use its JS
+        // fallback. WebKit pauses compositor animations on a hidden page.
+        Object.defineProperty(document, 'hidden', { value: false });
+        delete Element.prototype.animate;
+        window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);
+        window.cancelAnimationFrame = id => clearTimeout(id);
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     config.userContentController.addUserScript(frames)
   }
@@ -90,12 +107,23 @@ enum MacTest {
       hub.dashboard.settingsVisible, window.isVisible
     else { throw AppFailure.generationFailed }
 
+    guard let local = hub.dashboard.web else { throw AppFailure.generationFailed }
+    precondition(local.isHidden && !hub.dashboard.canInteract(with: local))
+    let covered = try await local.evaluateJavaScript("prompt('Logios Settings', 'machines') === null")
+    precondition(covered as? Bool == true && hub.pane == .shortcuts)
+    let blocked = try await local.callAsyncJavaScript("""
+      try {
+        await window.webkit.messageHandlers.linuxSetup.postMessage({action:'startOnMac',value:''})
+        return false
+      } catch { return true }
+      """, arguments: [:], in: nil, contentWorld: .page)
+    precondition(blocked as? Bool == true)
     let panel = window
     let keys = controller.bindings
     let original = keys.assigned
     precondition(original == MacAction.defaults)
     controller.registerShortcuts()
-    print("Default registrations available:", keys.live.count, "of", keys.assigned.count)
+    precondition(keys.live.count == keys.assigned.count)
     try await capture(panel, "shortcuts")
     controller.prefs.set(true, forKey: "shareFn")
     controller.refreshShortcuts()
@@ -154,14 +182,10 @@ enum MacTest {
     precondition(keys.handle(id, down: true) == nil && keys.error != nil)
     try await capture(panel, "shortcut-conflict")
     keys.cancel()
-    var competing: EventHotKeyRef?
-    precondition(
-      RegisterEventHotKey(
-        second.keyCode, second.modifiers, EventHotKeyID(signature: 123, id: 1),
-        GetApplicationEventTarget(), 0, &competing) == noErr)
+    precondition(bind(second, id: 1))
     keys.set(.dictate, second)
     precondition(keys.live[.dictate] == id && keys.error != nil && keys.assigned[.dictate] == first)
-    UnregisterEventHotKey(competing)
+    bindings.removeValue(forKey: 1)
     keys.set(.proofread, second)
     precondition(keys.live[.proofread] != nil)
     panel.setContentSize(NSSize(width: 760, height: 635))
@@ -207,12 +231,7 @@ enum MacTest {
     hub.dashboard.finishSettings()
     panel.setContentSize(NSSize(width: 1100, height: 790))
     keys.restore()
-    print(
-      "Default restoration:",
-      keys.assigned == original ? "registered" : "conflict preserved previous keys")
-    // A previous beta may own the defaults. In that case restoration must roll back.
-    precondition(
-      keys.assigned == original || (keys.error != nil && keys.assigned == fresh.assigned))
+    precondition(keys.assigned == original)
     print("Keyboard recording, conflict rollback, clear, persistence and Settings re-entry passed.")
     window.miniaturize(nil)
     try await Task.sleep(for: .milliseconds(400))
@@ -220,7 +239,36 @@ enum MacTest {
     _ = controller.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
     try await Task.sleep(for: .milliseconds(400))
     precondition(!window.isMiniaturized && window.isVisible)
-    print("Dashboard returned from minimized and closed states.")
+    precondition(window.alphaValue == 0 && window.ignoresMouseEvents && window.level == .normal)
+    precondition(!window.collectionBehavior.contains(.canJoinAllSpaces) && !window.isKeyWindow)
+    print("Dashboard returned from minimized and closed states without a visible overlay.")
+  }
+
+  static func inboxShortcut(_ dashboard: Dashboard) async throws {
+    guard let web = dashboard.web, let container = web.superview else {
+      throw AppFailure.generationFailed
+    }
+    // A fresh profile has no mailbox, so the same row reads "Add an inbox".
+    try await UnifiedTest.wait(dashboard, for: """
+      (() => {
+        if (document.querySelector('[data-splash], [role=dialog]')) return false
+        const row = Array.from(document.querySelectorAll('button')).find(b =>
+          ['Add an inbox', 'Open inbox'].includes(b.innerText.trim()))
+        if (!row) return false
+        row.scrollIntoView({block:'center', behavior:'instant'})
+        const box = row.getBoundingClientRect()
+        const x = box.left + box.width / 2, y = box.top + box.height / 2
+        if (!row.contains(document.elementFromPoint(x, y))) return false
+        window.inboxPoint = [x, y]
+        return true
+      })()
+      """)
+    guard let point = try await web.evaluateJavaScript("window.inboxPoint") as? [Double],
+      point.count == 2 else { throw AppFailure.generationFailed }
+    let local = NSPoint(x: point[0], y: web.isFlipped ? point[1] : web.bounds.height - point[1])
+    let hit = container.hitTest(web.convert(local, to: container.superview))
+    precondition(hit === web || hit?.isDescendant(of: web) == true)
+    print("Both AppKit and the page delivered the inbox shortcut hit to the dashboard.")
   }
 
   static func server(_ controller: Dictation, server: WKWebView) async throws {
@@ -241,6 +289,9 @@ enum MacTest {
       precondition(hit === settings || hit?.isDescendant(of: settings) == true)
     }
     let dashboard = controller.hub.dashboard
+    let machine = bar.subviews.compactMap { $0 as? NSPopUpButton }.first
+    let originalItem = machine?.menu?.items.first
+    precondition(originalItem != nil)
     precondition(dashboard.settingsVisible && controller.hub.pane == .models)
     precondition(server.frame.minX == MacSettings.sidebarWidth)
     try await capture(panel, "server-models", web: server)
@@ -259,6 +310,10 @@ enum MacTest {
     }
     settings.performClick(nil)
     precondition(dashboard.settingsVisible && dashboard.remoteVisible && controller.hub.pane == .dictation)
+    precondition(server.isHidden && dashboard.web?.isHidden == true && dashboard.speechHost == "lab")
+    precondition(!dashboard.canInteract(with: server))
+    let denied = try await server.evaluateJavaScript("prompt('Logios Dictation','status') === null && prompt('Logios Settings','services') === null")
+    precondition(denied as? Bool == true && controller.hub.pane == .dictation)
     try await capture(panel, "connected-dictation")
     controller.hub.open(.machines)
     try await capture(panel, "connected-machines")
@@ -268,6 +323,8 @@ enum MacTest {
       try await Task.sleep(for: .milliseconds(80))
     }
     guard try await server.evaluateJavaScript("!!document.querySelector('#setting-speech') && !window.webkit?.messageHandlers?.linuxSetup") as? Bool == true else { throw AppFailure.generationFailed }
+    precondition(dashboard.canInteract(with: server) && dashboard.web?.isHidden == true)
+    precondition(machine?.menu?.items.first === originalItem)
     let size = panel.contentView!.bounds.size
     try await capture(panel, "server-dashboard", web: server)
     panel.setContentSize(NSSize(width: 408, height: 660))
