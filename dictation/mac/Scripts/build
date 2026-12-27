@@ -2,10 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=".build/Logios Dictation.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build/Logios.iconset
+mkdir -p "$app/Contents/Helpers" "$app/Contents/MacOS" "$app/Contents/Resources" .build/Logios.iconset
 cp Info.plist "$app/Contents/"
 xcrun swift Scripts/icon.swift .build/Logios.iconset
 iconutil -c icns .build/Logios.iconset -o "$app/Contents/Resources/Logios.icns"
-xcrun swiftc -swift-version 6 -O -target "$(uname -m)-apple-macosx14.0" Sources/*.swift -o "$app/Contents/MacOS/LogiosDictation"
+args=(-swift-version 6 -O -target "$(uname -m)-apple-macosx14.0")
+xcrun swiftc "${args[@]}" -D SPEECH_CLIENT Sources/{Transcription,PairedSpeech}.swift -o "$app/Contents/Helpers/logios-speech"
+codesign --force --sign "${SIGN_IDENTITY:--}" --timestamp=none "$app/Contents/Helpers/logios-speech"
+xcrun swiftc "${args[@]}" -D BUNDLED_SPEECH Sources/*.swift -o "$app/Contents/MacOS/LogiosDictation"
 codesign --force --sign "${SIGN_IDENTITY:--}" --timestamp=none "$app"
 codesign --verify --strict "$app"

@@ -88,6 +88,7 @@ actor SpeechSessions {
     }
     if let cached = sessions[preview] { return cached }
     let config = URLSessionConfiguration.ephemeral
+    config.tlsMinimumSupportedProtocolVersion = .TLSv12
     config.timeoutIntervalForRequest = 10
     config.timeoutIntervalForResource = preview ? 5 : 35
     config.urlCredentialStorage = nil
@@ -189,6 +190,11 @@ enum Transcriber {
   static func remote(
     _ audio: Data, language: String, clean: Bool, accurate: Bool, preview: Bool = false
   ) async throws -> ResultText {
+    #if BUNDLED_SPEECH
+    let text = try await PairedSpeech.run(
+      preview ? .preview : .final, audio: audio, language: language, clean: clean, accurate: accurate)
+    return try result(text, local: false)
+    #else
     let connection = try Connection.load()
     let session = await SpeechSessions.shared.session(for: connection, preview: preview)
     let request = connection.request(
@@ -207,6 +213,7 @@ enum Transcriber {
     case 429, 502, 503, 504: throw DictationError.unreachable
     default: throw DictationError.failed
     }
+    #endif
   }
 
   static func transcribe(

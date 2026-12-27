@@ -179,23 +179,11 @@ struct PairedSpeechStatus: View {
     }
     .task(id: retry) {
       state = .checking
-      guard let connection = try? Connection.load() else { state = .unpaired; return }
-      let online = await Self.reachable(connection)
+      guard (try? Connection.load()) != nil else { state = .unpaired; return }
+      let online = (try? await PairedSpeech.run(.health)) == "ok"
       guard !Task.isCancelled else { return }
       state = online ? .online : .unavailable
     }
-  }
-
-  static func reachable(_ connection: Connection) async -> Bool {
-    guard let url = URL(string: "/health", relativeTo: connection.endpoint)?.absoluteURL else {
-      return false
-    }
-    let session = await SpeechSessions.shared.session(for: connection, preview: true)
-    guard let (data, response) = try? await session.data(from: url),
-      (response as? HTTPURLResponse)?.statusCode == 200,
-      let health = try? JSONDecoder().decode([String: String].self, from: data)
-    else { return false }
-    return health["status"] == "ok"
   }
 }
 

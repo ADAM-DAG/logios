@@ -7,6 +7,7 @@ work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+python3 Tests/paired-client.py "$app/Contents/Helpers/logios-speech" "$work/speech-test"
 cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
 cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"
 # Verify both the manual and agent paths from the extracted payload.
@@ -23,7 +24,7 @@ opts=(-swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
 xcrun swiftc "${opts[@]}" -emit-module -module-name BouncerCore -emit-library -static \
   -emit-module-path "$work/BouncerCore.swiftmodule" "$v"/Packages/BouncerCore/Sources/BouncerCore/*.swift \
   -o "$work/libBouncerCore.a"
-xcrun swiftc "${opts[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D LOGIOS_TEST \
+xcrun swiftc "${opts[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D BUNDLED_SPEECH -D LOGIOS_TEST \
   Sources/*.swift Unified/*.swift "$v"/App/*.swift "$v"/App/*/*.swift \
   Tests/UnifiedTest.swift Tests/MacTest.swift -o "$work/unified-test"
 mkdir "$work/home"

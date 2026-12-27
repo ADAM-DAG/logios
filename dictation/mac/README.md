@@ -16,6 +16,8 @@ Click in a text field, hold **Fn / Globe** while speaking, then release to trans
 
 Choose a microphone in **Mic**. Automatic follows the system input except when a Bluetooth mic is selected and the laptop is open with a built-in microphone available. In that case it prefers the Mac mic. Choose **System Default** to follow macOS exactly. Switching inputs affects only Logios. Wait for the timer before speaking. If a microphone disconnects, check **Recent** for a partial transcription. The app avoids auto-pasting a known partial result.
 
+The Mac app uses a bundled helper for the private HTTPS connection. It checks the exact certificate saved during pairing and rejects redirects. It reads audio from a pipe and passes the transcript back to the app. No system trust changes are needed.
+
 The Mac client requests **Cohere Transcribe 2 (2B)** by default. Choose **Nano** for lower latency. **Language → English** sets an English hint for both the server and offline Whisper. Choose **Automatic** to switch languages. **Recent** lists the engine, input, captured duration and language setting for each result.
 
 ## English context
