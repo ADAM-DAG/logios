@@ -55,6 +55,7 @@ struct AskComposer: View {
         .font(.system(size: 14))
         .textFieldStyle(.plain)
         .lineLimit(1...7)
+        .fixedSize(horizontal: false, vertical: true)
         .focused($typing)
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
         .padding(.horizontal, 6)

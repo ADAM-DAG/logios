@@ -282,7 +282,8 @@ struct MailComposer: View {
               }
             } else if key == "subject" {
               TextField("Add a subject", text: binding(key), axis: .vertical)
-                .lineLimit(1...3).padding(.vertical, 7).accessibilityLabel("Subject")
+                .lineLimit(1...3).fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 7).accessibilityLabel("Subject")
             } else {
               TextField("Recipients", text: binding(key))
                 .accessibilityLabel(key.capitalized)

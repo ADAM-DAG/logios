@@ -178,6 +178,10 @@ struct UnifiedTest {
     window.setContentSize(NSSize(width: 390, height: 525))
     try await wait { !local.navigationInTitleBar }
     try await MacTest.capture(window, "ask-compact")
+    local.chat.draft =
+      "Summarize the changes from this morning.\nWhich decisions are still open?\nGroup them by project and include the next steps."
+    try await MacTest.capture(window, "ask-multiline")
+    local.chat.draft = "Summarize the changes from this morning."
     window.setContentSize(NSSize(width: 930, height: 660))
     try await wait { local.navigationInTitleBar }
     try await MacTest.capture(window, "ask-split")
