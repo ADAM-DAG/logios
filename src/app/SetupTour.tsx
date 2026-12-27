@@ -1,3 +1,4 @@
+import { MacSettingsLink } from "./MacSettingsLink";
 import { useEffect, useRef, useState } from "react";
 import { motion, MotionConfig } from "motion/react";
 import {
@@ -12,7 +13,7 @@ import {
   Plug,
   SpellCheck,
 } from "lucide-react";
-import { Button, Card, Kbd } from "@/ui";
+import { Button, Card } from "@/ui";
 import { page } from "@/lib/motion";
 import type { AgentStep } from "./agentPlan";
 import { pinNote } from "@/features/home/pinNote";
@@ -205,32 +206,27 @@ export function SetupTour({
             {step === "writing" && (
               <>
                 <p className="text-lg text-t2">
-                  Try these shortcuts in Notes. You can also use the Logios icon
-                  in your Mac menu bar.
+                  Choose your shortcuts, then try them in Notes.
                 </p>
+                <div><MacSettingsLink /></div>
                 <Card flush className="divide-y divide-line">
                   {(
                     [
                       [
                         Mic,
                         "Dictate",
-                        "⌃ ⇧ Space",
-                        "With Whisper installed or a speech service connected, press Control-Shift-Space to start and again to finish. Allow microphone access when asked.",
+                        "Choose a speech engine and allow the microphone. Tap your shortcut to start and again to finish, or hold it while speaking.",
                       ],
                       [
                         SpellCheck,
                         "Proofread",
-                        "⌃ ⌘ G",
-                        "Select a sentence and press Control-Command-G. Typo Bouncer uses Apple Intelligence by default. Allow Accessibility if asked, then retry.",
+                        "Select a sentence and use your proofreading shortcut. Allow Accessibility to read the selection and review changes before applying them.",
                       ],
                     ] as const
-                  ).map(([Icon, name, key, text]) => (
+                  ).map(([Icon, name, text]) => (
                     <div className="p-5" key={name}>
                       <div className="mb-2 flex items-center gap-2 font-medium">
                         <Icon size={18} /> {name}{" "}
-                        <Kbd className="ml-auto h-6! px-2! text-sm! text-t1!">
-                          {key}
-                        </Kbd>
                       </div>
                       <p className="text-t2">{text}</p>
                     </div>

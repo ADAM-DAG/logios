@@ -216,7 +216,7 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     const {publicKey,privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
     const macMailKey=publicKey.export({type:"spki",format:"der"}).toString("base64");
     assert.equal((await call("login",{macMailKey,key:run("key")})).status,401);
-    const page=await browser.newPage({viewport:{width:1100,height:760}});
+    const page=await browser.newPage({viewport:{width:1100,height:760},userAgent:"LogiosServer/1"});
     const errors=[];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(5500);
@@ -255,6 +255,26 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     assert.equal(await page.getByLabel("Cc",{exact:true}).inputValue(),"colleague@example.org, team@example.org");
     await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
     await shot("inbox");
+    const rows = page.locator("[data-message]");
+    assert.equal(await rows.count(), 2);
+    await rows.first().focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await rows.last().getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await rows.first().getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Meta+f");
+    assert(await page.getByLabel("Search mail", {exact:true}).evaluate(el => el === document.activeElement));
+    const priority = page.getByLabel("Priority", {exact:true});
+    await priority.selectOption("files");
+    assert.equal(await rows.count(), before.rows.filter(m => m.files?.length).length);
+    await priority.selectOption("draft");
+    assert.equal(await rows.count(), 0);
+    await priority.selectOption("unread");
+    assert.equal(await rows.count(), before.rows.filter(m => m.unread).length);
+    await priority.selectOption("All");
+    await page.getByLabel("Search mail", {exact:true}).fill("b@example.org");
+    assert.equal(await rows.count(), 1);
+    await page.getByLabel("Search mail", {exact:true}).fill("");
     if (process.env.LOGIOS_ASK_MAIL) {
       await click("Ask Hermes");
       const chat=page.locator("[data-chat-panel]");

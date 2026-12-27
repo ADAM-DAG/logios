@@ -1,3 +1,4 @@
+import { MacSettingsLink } from "./MacSettingsLink";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -143,7 +144,7 @@ export function SetupStart({
                 </h1>
                 <p className="text-t2 text-balance mt-2 sm:text-lg">
                   {choosing
-                    ? "Where should Logios run?"
+                    ? "Where do you want to run your services?"
                     : linux
                       ? "Choose an assistant for your server."
                       : "Choose an assistant for this Mac."}
@@ -161,14 +162,14 @@ export function SetupStart({
                         title: "Linux server",
                         icon: Server,
                         detail:
-                          "Run services on a server and manage them from this Mac. They stay available when your Mac sleeps.",
+                          "Set up services that stay available when your Mac sleeps.",
                         action: () => add(true),
                       },
                       {
                         title: "This Mac",
                         icon: Laptop,
                         detail:
-                          "Run and manage Logios here. Services are available while your Mac is awake.",
+                          "Keep your dashboard here while this Mac is awake.",
                         action: () => {
                           const usesServer = Object.values(plan.choices).some(
                             (method) => method === "ssh" || method === "auto",
@@ -251,6 +252,7 @@ export function SetupStart({
                   </>
                 )}
                 <Machines welcome />
+                <MacSettingsLink />
               </div>
               {error && (
                 <p role="alert" className="mt-4 text-warn">

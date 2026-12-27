@@ -123,3 +123,21 @@
     transform: translateY(2px);
   }
 }
+
+/* The desktop shell follows the iOS app's grouped surfaces and capsule controls. */
+:root[data-logios-mac] {
+  --color-card: #171717;
+  --color-card-hover: #202020;
+  --radius-xl: 18px;
+}
+[data-logios-mac] :is(button.inline-flex, button[role="tab"], button[role="tab"] > span.absolute, button.size-\[30px\]) {
+  border-radius: 999px;
+}
+[data-logios-mac] [role="tablist"] {
+  border-radius: 999px;
+  background: var(--color-fill);
+  padding: 3px;
+}
+[data-logios-mac] [role="tab"][aria-selected="true"] > span.absolute {
+  background: var(--color-fill-2);
+}
