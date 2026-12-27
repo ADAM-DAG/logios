@@ -84,7 +84,7 @@ extension SetupView {
       BoardCard(plan.targetLabel, "server.rack") {
         TextField("SSH alias · leave empty for local Docker", text: $plan.host)
         Text(
-          "Dashboard port \(plan.split && !plan.host.isEmpty ? 19887 : 8787) · Docker 28+, Compose and Python 3.9+"
+          "Dashboard port \(plan.split && !plan.host.isEmpty ? "19887" : "8787") · Docker 28+, Compose and Python 3.9+"
         )
         if !plan.host.isEmpty {
           Toggle("Use separate ports 19887 and 19679", isOn: $plan.split)
@@ -132,6 +132,9 @@ extension SetupView {
         }
         if plan.result["state"] == "existing" {
           Text("Already installed. Open the dashboard to manage it.")
+        }
+        if !plan.result["error"].text.isEmpty {
+          Text(plan.result["error"].text).foregroundStyle(.orange).textSelection(.enabled)
         }
         if !plan.result["details"].text.isEmpty { Text(plan.result["details"].text) }
         Button("Open in Logios…") { request("openStack") }
@@ -250,7 +253,9 @@ extension SetupView {
       case "export": plan.pairingKey = result["key"].text
       case "installer": if result["saved"] == "yes" { plan.message = "Saved Logios Setup." }
       case "hermesStart", "hermesSave": plan.auth = result
-      case "aiPlan", "aiStatus", "aiInstall", "aiUpdate", "aiResume": plan.result = result
+      case "aiPlan", "aiStatus", "aiInstall", "aiUpdate", "aiResume":
+        plan.message = ""
+        plan.result = result
       default: break
       }
     }

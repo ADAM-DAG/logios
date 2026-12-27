@@ -111,7 +111,9 @@ struct HomeView: View {
     case "Briefing" where mail:
       BoardCard("Briefing", "text.alignleft") {
         let digest = snap["digest"]
-        if digest != .null {
+        if digest == .null {
+          Text("Refresh to see a summary of your inbox and services.").foregroundStyle(.secondary)
+        } else {
           Text(digest["headline"].text).font(.title3.weight(.medium))
           ForEach(digest["items"].list, id: \.id) { item in
             BoardRow(title: item.title, detail: item["why"].text, value: item["from"].text) {
@@ -133,6 +135,12 @@ struct HomeView: View {
       }
     case "Queue" where mail:
       BoardCard("Needs you", "tray") {
+        if snap["mailCounts"]["needs"].int == 0 {
+          Text(
+            snap["sources"]["mail"]["ok"].flag
+              ? "No messages need a reply." : "Check the connection to your inboxes."
+          ).foregroundStyle(.secondary)
+        }
         ForEach(snap["mails"].list.filter { $0["bucket"] == "needs" }.prefix(5), id: \.id) {
           message in
           BoardRow(
@@ -177,13 +185,25 @@ struct HomeView: View {
       }
     case "Services":
       BoardCard("Services", "square.grid.2x2") {
+        ForEach(overview["apps"].list, id: \.id) { app in
+          HStack {
+            BoardRow(title: app.title, detail: "Installed · Finish setup", symbol: "gearshape") {
+              board.settings(.services, service: app.id)
+            }
+            if !app["url"].text.isEmpty { Button("Open") { board.open(app["url"].text) } }
+          }
+        }
         ForEach(overview["services"].list, id: \.id) { service in
           HStack {
             HealthDot(up: service["status"] == "up")
             BoardRow(
               title: service.title, detail: service["detail"].text, value: service["status"].text
             ) {
-              board.settings(.services, service: service.id)
+              if service.id == "chatgpt" {
+                board.settings(.models)
+              } else {
+                board.settings(.services, service: service.id)
+              }
             }
             if !service["launchUrl"].text.isEmpty {
               Button("Open", systemImage: "arrow.up.right") {
@@ -194,7 +214,7 @@ struct HomeView: View {
         }
         HStack {
           Button("Add services", systemImage: "plus") { board.settings(.services) }
-          Button("Set up with AI", systemImage: "sparkles") { board.showSetup() }
+          Button("Set up with AI", systemImage: "sparkles") { board.setupTools() }
         }
       }
     case "Quick note":
@@ -241,8 +261,18 @@ struct HomeView: View {
       }
     case "Shortcuts":
       BoardCard(title, "command") {
-        BoardRow(title: "Open inbox", symbol: "tray") { board.go(.mail) }
-        BoardRow(title: "Compose", symbol: "square.and.pencil") {
+        BoardRow(title: "Open inbox", symbol: "tray") {
+          board.inbox.folder = "Inbox"
+          board.go(.mail)
+        }
+        BoardRow(
+          title: mail ? "Compose email" : "Add an inbox",
+          symbol: mail ? "square.and.pencil" : "plus.circle"
+        ) {
+          guard mail else {
+            board.settings(.services, service: "mail")
+            return
+          }
           board.go(.mail)
           board.inbox.compose()
         }

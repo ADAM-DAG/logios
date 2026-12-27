@@ -200,9 +200,7 @@ struct SetupView: View {
   }
   private var welcome: some View {
     VStack(spacing: 16) {
-      let mark = board.dashboard?.archive.deletingLastPathComponent().appendingPathComponent(
-        "Logios.icns")
-      if let mark, let image = NSImage(contentsOf: mark) {
+      if let image = NSApp.applicationIconImage {
         Image(nsImage: image).resizable().frame(width: 92, height: 92).accessibilityLabel("Logios")
       }
       Text("Welcome to Logios").font(.system(size: 34, weight: .semibold))
@@ -320,7 +318,7 @@ struct SetupView: View {
           Text(
             "Only the goal and feature list go to this model. Leave out secrets. Provider fees may apply."
           ).foregroundStyle(.secondary)
-          Button("Create setup plan") {
+          Button("Suggest tools") {
             perform {
               try await plan.suggest(board.api, local: local)
               plan.message = "Suggestions selected. Review each choice below."
@@ -411,7 +409,8 @@ struct SetupView: View {
       if !plan.model.isEmpty
         && (plan.review["models"] == "model" || plan.review["email"] == "model")
       {
-        Text("Model · " + plan.model)
+        Text(
+          "Model · " + (models.first(where: { $0.id == plan.model })?["label"].text ?? plan.model))
         Button("Fill empty AI defaults…") {
           let routes = board.catalog["ai"]["routes"]
           let mail = plan.review["email"] == "model" && routes["mail"] == "off"

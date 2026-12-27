@@ -13,7 +13,7 @@ struct BoardSettings: View {
       }.padding(20)
       BoardFeedback(board: board)
       if board.signedOut {
-        Button("Sign in again") { board.dashboard?.signIn() }.padding()
+        Button("Sign in again") { board.signInAgain() }.padding()
       } else if board.catalog != .null {
         switch pane {
         case .services: ServiceBrowser(board: board)
@@ -23,7 +23,7 @@ struct BoardSettings: View {
         default: EmptyView()
         }
       }
-    }.onAppear { load(false) }
+    }.onAppear { if !board.signedOut { load(false) } }
   }
   func load(_ fresh: Bool) {
     loading = true

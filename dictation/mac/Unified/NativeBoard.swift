@@ -105,6 +105,7 @@ final class NativeBoard {
       let startup = try await api.call("services?startup=1")
       catalog = startup
       if !startup["ready"].flag, host == nil { setupVisible = true }
+      if notifications { try await loadCatalog() }
     } catch { report(error) }
     await refresh()
   }
@@ -171,6 +172,13 @@ final class NativeBoard {
     catalogRevision += 1
   }
   func reloadMachines() { hosts = dashboard?.machines.hosts ?? [] }
+  func setupTools(_ goal: String = "") {
+    planner.stage = .tools
+    showSetup(goal)
+  }
+  func signInAgain() {
+    if let host { dashboard?.connect(host) } else { dashboard?.signIn() }
+  }
   func showSetup(_ goal: String = "") {
     dashboard?.finishSettings()
     chat.cancelRecording()
@@ -266,11 +274,7 @@ struct BoardView: View {
             Text(board.name)
           } actions: {
             Button("Sign in again") {
-              if let host = board.host {
-                board.dashboard?.connect(host)
-              } else {
-                board.dashboard?.signIn()
-              }
+              board.signInAgain()
             }
             if !board.error.isEmpty { Text(board.error).foregroundStyle(.secondary) }
           }

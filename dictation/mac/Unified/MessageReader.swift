@@ -65,17 +65,25 @@ enum MessageText {
   }
 }
 
+// Keep controls and scroll view alive across selections. Asynchronous results
+// belong to a single message even when another row has already been selected.
+@MainActor @Observable
+final class ReaderState {
+  var complete: Payload?
+  var formatted: AttributedString?
+  var plain = false
+  var busy = false
+  var summary = ""
+}
+
 struct MessageReader: View {
   let row: MailEntry
   let store: MailStore
   let board: NativeBoard
   let compact: Bool
-  @State private var complete: Payload?
-  @State private var formatted: AttributedString?
-  @State private var plain = false
-  @State private var busy = false
-  @State private var summary = ""
-  var item: Payload { complete ?? row.item }
+  let detail: ReaderState
+  @State private var scroll = ScrollPosition(edge: .top)
+  var item: Payload { detail.complete ?? row.item }
   var saved: Payload? { store.workspace["drafts"].list.first { $0.id == row.id } }
   var body: some View {
     VStack(spacing: 0) {
@@ -92,7 +100,7 @@ struct MessageReader: View {
           }
         }
         Spacer()
-        if busy { ProgressView().controlSize(.small) }
+        if detail.busy { ProgressView().controlSize(.small) }
         if !row.outgoing {
           let open = item["state"] == "open"
           Button(open ? "Done" : "Reopen", systemImage: open ? "checkmark" : "arrow.uturn.backward")
@@ -119,7 +127,7 @@ struct MessageReader: View {
             Label("Message actions", systemImage: "ellipsis.circle")
           }.labelStyle(.iconOnly).fixedSize()
         }
-      }.disabled(busy).padding(.horizontal, 16).frame(height: 46)
+      }.disabled(detail.busy).padding(.horizontal, 16).frame(height: 46)
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 15) {
@@ -145,17 +153,17 @@ struct MessageReader: View {
               Text(key.capitalized + "  " + item[key].text).foregroundStyle(.secondary)
             }
           }
-          if !summary.isEmpty { BoardCard("Summary", "sparkles") { Text(summary) } }
+          if !detail.summary.isEmpty { BoardCard("Summary", "sparkles") { Text(detail.summary) } }
           if item["partial"].flag {
-            if complete == nil {
+            if detail.complete == nil {
               Button("Load full message and attachments") {
-                busy = true
+                detail.busy = true
                 board.execute {
-                  defer { busy = false }
+                  defer { detail.busy = false }
                   let result = try await store.api.call(row.path)
-                  complete = row.item.with(result.fields)
+                  detail.complete = row.item.with(result.fields)
                 }
-              }.disabled(busy)
+              }.disabled(detail.busy)
             } else {
               Text("Message truncated. Open the original in your provider.")
             }
@@ -167,29 +175,37 @@ struct MessageReader: View {
             }
           }
           Divider()
-          if let formatted {
-            Button(plain ? "Show formatted message" : "Show plain text") { plain.toggle() }
-              .buttonStyle(.borderless)
-            if !plain { Text(formatted).lineSpacing(4) }
+          if let formatted = detail.formatted {
+            Button(detail.plain ? "Show formatted message" : "Show plain text") {
+              detail.plain.toggle()
+            }
+            .buttonStyle(.borderless)
+            if !detail.plain { Text(formatted).lineSpacing(4) }
           }
-          if formatted == nil || plain {
+          if detail.formatted == nil || detail.plain {
             Text(verbatim: item["body"].text.or(item["text"].text)).lineSpacing(4)
           }
         }.font(.system(size: 14)).textSelection(.enabled).padding(22).frame(
           maxWidth: .infinity, alignment: .leading)
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }.task(id: item["html"].text) { formatted = await MessageText.formatted(item["html"].text) }
+      }.scrollPosition($scroll).onChange(of: row.id) { scroll.scrollTo(edge: .top) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }.task(id: row.id + item["html"].text) {
+      if !item["html"].text.isEmpty {
+        detail.formatted = await MessageText.formatted(item["html"].text)
+      }
+    }
   }
   func generate(_ draft: Bool) {
-    busy = true
+    detail.busy = true
     board.execute {
-      defer { busy = false }
+      defer { detail.busy = false }
       let reply = try await store.api.call(
         "mail/" + row.id.segment + (draft ? "/write" : "/brief"), "POST", [:])
+      guard store.chosen == row.id else { return }
       if draft {
         store.compose(row.reply(all: false).with(["text": reply["draft"]]))
       } else {
-        summary = reply["summary"].text
+        detail.summary = reply["summary"].text
       }
     }
   }

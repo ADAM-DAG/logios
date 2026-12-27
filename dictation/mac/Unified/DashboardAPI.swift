@@ -236,7 +236,9 @@ final class DashboardAPI: Sendable {
             throw BoardError(event["message"].text.or("The model stopped responding."))
           }
         }
-      } catch let error as BoardError { throw error } catch { try Task.checkCancellation() }
+      } catch let error as BoardError where !(500...599).contains(error.code) {
+        throw error
+      } catch { try Task.checkCancellation() }
       try await Task.sleep(for: .seconds(min(1 << attempt, 8)))
     }
     throw BoardError("The reply was interrupted. Check the connection.")

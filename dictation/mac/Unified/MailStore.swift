@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 struct MailEntry: Identifiable, Sendable {
   let item: Payload
@@ -161,6 +162,7 @@ final class MailStore {
   private var searchNumber = 0
   private var revision = 0
   @ObservationIgnored private var filtering: Task<Void, Never>?
+  @ObservationIgnored weak var reader: NSHostingView<ReaderContent>?
   @ObservationIgnored weak var table: InboxTable?
   init(api: DashboardAPI) { self.api = api }
 
@@ -177,7 +179,13 @@ final class MailStore {
     return .object(result)
   }
   func load(fresh: Bool = false) async {
-    guard !loading || fresh else { return }
+    if loading && !fresh {
+      // A shortcut and the newly mounted inbox can request the same initial load.
+      while loading && workspace == .null && !Task.isCancelled {
+        do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+      }
+      return
+    }
     loadNumber += 1
     let n = loadNumber
     let before = revision
@@ -270,13 +278,15 @@ final class MailStore {
   }
   func open(_ id: String) {
     board?.go(.mail)
-    folder = "Inbox"
+    folder =
+      workspace["rows"].list.contains { $0.id == id && $0["state"] != "open" } ? "Done" : "Inbox"
     bucket = "all"
     account = ""
     filter = "All"
     query = ""
     Task {
       if workspace == .null { await load() }
+      filtering?.cancel()
       await rebuild()
       if rows.contains(where: { $0.id == id }) {
         chosen = id
@@ -289,7 +299,7 @@ final class MailStore {
   func select(_ index: Int, range: Bool = false, toggle: Bool = false) {
     guard rows.indices.contains(index) else { return }
     let id = rows[index].id
-    if selecting || range || toggle {
+    if (selecting || range || toggle) && folder != "Sent" && folder != "Drafts" {
       if !selecting, !chosen.isEmpty {
         selection.insert(chosen)
         anchor = chosen
@@ -306,6 +316,13 @@ final class MailStore {
       anchor = id
     }
     chosen = id
+    if !selecting, let reader, !reader.rootView.compact, let board, reader.rootView.row.id != id {
+      table?.sync(version, id: id, selecting: false, selected: [])
+      reader.rootView = ReaderContent(
+        row: rows[index], store: self, board: board, compact: false, version: version)
+      reader.needsLayout = true
+      reader.layoutSubtreeIfNeeded()
+    }
   }
   func endSelection() {
     selecting = false
@@ -315,6 +332,7 @@ final class MailStore {
   func compose(_ item: Payload = [:]) {
     Task {
       if workspace == .null { await load() }
+      guard !Task.isCancelled, workspace != .null else { return }
       guard !boxes.isEmpty else {
         board?.settings(.services, service: "mail")
         return

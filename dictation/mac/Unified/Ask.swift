@@ -100,6 +100,7 @@ final class AskStore {
         if board?.view.window?.isKeyWindow != true { board?.notify("Your reply is ready.") }
       } catch {
         if !Task.isCancelled {
+          if (error as? BoardError)?.code == 401 { board?.report(error) }
           turns[index].failed = true
           turns[index].answer = error.localizedDescription
         }
@@ -189,7 +190,7 @@ final class AskStore {
           return "data:image/jpeg;base64," + data.base64EncodedString()
         }
       }.value
-      guard list.count + self.photos.count <= 4 else {
+      guard urls.count + self.photos.count <= 4 else {
         throw BoardError("Choose up to four images.")
       }
       self.photos += list
@@ -208,7 +209,7 @@ struct AskView: View {
         Text("Ask").font(.title2.bold())
         Spacer()
         Button("Set up Logios with AI", systemImage: "wand.and.stars") {
-          board.showSetup(store.draft)
+          board.setupTools(store.draft)
         }.help("Use this for setup")
         Button("Chat access", systemImage: "checkmark.shield") { board.settings(.access) }.help(
           "Chat access")
@@ -231,7 +232,7 @@ struct AskView: View {
               VStack(alignment: .leading, spacing: 14) {
                 Text("What do you need?").font(.title2.weight(.medium))
                 Button("Set up Logios with AI", systemImage: "sparkles") {
-                  board.showSetup(store.draft)
+                  board.setupTools(store.draft)
                 }
                 Button("Check my services", systemImage: "square.grid.2x2") {
                   store.draft = "Check my services"
@@ -389,6 +390,7 @@ private struct AskActions: View {
               store.reply(info["statusAction"].text.or("Allow once"), confirm: true)
             }
             Button("Cancel") { store.stop() }
+            if info["statusAction"] == .null { Button("Chat access") { board.settings(.access) } }
           }
         }
         if info["undoDone"].flag { Button("Undo") { store.reply("Undo marking done") } }

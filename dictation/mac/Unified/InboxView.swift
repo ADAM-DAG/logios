@@ -158,6 +158,56 @@ private struct MailTableView: NSViewRepresentable {
   }
 }
 
+// Keep the reader in its own hosting view. An AppKit table click can set
+// its root immediately, without rebuilding the list or waiting a display tick.
+struct ReaderContent: View {
+  let row: MailEntry
+  let store: MailStore
+  let board: NativeBoard
+  let compact: Bool
+  let version: Int
+  var detail = ReaderState()
+  var body: some View {
+    MessageReader(row: row, store: store, board: board, compact: compact, detail: detail)
+      .environment(
+        \.openURL,
+        OpenURLAction { url in
+          board.open(url.absoluteString)
+          return .handled
+        }
+      )
+      #if LOGIOS_TEST
+        .onChange(of: row.id, initial: true) { MacTest.rendered = row.id }
+      #endif
+  }
+}
+
+private struct ReaderPane: NSViewRepresentable {
+  let row: MailEntry
+  let store: MailStore
+  let board: NativeBoard
+  let compact: Bool
+  let version: Int
+  var content: ReaderContent {
+    ReaderContent(row: row, store: store, board: board, compact: compact, version: version)
+  }
+  func makeNSView(context: Context) -> NSHostingView<ReaderContent> {
+    let host = NSHostingView(rootView: content)
+    host.sizingOptions = []
+    store.reader = host
+    return host
+  }
+  func updateNSView(_ host: NSHostingView<ReaderContent>, context: Context) {
+    if host.rootView.row.id != row.id || host.rootView.version != version
+      || host.rootView.compact != compact
+    {
+      var next = content
+      if host.rootView.row.id == row.id { next.detail = host.rootView.detail }
+      host.rootView = next
+    }
+  }
+}
+
 struct InboxView: View {
   @Bindable var store: MailStore
   let board: NativeBoard
@@ -187,12 +237,14 @@ struct InboxView: View {
             }
             if !narrow { Divider() }
             if store.selecting && !narrow {
-              selectedSummary
+              selectedSummary.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !narrow || (store.reading && !store.selecting) {
               if let row = store.active {
-                MessageReader(row: row, store: store, board: board, compact: narrow).id(row.id)
+                ReaderPane(
+                  row: row, store: store, board: board, compact: narrow, version: store.version)
               } else if !narrow {
-                ContentUnavailableView("No message selected", systemImage: "envelope.open")
+                ContentUnavailableView("No message selected", systemImage: "envelope.open").frame(
+                  maxWidth: .infinity, maxHeight: .infinity)
               }
             }
           }
