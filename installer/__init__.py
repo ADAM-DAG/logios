@@ -238,10 +238,13 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
         if mode == "docker" and not host["existing"] and not host["remote"] and ports:
             board = ports[0]
             host["automation"] = ports[1]
-        if mode == "docker" and "automation" in choices and board == host["automation"]:
-            raise ValueError(
-                "Choose different ports for the dashboard and n8n in System details."
-            )
+        if mode == "docker" and board == host["automation"]:
+            if "automation" in choices:
+                raise ValueError(
+                    "Choose different ports for the dashboard and n8n in System details."
+                )
+            if not host["existing"] and not host["remote"]:
+                host["automation"] = 5680 if board == 5679 else 5679
         if mode == "preview":
             if not host["node"]:
                 raise ValueError("Install Node.js 24+ and npm, then check again.")
@@ -425,6 +428,19 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
         )
 
 
+def run_backup():
+    try:
+        result = json.loads(cli("backup", capture=True))
+        STATUS["backup"] = {
+            "state": "done",
+            "latest": result["latest"],
+            "volumes": len(result["volumes"]),
+            "warning": result.get("warning"),
+        }
+    except Exception:
+        STATUS["backup"] = {"state": "failed"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -478,18 +494,17 @@ class Handler(BaseHTTPRequestHandler):
                 and STATUS["stage"] == "ready"
                 and "restic" in STATUS.get("apps", {})
             ):
-                try:
-                    result = json.loads(cli("backup", capture=True))
-                    return self.send(
-                        {
-                            "latest": result["latest"],
-                            "volumes": len(result["volumes"]),
-                            "warning": result.get("warning"),
-                        }
-                    )
-                except Exception:
-                    return self.send({}, status=503)
-            if self.path == "/open" and STATUS["stage"] == "ready":
+                current = STATUS.get("backup") or {}
+                if current.get("state") == "running":
+                    return self.send({"ok": True, "state": "running"})
+                STATUS["backup"] = {"state": "running"}
+                threading.Thread(target=run_backup, daemon=True).start()
+                return self.send({"ok": True, "state": "running"})
+            if (
+                self.path == "/open"
+                and STATUS["stage"] == "ready"
+                and (STATUS.get("backup") or {}).get("state") != "running"
+            ):
                 try:
                     ticket = (
                         run(
@@ -539,6 +554,7 @@ class Handler(BaseHTTPRequestHandler):
                     health=[],
                     warning="",
                     setup={},
+                    backup=None,
                 )
                 threading.Thread(target=stop, daemon=True).start()
                 return self.send({"ok": True})
@@ -578,7 +594,13 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, KeyError, ValueError):
                 return self.send({}, status=400)
             STATUS.update(
-                stage="installing", steps=[], error="", health=[], warning="", setup={}
+                stage="installing",
+                steps=[],
+                error="",
+                health=[],
+                warning="",
+                setup={},
+                backup=None,
             )
             threading.Thread(
                 target=install,
@@ -626,11 +648,16 @@ def launch():
             server.handle_request()
             if STATUS["stage"] == "opened":
                 break
-            if STATUS["stage"] in ("installing", "stopping") or LOCK.locked():
+            if (
+                STATUS["stage"] in ("installing", "stopping")
+                or (STATUS.get("backup") or {}).get("state") == "running"
+                or LOCK.locked()
+            ):
                 deadline = time.monotonic() + 1800
             elif (
                 tunnel
                 and not LOCK.locked()
+                and (STATUS.get("backup") or {}).get("state") != "running"
                 and select.select([sys.stdin], [], [], 0)[0]
             ):
                 break

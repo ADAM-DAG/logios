@@ -61,7 +61,7 @@ function Section({
     <details
       id={"setting-" + id}
       className="group scroll-mb-24"
-      open={selectedSection === id}
+      open={selectedSection() === id}
       onToggle={({ currentTarget }) => {
         if (
           ["about", "notifications", "phone", "alerts"].includes(id) &&

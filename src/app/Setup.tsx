@@ -57,7 +57,7 @@ function Connection({
   refresh: () => void;
   n8nPort?: number;
 }) {
-  const [open, setOpen] = useState(selectedSection === item.id);
+  const [open, setOpen] = useState(() => selectedSection() === item.id);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const Icon = icons[item.id];
@@ -399,7 +399,7 @@ export function Setup() {
         force ||
         !data.ready ||
         location.hash === "#services" ||
-        selectedSection
+        selectedSection()
       )
         setScreen("services");
       else {
@@ -413,13 +413,28 @@ export function Setup() {
     }
   }
   useEffect(() => {
+    function handleHash() {
+      const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
+      if (ticket) {
+        history.replaceState(null, "", "/");
+        void change("login", { ticket: ticket[1] })
+          .then(() => load(!!ticket[2]))
+          .catch(() => setScreen("login"));
+        return;
+      }
+      if (location.hash === "#services" || selectedSection()) {
+        void load(true);
+      }
+    }
     const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
-    if (ticket) {
-      history.replaceState(null, "", "/");
-      void change("login", { ticket: ticket[1] })
-        .then(() => load(!!ticket[2]))
-        .catch(() => setScreen("login"));
-    } else void load();
+    if (ticket) handleHash();
+    else void load();
+    window.addEventListener("hashchange", handleHash);
+    window.addEventListener("logios:settings", handleHash);
+    return () => {
+      window.removeEventListener("hashchange", handleHash);
+      window.removeEventListener("logios:settings", handleHash);
+    };
   }, []);
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -434,9 +449,10 @@ export function Setup() {
     }
   }
   useEffect(() => {
-    if (screen === "services" && selectedSection) {
+    const section = selectedSection();
+    if (screen === "services" && section) {
       document
-        .getElementById("setting-" + selectedSection)
+        .getElementById("setting-" + section)
         ?.scrollIntoView({ block: "start" });
     }
   }, [screen]);
@@ -463,11 +479,18 @@ export function Setup() {
     setError("");
     try {
       await change(signOut ? "logout" : "ready");
-      if (signOut) await clearBrowserPush().catch(() => {});
-      if (signOut)
+      if (signOut) {
+        await clearBrowserPush().catch(() => {});
         for (const k of Object.keys(localStorage))
           if (k.startsWith("hermes.")) localStorage.removeItem(k);
-      location.replace("/");
+        location.replace("/");
+        return;
+      }
+      history.replaceState(null, "", "/");
+      setFirst(false);
+      setScreen("app");
+      startLiveSync();
+      setBusy(false);
     } catch {
       setError("Could not reach Logios. Check your connection and try again.");
       setBusy(false);

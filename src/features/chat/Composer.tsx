@@ -49,9 +49,12 @@ export interface ComposerHandle {
 
 export const Composer = forwardRef<
   ComposerHandle,
-  { phone: boolean; offline?: boolean; needsModel: boolean; hasVision: boolean }
->(function Composer({ phone, offline, needsModel, hasVision }, ref) {
+  { phone: boolean; connected?: boolean; offline?: boolean; needsModel: boolean; hasVision: boolean }
+>(function Composer({ phone, connected = true, offline, needsModel, hasVision }, ref) {
   const live = useStore((s) => s.live);
+  const speechUp = useStore((s) =>
+    s.overview?.services.some((x) => x.id === "speech" && x.status === "up"),
+  );
   const commands = live ? LIVE_COMMANDS : COMMANDS;
   const photo = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState("");
@@ -273,29 +276,31 @@ export const Composer = forwardRef<
             reader.readAsDataURL(file);
           }}
         />
-        <button
-          type="button"
-          className="p-1 text-t2"
-          aria-label={image ? "Remove photo" : "Attach photo"}
-          title={image ? "Remove photo" : "Attach photo"}
-          onClick={() => (image ? setImage("") : photo.current?.click())}
-        >
-          {image ? (
-            <span className="relative block">
-              <img
-                alt=""
-                className="size-8 rounded-md object-cover"
-                src={image}
-              />
-              <X
-                size={14}
-                className="absolute -right-1 -top-1 rounded-full bg-card"
-              />
-            </span>
-          ) : (
-            <ImagePlus size={16} />
-          )}
-        </button>
+        {connected && (
+          <button
+            type="button"
+            className="p-1 text-t2"
+            aria-label={image ? "Remove photo" : "Attach photo"}
+            title={image ? "Remove photo" : "Attach photo"}
+            onClick={() => (image ? setImage("") : photo.current?.click())}
+          >
+            {image ? (
+              <span className="relative block">
+                <img
+                  alt=""
+                  className="size-8 rounded-md object-cover"
+                  src={image}
+                />
+                <X
+                  size={14}
+                  className="absolute -right-1 -top-1 rounded-full bg-card"
+                />
+              </span>
+            ) : (
+              <ImagePlus size={16} />
+            )}
+          </button>
+        )}
         <input
           ref={audio}
           type="file"
@@ -307,27 +312,37 @@ export const Composer = forwardRef<
             e.target.value = "";
           }}
         />
-        <button
-          type="button"
-          disabled={converting}
-          aria-label="Transcribe audio file"
-          title="Transcribe audio file"
-          className="p-2 text-t2"
-          onClick={() => audio.current?.click()}
-        >
-          {converting ? (
-            <Loader size={16} className="animate-spin" />
-          ) : (
-            <AudioLines size={16} />
-          )}
-        </button>
+        {(speechUp || converting) && (
+          <button
+            type="button"
+            disabled={converting}
+            aria-label="Transcribe audio file"
+            title="Transcribe audio file"
+            className="p-2 text-t2"
+            onClick={() => audio.current?.click()}
+          >
+            {converting ? (
+              <Loader size={16} className="animate-spin" />
+            ) : (
+              <AudioLines size={16} />
+            )}
+          </button>
+        )}
         <textarea
           ref={area}
           rows={1}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={offline ? "Chat unavailable" : missingModel ? "Choose a model to send" : "Write a message"}
+          placeholder={
+            !connected
+              ? "Connect a model in Settings"
+              : offline
+                ? "Chat unavailable"
+                : missingModel
+                  ? "Choose a model to send"
+                  : "Write a message"
+          }
           aria-label="Message Logios"
           aria-autocomplete="list"
           aria-controls={menuOpen ? menuId : undefined}

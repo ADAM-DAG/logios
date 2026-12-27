@@ -1,11 +1,12 @@
 import { Command } from "cmdk";
-import { Activity, CheckCheck, Code2, Gauge, House, Inbox, Mail as MailIcon, MessageCircle, Plus, Search, Server } from "lucide-react";
+import { Activity, CheckCheck, Code2, Gauge, House, Inbox, Mail as MailIcon, MessageCircle, PenLine, Plus, Search, Server, Settings } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Dialog } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { usePhone } from "@/lib/media";
 import { easeOut, spring } from "@/lib/motion";
+import { settings } from "@/lib/services";
 import { openMails, useStore } from "@/lib/store";
 import type { Mail, Route, Thread } from "@/lib/types";
 import { Avatar, Kbd, Mark } from "@/ui";
@@ -46,9 +47,8 @@ const ROUTES: { route: Route; label: string; key: string; icon: typeof House }[]
 const MAIL_IDLE = 6;
 const MAIL_MAX = 8;
 
-/** The real prompts Hermes gets in live mode. */
-const LIVE_TRIAGE = livePrompts.find((p) => p.name === "inbox")!.text;
-const LIVE_RUNNING = livePrompts.find((p) => p.name === "server")!.text;
+const AI_SERVICES = ["hermes", "ollama", "compatible"];
+const LIVE_ICONS = [Inbox, MailIcon, Activity, PenLine];
 
 const STATUS_ORDER: Record<Thread["status"], number> = { waiting: 0, running: 1, finished: 2 };
 
@@ -72,7 +72,15 @@ export default function CommandPalette() {
   const mails = useStore((s) => s.mails);
   const threads = useStore((s) => s.threads);
   const live = useStore((s) => s.live);
+  const overview = useStore((s) => s.overview);
+  const syncError = useStore((s) => s.syncError);
+  const model = useStore((s) => s.model);
   const phone = usePhone();
+  const chatReady =
+    !live ||
+    (!syncError &&
+      !!overview?.services.some((x) => AI_SERVICES.includes(x.id) && x.status === "up") &&
+      (!!model || overview?.chatStatus === "tested" || overview?.chatStatus === "untested"));
 
   const [query, setQuery] = useState("");
   const [value, setValue] = useState("");
@@ -122,28 +130,41 @@ export default function CommandPalette() {
       s().setChatOpen(true);
       return { focus: "chat" };
     }, <Kbd>⌘J</Kbd>, "chat message talk");
-    action("act-triage", "Triage inbox", Inbox, () => {
-      send(live ? LIVE_TRIAGE : prompts.triage);
-      return { focus: "chat" };
-    }, undefined, "mail email needs");
-    action("act-running", "What's running", Activity, () => {
-      send(live ? LIVE_RUNNING : prompts.running);
-      return { focus: "chat" };
-    }, undefined, live ? "server status machines processes" : "threads status code");
-    // Threads can't be settled remotely yet, so only on sample data.
-    if (!live && finished.length > 0) {
-      action("act-settle", "Settle finished threads", CheckCheck, () => {
-        s().settleThreads(finished.map((t) => t.id));
-      }, <span className="text-sm tabular-nums text-t3">{finished.length}</span>, "code done");
+    if (live) {
+      action("act-settings", "Open settings", Settings, () => {
+        settings();
+      }, undefined, "services connections preferences ai");
+      if (chatReady) {
+        livePrompts.forEach((p, i) =>
+          action(`act-live-${p.name}`, p.label, LIVE_ICONS[i] ?? MessageCircle, () => {
+            send(p.text);
+            return { focus: "chat" };
+          }, undefined, `${p.name} ${p.text}`),
+        );
+      }
+    } else {
+      action("act-triage", "Triage inbox", Inbox, () => {
+        send(prompts.triage);
+        return { focus: "chat" };
+      }, undefined, "mail email needs");
+      action("act-running", "What's running", Activity, () => {
+        send(prompts.running);
+        return { focus: "chat" };
+      }, undefined, "threads status code");
+      if (finished.length > 0) {
+        action("act-settle", "Settle finished threads", CheckCheck, () => {
+          s().settleThreads(finished.map((t) => t.id));
+        }, <span className="text-sm tabular-nums text-t3">{finished.length}</span>, "code done");
+      }
+      action("act-thread", "New thread", Plus, () => {
+        s().setChatOpen(true);
+        return { focus: "chat", text: prompts.thread };
+      }, undefined, "start code");
     }
     action("act-subs", "Manage subscriptions", Gauge, () => ({
       focus: "none",
       then: () => s().setSubscriptionsOpen(true),
     }), undefined, "limits plans usage");
-    action("act-thread", "New thread", Plus, () => {
-      s().setChatOpen(true);
-      return { focus: "chat", text: prompts.thread };
-    }, undefined, "start code");
 
     // Everything open that is loaded; without a query only "needs" shows (capped below).
     for (const m of [...openMails(mails, "needs"), ...openMails(mails, "fyi")]) {
@@ -182,7 +203,7 @@ export default function CommandPalette() {
       });
     }
     return out;
-  }, [mails, threads, phone, live]);
+  }, [mails, threads, phone, live, chatReady]);
 
   const q = query.trim();
   const visible = useMemo(() => {
@@ -198,7 +219,7 @@ export default function CommandPalette() {
     return entries.filter((e) => matches(e.search, q) && (e.group !== "mail" || mailCount++ < MAIL_MAX));
   }, [entries, q]);
 
-  const ids = useMemo(() => [...visible.map((e) => e.id), ...(q ? [ASK] : [])], [visible, q]);
+  const ids = useMemo(() => [...visible.map((e) => e.id), ...(q && chatReady ? [ASK] : [])], [visible, q, chatReady]);
 
   // Keep the selection on the first result as the query changes.
   useEffect(() => {
@@ -334,7 +355,12 @@ export default function CommandPalette() {
                           </Command.Group>
                         );
                       })}
-                      {q && (
+                      {visible.length === 0 && (!q || !chatReady) && (
+                        <p className="px-2.5 py-6 text-center text-sm text-t3">
+                          No matching items
+                        </p>
+                      )}
+                      {q && chatReady && (
                         <>
                           {visible.length > 0 && <div className="mx-1 my-1.5 h-px bg-line" aria-hidden />}
                           <Item id={ASK} selected={value === ASK} onSelect={askHermes} data-ask>

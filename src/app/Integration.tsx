@@ -381,7 +381,7 @@ export function Integration({
   refresh: (reset: boolean) => void;
   save: (path: string, body: object, method: string) => Promise<unknown>;
 }) {
-  const [open, setOpen] = useState(selectedSection === item.id);
+  const [open, setOpen] = useState(() => selectedSection() === item.id);
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

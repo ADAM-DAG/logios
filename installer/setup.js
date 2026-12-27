@@ -81,7 +81,7 @@ function appChoices() {
     ]),
   );
 }
-function firstRun(apps) {
+function firstRun(apps, backup) {
   const card = $("firstRun");
   card.replaceChildren();
   card.hidden = !apps || !Object.keys(apps).length;
@@ -108,8 +108,47 @@ function firstRun(apps) {
       row.append(link);
     } else if (id === "restic") {
       const button = document.createElement("button");
-      button.textContent = "Back up stack";
       note.setAttribute("role", "status");
+      const applyBackup = (state) => {
+        if (state?.state === "running") {
+          button.disabled = $("open").disabled = true;
+          button.textContent = "Backing up…";
+          note.textContent =
+            "Keep this window and Terminal open while Logios saves the stack and restarts services.";
+        } else if (state?.state === "done") {
+          button.disabled = true;
+          $("open").disabled = false;
+          button.textContent = "Backed up";
+          note.textContent =
+            state.warning ||
+            "Stack saved at " +
+              new Date(state.latest).toLocaleTimeString() +
+              " · " +
+              state.volumes +
+              (state.volumes === 1 ? " volume" : " volumes") +
+              " and settings. Store restic.key separately and keep an off-site copy.";
+        } else if (state?.state === "failed") {
+          button.disabled = $("open").disabled = false;
+          button.textContent = "Retry backup";
+          note.textContent =
+            "Check that services restarted. Check the original restic.key and available space before retrying.";
+        } else {
+          button.disabled = $("open").disabled = false;
+          button.textContent = "Back up stack";
+        }
+      };
+      const pollBackup = async () => {
+        try {
+          const s = await api("status");
+          applyBackup(s.backup);
+          if (s.backup?.state === "running")
+            setTimeout(() => void pollBackup(), 1500);
+        } catch {
+          applyBackup({ state: "failed" });
+        }
+      };
+      applyBackup(backup);
+      if (backup?.state === "running") setTimeout(() => void pollBackup(), 1500);
       button.onclick = async () => {
         if (
           !confirm(
@@ -117,28 +156,12 @@ function firstRun(apps) {
           )
         )
           return;
-        button.disabled = $("open").disabled = true;
-        button.textContent = "Backing up…";
-        note.textContent =
-          "Keep this window and Terminal open while Logios saves the stack and restarts services.";
+        applyBackup({ state: "running" });
         try {
-          const data = await api("backup");
-          button.textContent = "Backed up";
-          note.textContent =
-            data.warning ||
-            "Stack saved at " +
-              new Date(data.latest).toLocaleTimeString() +
-              " · " +
-              data.volumes +
-              (data.volumes === 1 ? " volume" : " volumes") +
-              " and settings. Store restic.key separately and keep an off-site copy.";
+          await api("backup");
+          setTimeout(() => void pollBackup(), 1500);
         } catch {
-          note.textContent =
-            "Check that services restarted. Check the original restic.key and available space before retrying.";
-          button.textContent = "Retry backup";
-          button.disabled = false;
-        } finally {
-          $("open").disabled = false;
+          applyBackup({ state: "failed" });
         }
       };
       row.append(button);
@@ -225,12 +248,46 @@ function select() {
       (board || "–") +
       (automation.checked ? " · n8n " + (n8n || "–") : "")
     : host.os;
+  rows(
+    $("specs"),
+    preview.checked
+      ? [
+          [
+            "Node.js",
+            host.node ? "v" + host.node : "Unavailable",
+            "LayoutDashboard",
+            host.node ? "good" : "bad",
+          ],
+          ["Free on this drive", host.disk + " GB", "HardDrive"],
+        ]
+      : [
+          [
+            "Docker",
+            host.docker ? "Running" : "Unavailable",
+            "Container",
+            host.docker ? "good" : "bad",
+          ],
+          ...(host.cpus
+            ? [
+                ["Processors", host.cpus + " CPUs", "Cpu"],
+                ["Docker memory", host.memoryGiB + " GB", "MemoryStick"],
+              ]
+            : []),
+          ["Free on this drive", host.disk + " GB", "HardDrive"],
+        ],
+  );
   const low = host.memoryGiB && host.memoryGiB < 12;
+  const lowDisk = $("starter").checked && host.disk < 20;
   $("capacity").hidden = !stack || !ai.checked;
-  $("capacity").classList.toggle("warning", !!low);
-  $("capacity").textContent = low
-    ? "Docker has less than 12 GB of RAM. For the full stack, increase its memory or run Local AI elsewhere."
-    : "Allow 12 GB of RAM and 20 GB of Docker storage for the full stack.";
+  $("capacity").classList.toggle("warning", !!(low || lowDisk));
+  $("capacity").textContent =
+    low && lowDisk
+      ? "Docker has less than 12 GB of RAM and this drive has less than 20 GB free. Increase resources or run Local AI elsewhere."
+      : low
+        ? "Docker has less than 12 GB of RAM. For the full stack, increase its memory or run Local AI elsewhere."
+        : lowDisk
+          ? "Less than 20 GB free on this drive. Check Docker’s disk space before downloading starter models."
+          : "Allow 12 GB of RAM and 20 GB of Docker storage for the full stack.";
 }
 function showMethod(next) {
   method = next;
@@ -305,7 +362,7 @@ function updateSnippet() {
     ? "These preferences are optional. Your agent can help you choose them."
     : connect
       ? "The server must already be running. Closing this tunnel leaves your services online."
-      : "The server needs Python 3.9+, Docker and Compose. SSH handles authentication in your terminal.";
+      : "The server needs Python 3.9+, Docker and Compose. SSH handles authentication in your terminal; use an SSH key or agent to forward optional app ports automatically.";
   $("instruction").textContent = agent
     ? "Paste into a coding agent with terminal access to this folder. You’ll approve the plan before it installs anything."
     : "Run this on your computer and leave the terminal open. " +
@@ -570,7 +627,7 @@ async function progress() {
       return row;
     }),
   );
-  firstRun(ready ? s.apps : null);
+  firstRun(ready ? s.apps : null, ready ? s.backup : null);
   const health =
     s.health?.filter(
       (x) => !x.startsWith("Installed ") || x.endsWith(" down"),
