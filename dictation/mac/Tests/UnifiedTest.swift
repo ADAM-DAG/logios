@@ -156,6 +156,7 @@ struct UnifiedTest {
     precondition(DashboardCards.load(host: "lab", defaults: local.defaults).isEmpty)
     await local.refresh()
     try await MacTest.capture(window, "home")
+    try await MacTest.navigation(local, window: window)
     try await MacTest.dialog(
       WidgetEditor(board: local, widget: [:]), "widget", size: NSSize(width: 430, height: 400))
     try await MacTest.dialog(
@@ -166,7 +167,21 @@ struct UnifiedTest {
     print("Widget save, render, edit, removal and machine-specific Home order passed.")
     local.ask()
     await local.chat.load()
+    try await wait { local.navigationInTitleBar }
+    precondition(!local.chat.canSubmit && local.chat.selectedRoute == model)
+    precondition(local.chat.modelTitle == "fixture-editor")
+    try await MacTest.capture(window, "ask-empty")
     local.chat.model = model
+    local.chat.draft = "Summarize the changes from this morning."
+    precondition(local.chat.canSubmit)
+    try await MacTest.capture(window, "ask-ready")
+    window.setContentSize(NSSize(width: 390, height: 525))
+    try await wait { !local.navigationInTitleBar }
+    try await MacTest.capture(window, "ask-compact")
+    window.setContentSize(NSSize(width: 930, height: 660))
+    try await wait { local.navigationInTitleBar }
+    try await MacTest.capture(window, "ask-split")
+    window.setContentSize(NSSize(width: 1100, height: 790))
     local.chat.draft = "Hello from the studio"
     local.chat.send()
     local.chat.reply("Hello again")
@@ -181,7 +196,7 @@ struct UnifiedTest {
     try await Task.detached { try image.write(to: png, options: .withoutOverwriting) }.value
     local.chat.add([png])
     try await wait { local.chat.photos.count == 1 }
-    precondition(local.chat.photoModel == nil)
+    precondition(local.chat.photoModel == nil && !local.chat.canSubmit)
     local.chat.draft = "Describe this widget"
     local.chat.send()
     precondition(local.chat.photos.count == 1 && !local.error.isEmpty && !local.chat.busy)
@@ -191,7 +206,7 @@ struct UnifiedTest {
     ]
     try await local.api.call("models", "PUT", routes)
     await local.chat.load()
-    precondition(local.chat.photoModel?.id == model)
+    precondition(local.chat.photoModel?.id == model && local.chat.canSubmit)
     try await MacTest.capture(window, "photo")
     local.chat.send()
     local.chat.reply("Next question")

@@ -259,7 +259,7 @@ struct HomeView: View {
             .foregroundStyle(.secondary)
         }
         HStack {
-          VoiceControls(board: board, target: .note).disabled(pinning)
+          NoteVoiceControls(board: board).disabled(pinning)
           Spacer()
           if board.voice.destination != .note {
             Menu {

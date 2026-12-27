@@ -1,6 +1,5 @@
 import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct AskPhoto: Identifiable, Sendable {
   let id = newID()
@@ -183,16 +182,17 @@ final class AskStore {
 struct AskView: View {
   @Bindable var store: AskStore
   let board: NativeBoard
-  @FocusState private var typing: Bool
   @State private var following = true
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
-        Text("Ask").font(.title2.bold())
+      HStack(spacing: 3) {
+        Text("Ask").padding(.leading, 7).font(.system(size: 15, weight: .semibold))
         Spacer()
-        Button("Set up Logios with AI", systemImage: "wand.and.stars") {
-          board.setupTools(store.draft)
-        }.help("Use this for setup")
+        if !store.turns.isEmpty {
+          Button("Set up Logios with AI", systemImage: "wand.and.stars") {
+            board.setupTools(store.draft)
+          }.help("Use this for setup")
+        }
         Button("Chat access", systemImage: "checkmark.shield") { board.settings(.access) }.help(
           "Chat access")
         Button("New conversation", systemImage: "square.and.pencil") {
@@ -202,8 +202,9 @@ struct AskView: View {
             board.execute { try await store.reset() }
           }
         }.disabled(store.busy).help("New conversation")
-        Button("Close Ask", systemImage: "xmark") { board.asking = false }
-      }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(16)
+        Button("Close Ask", systemImage: "xmark") { board.asking = false }.help("Close Ask  ⌘J")
+      }.labelStyle(.iconOnly).buttonStyle(ToolButtonStyle()).padding(.horizontal, 10).frame(
+        height: 48)
       ScrollViewReader { reader in
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 16) {
@@ -211,24 +212,24 @@ struct AskView: View {
               BoardCard(message.title, "bell") { Text(message["text"].text) }
             }
             if store.turns.isEmpty {
-              VStack(alignment: .leading, spacing: 14) {
-                Text("What do you need?").font(.title2.weight(.medium))
+              VStack(alignment: .leading, spacing: 4) {
+                Text("How can I help?").font(.system(size: 21, weight: .semibold)).padding(
+                  .bottom, 12
+                ).padding(.leading, 10)
                 Button("Set up Logios with AI", systemImage: "sparkles") {
                   board.setupTools(store.draft)
                 }
                 Button("Check my services", systemImage: "square.grid.2x2") {
-                  store.draft = "Check my services"
-                  typing = true
+                  board.ask("Check my services")
                 }
                 Button("Review my inbox", systemImage: "tray") {
-                  store.draft = "What needs me in my inboxes?"
-                  typing = true
+                  board.ask("What needs me in my inboxes?")
                 }
-              }.buttonStyle(.borderless).padding(.top, 30)
+              }.buttonStyle(ToolButtonStyle(inset: 10)).padding(.leading, -7).padding(.top, 24)
             }
             ForEach(store.turns) { turn in
               VStack(alignment: .trailing) {
-                if !turn.photos.isEmpty { thumbnails(turn.photos, editing: false) }
+                if !turn.photos.isEmpty { AskThumbnails(photos: turn.photos) }
                 if !turn.text.isEmpty {
                   Text(turn.text).textSelection(.enabled).padding(12).background(
                     .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
@@ -253,7 +254,10 @@ struct AskView: View {
               }
             }
             Color.clear.frame(height: 1).id("end")
-          }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+          }.padding(.horizontal, 18).padding(.vertical, 12).frame(
+            maxWidth: 790, alignment: .leading
+          )
+          .frame(maxWidth: .infinity)
         }.onScrollGeometryChange(for: Bool.self) { g in
           g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 70
         } action: { _, near in
@@ -274,92 +278,14 @@ struct AskView: View {
           }.labelStyle(.iconOnly)
         }.padding(.horizontal)
       }
-      composer
-    }.background(Color(white: 0.045))
-      .task {
-        typing = true
-        await store.load()
-      }
-      .onChange(of: store.focus) { typing = true }
+      AskComposer(store: store, board: board)
+        .frame(maxWidth: 790)
+    }.background(Color(white: 0.063))
+      .task { await store.load() }
       .dropDestination(for: URL.self) { urls, _ in
         store.add(urls)
         return true
       }
-  }
-  private func thumbnails(_ photos: [AskPhoto], editing: Bool) -> some View {
-    HStack(spacing: 10) {
-      ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-        Image(decorative: photo.preview, scale: 2)
-          .resizable().scaledToFill().frame(width: 50, height: 50)
-          .clipShape(RoundedRectangle(cornerRadius: 8))
-          .accessibilityLabel("Image \(index + 1)")
-          .overlay(alignment: .topTrailing) {
-            if editing {
-              Button("Remove image \(index + 1)", systemImage: "xmark.circle.fill") {
-                store.photos.removeAll { $0.id == photo.id }
-              }.labelStyle(.iconOnly).buttonStyle(.plain).symbolRenderingMode(.palette)
-                .foregroundStyle(.white, .black).offset(x: 4, y: -4)
-            }
-          }
-      }
-    }
-  }
-  private var composer: some View {
-    VStack(spacing: 12) {
-      let photo = !store.photos.isEmpty
-      HStack {
-        if photo {
-          Label(store.photoModel?["label"].text ?? "No photo model", systemImage: "photo")
-            .lineLimit(1)
-          Spacer()
-        } else {
-          Picker("Model", selection: $store.model) {
-            Text("Default").tag("")
-            ForEach(store.choices["models"].list, id: \.id) { Text($0["label"].text).tag($0.id) }
-          }
-        }
-        Button("AI defaults", systemImage: "gearshape") { board.settings(.models) }.labelStyle(
-          .iconOnly)
-      }
-      let choice = photo ? (store.photoModel?.id ?? "off") : store.model
-      let route = choice.or(store.choices["routes"][photo ? "vision" : "chat"].text)
-      if route.hasPrefix("chatgpt:") {
-        HStack {
-          Text("Using ChatGPT plan")
-          Link("Manage usage", destination: URL(string: "https://chatgpt.com/settings/usage")!)
-        }.font(.caption)
-      } else if route == "off" {
-        Button(photo ? "Choose a photo model…" : "Set up chat…") { board.settings(.models) }
-          .buttonStyle(.borderless)
-      }
-      if photo { thumbnails(store.photos, editing: true) }
-      TextField("Ask Logios", text: $store.draft, axis: .vertical).focused($typing).lineLimit(2...7)
-        .textFieldStyle(.plain)
-        .onKeyPress(keys: [.return]) { key in
-          guard board.voice.destination != .ask, !key.modifiers.contains(.shift) else {
-            return .ignored
-          }
-          store.send()
-          return .handled
-        }
-      HStack {
-        Button("Attach photos", systemImage: "photo") {
-          let panel = NSOpenPanel()
-          panel.allowedContentTypes = [.image]
-          panel.allowsMultipleSelection = true
-          if panel.runModal() == .OK { store.add(panel.urls) }
-        }.labelStyle(.iconOnly)
-        VoiceControls(board: board, target: .ask)
-        Spacer()
-        if store.busy { Button("Stop") { store.stop() } }
-        if board.voice.destination != .ask {
-          Button(store.busy ? "Queue" : "Send", systemImage: "arrow.up") { store.send() }
-            .disabled(photo ? store.photoModel == nil : store.draft.boardTrim.isEmpty).buttonStyle(
-              .borderedProminent)
-        }
-      }
-    }.padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)).padding(
-      12)
   }
 }
 

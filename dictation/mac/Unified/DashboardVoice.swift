@@ -131,9 +131,9 @@ final class DashboardVoice {
   }
 }
 
-struct VoiceControls: View {
+struct NoteVoiceControls: View {
   let board: NativeBoard
-  let target: DashboardVoice.Destination
+  private let target = DashboardVoice.Destination.note
   private var voice: DashboardVoice { board.voice }
   var body: some View {
     HStack(spacing: 8) {
@@ -157,22 +157,20 @@ struct VoiceControls: View {
       } else if board.overview["services"].list.contains(where: {
         $0.id == "speech" && $0["status"] == "up"
       }) {
-        Button(target == .ask ? "Dictate" : "Record", systemImage: "mic") {
+        Button("Record", systemImage: "mic") {
           voice.record(into: target, on: board)
         }.disabled(voice.destination != nil)
-        if target == .note {
-          Button("Transcribe audio file", systemImage: "waveform") {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.audio]
-            panel.message =
-              "Send audio to the speech service on \(board.name). Choose a recording up to 15 MB."
-            panel.prompt = "Transcribe"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            voice.transcribe(.file(url), into: target, on: board)
-          }.labelStyle(.iconOnly).help("Transcribe an audio file").disabled(
-            voice.destination != nil)
-        }
-      } else if target == .note {
+        Button("Transcribe audio file", systemImage: "waveform") {
+          let panel = NSOpenPanel()
+          panel.allowedContentTypes = [.audio]
+          panel.message =
+            "Send audio to the speech service on \(board.name). Choose a recording up to 15 MB."
+          panel.prompt = "Transcribe"
+          guard panel.runModal() == .OK, let url = panel.url else { return }
+          voice.transcribe(.file(url), into: target, on: board)
+        }.labelStyle(.iconOnly).help("Transcribe an audio file").disabled(
+          voice.destination != nil)
+      } else {
         Button("Set up dictation", systemImage: "mic") {
           board.settings(.services, service: "speech")
         }

@@ -31,6 +31,7 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
     localBoard?.view.isHidden = settingsVisible || remoteVisible
     stackBoard?.view.isHidden = settingsVisible || !remoteVisible
     placeholder?.isHidden = settingsVisible || remoteVisible
+    bar?.display(settingsVisible ? nil : active)
   }
 
   func canInteract(_ board: NativeBoard) -> Bool {

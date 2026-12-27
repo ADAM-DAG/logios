@@ -308,7 +308,10 @@ extension MacTest {
     local.view.isHidden = true
     fixture.go(.code)
     fixture.mount(in: content, below: nil)
+    let header = window.contentView?.subviews.compactMap { $0 as? DashboardBar }.first
+    header?.display(fixture)
     defer {
+      header?.display(local)
       fixture.stop()
       local.view.isHidden = false
     }
@@ -531,5 +534,34 @@ extension MacTest {
     print(
       "SSH host and session isolation, remote setup, model list, pairing fixture and sharing opt-in, reconnect and revocation passed."
     )
+  }
+}
+extension MacTest {
+  // Capture real AppKit frames without taking focus or recording the user's desktop.
+  static func navigation(_ board: NativeBoard, window: NSWindow) async throws {
+    guard let folder = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
+      let header = window.contentView?.subviews.compactMap({ $0 as? DashboardBar }).first
+    else { return }
+    let out = URL(filePath: folder).appending(path: "navigation", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    var frames = [NSBitmapImageRep]()
+    for page in [BoardPage.mail, .code, .machines, .home] {
+      board.go(page)
+      let start = CACurrentMediaTime()
+      while CACurrentMediaTime() - start < 0.6 {
+        guard let frame = header.bitmapImageRepForCachingDisplay(in: header.bounds) else {
+          throw AppFailure.generationFailed
+        }
+        header.cacheDisplay(in: header.bounds, to: frame)
+        frames.append(frame)
+        try await Task.sleep(for: .milliseconds(16))
+      }
+    }
+    for (index, frame) in frames.enumerated() {
+      guard let png = frame.representation(using: .png, properties: [:]) else {
+        throw AppFailure.generationFailed
+      }
+      try png.write(to: out.appending(path: String(format: "%04d.png", index)))
+    }
   }
 }

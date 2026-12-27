@@ -46,6 +46,8 @@ final class NativeBoard {
   var widgets: Payload = .null { didSet { widgetRevision += 1 } }
   var serviceID: String?
   var page: BoardPage = .home
+  var navigationInTitleBar = false
+  func canSplitAsk(width: CGFloat) -> Bool { width >= (page == .mail ? 1150 : 930) }
   var thread: Payload?
   var machine: Payload?
   var asking = false
@@ -291,9 +293,13 @@ struct BoardView: View {
           if board.setupVisible {
             SetupView(board: board, plan: board.planner)
           } else {
-            navigation(geo.size.width < 670)
+            if !board.navigationInTitleBar {
+              BoardNavigation(board: board, windowWidth: geo.size.width)
+                .padding(.horizontal, geo.size.width < 630 ? 8 : 16)
+                .frame(height: 46).background(Color(white: 0.065))
+            }
             Divider()
-            let split = geo.size.width >= (board.page == .mail ? 1150 : 930)
+            let split = board.canSplitAsk(width: geo.size.width)
             HStack(spacing: 0) {
               if split || !board.asking {
                 Group {
@@ -328,40 +334,6 @@ struct BoardView: View {
     .sheet(isPresented: $board.plans) { PlanEditor(board: board) }
   }
 
-  private func navigation(_ compact: Bool) -> some View {
-    HStack(spacing: compact ? 4 : 12) {
-      ForEach(Array(BoardPage.allCases.enumerated()), id: \.offset) { i, page in
-        let active = board.page == page && (!board.asking || !compact)
-        Button {
-          board.go(page)
-        } label: {
-          HStack(spacing: 6) {
-            Image(systemName: page.symbol)
-            if !compact { Text(page.rawValue) }
-          }
-          .font(.body.weight(active ? .semibold : .regular))
-          .foregroundStyle(active ? .primary : .secondary)
-          .padding(.horizontal, 10).frame(height: 30)
-          .background(.white.opacity(active ? 0.11 : 0), in: Capsule())
-          .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(page.rawValue)
-          .accessibilityAddTraits(active ? .isSelected : [])
-          .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
-          .help("\(page.rawValue)  ⌘\(i+1)")
-      }
-      Spacer()
-      if board.loading { ProgressView().controlSize(.small) }
-      Button("Commands", systemImage: "magnifyingglass") { board.palette = true }
-        .keyboardShortcut("k").labelStyle(.iconOnly).help("Commands  ⌘K")
-      Button("Refresh", systemImage: "arrow.clockwise") {
-        Task { await board.refresh(fresh: true) }
-      }
-      .keyboardShortcut("r").labelStyle(.iconOnly).help("Refresh  ⌘R").disabled(board.loading)
-      Button("Ask", systemImage: "bubble.left") {
-        if board.asking { board.asking = false } else { board.ask() }
-      }.keyboardShortcut("j").help("Ask  ⌘J")
-    }.buttonStyle(.borderless).padding(.horizontal, compact ? 8 : 20).frame(height: 48)
-  }
 }
 
 struct BoardFeedback: View {
