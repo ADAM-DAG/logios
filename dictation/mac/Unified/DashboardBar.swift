@@ -6,8 +6,6 @@ final class DashboardBar: NSView {
   private weak var dashboard: Dashboard?
   private let machine = NSPopUpButton(frame: .zero, pullsDown: true)
   private let settings = NSButton()
-  private let shortcuts = NSButton()
-  private let stats = NSButton()
   private let retry = NSButton()
   private let message = NSTextField(labelWithString: "")
   private let cancel = NSButton()
@@ -27,9 +25,7 @@ final class DashboardBar: NSView {
     message.lineBreakMode = .byTruncatingTail
     addSubview(message)
     for (button, label, icon, action) in [
-      (settings, "Mac Settings", "gearshape", #selector(openSettings)),
-      (shortcuts, "Shortcuts", "keyboard", #selector(openKeys)),
-      (stats, "Share Mac stats", "chart.bar", #selector(Dashboard.toggleStats(_:))),
+      (settings, "Settings", "gearshape", #selector(openSettings)),
       (retry, "Retry", "arrow.clockwise", #selector(Dashboard.retry)),
       (cancel, "Cancel", "xmark", #selector(Dashboard.disconnectStack)),
     ] {
@@ -37,32 +33,26 @@ final class DashboardBar: NSView {
       button.bezelStyle = .push
       button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
       button.imagePosition = .imageLeading
-      button.target = (button == settings || button == shortcuts) ? self : dashboard
+      button.target = button == settings ? self : dashboard
       button.action = action
       button.toolTip = label
       button.setAccessibilityLabel(label)
       addSubview(button)
     }
-    settings.toolTip = "Mac Settings (⌘,)"
     update()
   }
 
   required init?(coder: NSCoder) { nil }
 
-  @objc private func openSettings() { dashboard?.hub?.settings() }
-  @objc private func openKeys() { dashboard?.hub?.shortcuts() }
+  @objc private func openSettings() {
+    guard let dashboard else { return }
+    if dashboard.settingsVisible { dashboard.finishSettings() }
+    else { dashboard.hub?.settings() }
+  }
   @objc private func machines() { dashboard?.hub?.machines() }
   @objc private func local() { dashboard?.selectStack(false) }
   @objc private func server() { dashboard?.selectStack(true) }
   @objc private func disconnect() { dashboard?.disconnectStack() }
-
-  func resetStats() {
-    stats.contentTintColor = nil
-    stats.title = "Share Mac stats"
-    stats.toolTip = stats.title
-    stats.setAccessibilityLabel(stats.title)
-    stats.isEnabled = true
-  }
 
   func update() {
     guard let dashboard else { return }
@@ -87,7 +77,11 @@ final class DashboardBar: NSView {
     add("Machines…", "desktopcomputer", #selector(machines))
     machine.toolTip = name + " · Switch dashboard or connect a machine"
     machine.synchronizeTitleAndSelectedItem()
-    stats.isHidden = !hasStack
+    let editing = dashboard.settingsVisible
+    settings.title = editing ? "Done" : "Settings"
+    settings.image = NSImage(systemSymbolName: editing ? "checkmark" : "gearshape", accessibilityDescription: nil)
+    settings.toolTip = editing ? "Close Settings" : "Settings (⌘,)"
+    settings.setAccessibilityLabel(settings.title)
     retry.isHidden = !dashboard.canRetry
     cancel.isHidden = dashboard.connecting == nil
     message.stringValue =
@@ -112,9 +106,7 @@ final class DashboardBar: NSView {
       button.frame = NSRect(x: right, y: 7, width: length, height: 32)
       right -= 4
     }
-    place(settings, 130, 590)
-    place(shortcuts, 110, 715)
-    place(stats, 148, 755)
+    place(settings, settings.title == "Done" ? 82 : 100, 440)
     place(retry, 80, 650)
     place(cancel, 94, 650)
     let available = right - 90
@@ -139,7 +131,6 @@ struct DashboardStatus: View {
         )
         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 350)
         HStack {
-          Button("Mac Settings…") { dashboard.hub?.settings() }
           Button("Try Again") { dashboard.start() }.buttonStyle(.borderedProminent)
         }
       } else {

@@ -9,7 +9,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { Button, Card } from "@/ui";
-import { icons, macApp } from "@/lib/services";
+import { icons, macApp, macSettings } from "@/lib/services";
 import type { TourStart } from "./SetupTour";
 import type { IntegrationItem } from "./Integration";
 import { describe, type AI } from "./Models";
@@ -123,7 +123,11 @@ export function SetupGuide({
   return (
     <section
       aria-label="Setup guide"
-      className="mb-6 border-y border-line py-3"
+      className={
+        macSettings
+          ? "mb-4 border-b border-line pb-4"
+          : "mb-6 border-y border-line py-3"
+      }
     >
       <div className="flex items-center gap-2 flex-wrap">
         {!macApp && !!ai.models.length && (
@@ -151,7 +155,7 @@ export function SetupGuide({
               <Bot size={17} />
               Set up with AI
             </Button>
-            <Machines />
+            {!macSettings && <Machines />}
             <Button
               size="md"
               className="h-9 sm:ml-auto"

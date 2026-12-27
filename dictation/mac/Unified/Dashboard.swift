@@ -22,6 +22,10 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
   weak var hub: MacHub?
   private var bar: DashboardBar?
   private var content: NSView?
+  private var settingsView: NSView?
+  var settingsVisible: Bool { settingsView != nil }
+  private var activeView: WKWebView? { remoteVisible ? stackView : web }
+  private weak var editingDashboard: WKWebView?
   private var placeholder: NSView?
   private(set) var stackName = ""
   @Published private(set) var connecting: String? { didSet { updateBar() } }
@@ -34,6 +38,8 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       .appendingPathComponent("Resources/Logios-Setup.zip")
   }
   private var localMail = MailApproval()
+  @Published private(set) var sharing: Sharing = .off
+  @Published private(set) var sharingError: String?
   private var statsTask: Task<Void, Never>?
   private var remoteMail = MailApproval()
   private(set) var connectedHost = ""
@@ -123,7 +129,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     let host = NSHostingView(rootView: DashboardStatus(failed: failed, dashboard: self))
     host.frame = content.bounds
     host.autoresizingMask = [.width,.height]
-    content.addSubview(host)
+    content.addSubview(host, positioned: .below, relativeTo: settingsView)
     placeholder = host
   }
 
@@ -161,7 +167,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       MacTest.keepAnimating(config)
       #endif
       config.websiteDataStore = .nonPersistent()
-      config.applicationNameForUserAgent = "LogiosMac/1"
+      config.applicationNameForUserAgent = "LogiosMac/1 LogiosSettings/1"
       config.userContentController.addScriptMessageHandler(
         setup, contentWorld: .page, name: "linuxSetup")
       let view = WKWebView(frame: .zero, configuration: config)
@@ -172,7 +178,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       guard let content else { return }
       view.frame = content.bounds
       view.autoresizingMask = [.width, .height]
-      content.addSubview(view)
+      content.addSubview(view, positioned: .below, relativeTo: settingsView)
       web = view
       objectWillChange.send()
       await localMail.open(view, link: link)
@@ -182,7 +188,16 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     }
   }
 
+  func windowDidBecomeKey(_ notification: Notification) {
+    if settingsVisible {
+      hub?.owner.refreshShortcuts()
+      hub?.objectWillChange.send()
+    }
+  }
+  func windowDidResignKey(_ notification: Notification) { hub?.owner.bindings.cancel() }
+  func windowDidResize(_ notification: Notification) { layoutSettings() }
   func windowWillClose(_ notification: Notification) {
+    hub?.owner.bindings.cancel()
     setup.stopLogin()
   }
 
@@ -209,6 +224,73 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     objectWillChange.send()
     pending = nil
     status(true)
+    updateBar()
+  }
+
+  // Keep the dashboard and its session mounted. Native controls cover it, or
+  // the existing web view occupies the detail area beside the same sidebar.
+  func displaySettings(_ pane: MacPane) {
+    guard let content, let hub else { return }
+    hub.pane = pane
+    if settingsView == nil {
+      let host = NSHostingView(rootView: MacSettings(hub: hub, keys: hub.owner.bindings, dashboard: self))
+      host.sizingOptions = []
+      host.frame = content.bounds
+      host.autoresizingMask = [.width, .height]
+      content.addSubview(host)
+      settingsView = host
+    }
+    guard let settingsView else { return }
+    if pane.destination != nil, let activeView {
+      content.addSubview(activeView, positioned: .above, relativeTo: settingsView)
+      window?.makeFirstResponder(activeView)
+    } else {
+      content.addSubview(settingsView, positioned: .above, relativeTo: nil)
+      window?.makeFirstResponder(settingsView)
+    }
+    layoutSettings()
+    updateBar()
+  }
+
+  private func layoutSettings() {
+    guard let content, settingsVisible, let view = activeView else { return }
+    var area = content.bounds
+    if hub?.pane.destination != nil {
+      if area.width < MacSettings.compactWidth {
+        area.size.height = max(0, area.height - MacSettings.pickerHeight)
+      } else {
+        area.origin.x += MacSettings.sidebarWidth
+        area.size.width -= MacSettings.sidebarWidth
+      }
+    }
+    view.frame = area
+  }
+
+  func openDashboardSettings(_ section: String) {
+    guard let view = activeView else { return }
+    editingDashboard = view
+    let hash = section == "services" ? "#services" : "#services/" + section
+    view.evaluateJavaScript("""
+      if (location.hash !== '\(hash)') location.hash = '\(hash)'
+      else window.dispatchEvent(new Event('logios:settings'))
+      """)
+  }
+
+  func finishSettings() {
+    if let view = editingDashboard, view === activeView {
+      view.evaluateJavaScript("window.dispatchEvent(new Event('logios:done'))")
+    }
+    dismissSettings()
+  }
+
+  func dismissSettings() {
+    editingDashboard = nil
+    guard let settingsView else { return }
+    hub?.owner.bindings.cancel()
+    settingsView.removeFromSuperview()
+    self.settingsView = nil
+    if let content { activeView?.frame = content.bounds }
+    window?.makeFirstResponder(activeView)
     updateBar()
   }
 
@@ -388,6 +470,22 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     let remote = webView === stackView
     let expected = remote ? stackPort : port
     guard Self.isDashboard(url, port: expected), Self.isDashboard(current, port: expected) else { return nil }
+    // A dashboard can only announce its own visible section or reveal a Mac
+    // editor. It never gets a shortcut, host, permission or a settings setter.
+    if prompt == "Logios Settings" {
+      guard webView === activeView else { return nil }
+      if input == "closed" {
+        if editingDashboard === webView { dismissSettings() }
+      } else if let section = MacPane.allCases.first(where: { $0.destination == input }) {
+        // A slow services request must not pull the user out of a Mac pane.
+        if editingDashboard === webView, hub?.pane.destination == nil { return "ok" }
+        editingDashboard = webView
+        displaySettings(section)
+      } else if input == "dictation" || input == "machines" {
+        displaySettings(input == "dictation" ? .dictation : .machines)
+      } else { return nil }
+      return "ok"
+    }
     if prompt == "Logios Dictation", remote, !connectedHost.isEmpty, let board = stackPort,
       let stack = try? StackInstall(request: ["target": "ssh", "starter": "no"], value: connectedHost) {
       // Only the active SSH tunnel chooses the destination. The page cannot
@@ -481,7 +579,7 @@ extension Dashboard {
     }
     // Never install the Mac message handler in a server-controlled document.
     let config = WKWebViewConfiguration()
-    if !stack.local { config.applicationNameForUserAgent = "LogiosServer/1" }
+    config.applicationNameForUserAgent = (stack.local ? "" : "LogiosServer/1 ") + "LogiosSettings/1"
     config.websiteDataStore = .nonPersistent()
     let view = WKWebView(frame: .zero, configuration: config)
     stackPort = board
@@ -506,53 +604,85 @@ extension Dashboard {
     remoteMail = MailApproval()
     await remoteMail.open(view, link: destination)
     guard connection === process, stackView === view else { throw CancellationError() }
+    startSharing()
   }
 
-  @objc func toggleStats(_ sender: NSButton) {
-    guard let connection, connection.isRunning else { return }
-    let remote = remoteMail
-    if let statsTask {
-      statsTask.cancel()
-      self.statsTask = nil
-      sender.contentTintColor = nil
-      sender.title = "Share Mac stats"
-      sender.toolTip = sender.title
-      sender.setAccessibilityLabel(sender.title)
-      sender.isEnabled = false
-      Task {
-        await statsTask.value
-        if connection.isRunning { await remote.revokeStats() }
-        sender.isEnabled = true
-      }
-      return
+  var speechHost: String { remoteVisible ? stackName : "" }
+
+  func speechStatus() async throws -> MailApproval.Speech {
+    if !remoteVisible { return try await localMail.speech() }
+    let session = remoteMail
+    let service = try await session.speech()
+    guard session === remoteMail, connection?.isRunning == true else { throw CancellationError() }
+    return service
+  }
+
+  func speechTest(_ sample: Data, host: String) async throws -> String {
+    let session = remoteVisible ? remoteMail : localMail
+    guard host == speechHost else { throw CancellationError() }
+    let result = try await session.transcribe(sample, language: "en", whisperOnly: false)
+    guard host == speechHost, session === (remoteVisible ? remoteMail : localMail)
+    else { throw CancellationError() }
+    return result.text
+  }
+
+  func dictate(_ audio: Data, language: String, host: String?) async throws -> ResultText {
+    let session = remoteMail
+    guard host == stackName, connection?.isRunning == true else { throw DictationError.unreachable }
+    // This endpoint rejects custom providers. Never fall back to the general
+    // transcription endpoint, even if a dashboard is downgraded mid-session.
+    try Task.checkCancellation()
+    let result = try await session.transcribe(audio, language: language, whisperOnly: true)
+    guard session === remoteMail else { throw DictationError.unreachable }
+    return result
+  }
+
+  func configureSpeech() {
+    displaySettings(.services)
+    openDashboardSettings("speech")
+  }
+
+  enum Sharing: String {
+    case off = "Off", starting = "Connecting…", active = "Sharing", retrying = "Retrying…", stopping = "Stopping…"
+  }
+
+  func setSharing(_ enabled: Bool, with name: String) {
+    guard !name.isEmpty else { return }
+    do {
+      try machines.setSharing(enabled, with: name)
+      sharingError = nil
+    } catch {
+      sharingError = "Couldn’t save your sharing preference."
+      if enabled { return }
     }
-    #if !LOGIOS_TEST
-    let alert = NSAlert()
-    alert.messageText = "Share Mac stats with " + stackName + "?"
-    alert.informativeText = "Share CPU, memory, disk, load and uptime every 10 seconds for this connection. Stop sharing from this bar. Chat access is separate."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Share")
-    guard alert.runModal() == .alertSecondButtonReturn, self.connection === connection else { return }
-    #endif
-    sender.contentTintColor = .systemGreen
-    sender.title = "Connecting…"
-    sender.toolTip = "Connecting… Click to stop sharing."
-    sender.setAccessibilityLabel("Stop sharing Mac stats")
+    objectWillChange.send()
+    guard name == stackName, let connection, connection.isRunning else { return }
+    if enabled { startSharing(); return }
+    guard let statsTask else { return }
+    statsTask.cancel()
+    self.statsTask = nil
+    sharing = .stopping
+    let remote = remoteMail
+    Task {
+      await statsTask.value
+      if connection.isRunning { await remote.revokeStats() }
+      guard self.connection === connection else { return }
+      sharing = .off
+    }
+  }
+
+  private func startSharing() {
+    guard let connection, connection.isRunning, statsTask == nil, sharing != .stopping,
+      machines.sharing.contains(stackName) else { return }
+    let remote = remoteMail
+    sharing = .starting
     statsTask = Task { [weak self] in
       while let self, self.connection === connection, connection.isRunning, !Task.isCancelled {
         do {
           try await remote.report(from: self.localMail)
-          if !Task.isCancelled {
-            sender.contentTintColor = .systemGreen
-            sender.title = "Stop sharing"
-            sender.toolTip = "Stop sharing Mac stats with " + self.stackName
-          }
+          if !Task.isCancelled { self.sharing = .active }
         } catch {
-          if !Task.isCancelled {
-            sender.contentTintColor = .systemOrange
-            sender.title = "Stats offline"
-            sender.toolTip = "Check that the server dashboard is updated. Click to stop retrying."
-          }
+          if !Task.isCancelled { self.sharing = .retrying }
         }
         try? await Task.sleep(for: .seconds(10))
       }
@@ -560,6 +690,7 @@ extension Dashboard {
   }
 
   func selectStack(_ remote: Bool) {
+    finishSettings()
     guard let stackView else {
       if !remote, connecting != nil { disconnectStack() }
       return
@@ -575,11 +706,13 @@ extension Dashboard {
   @objc func disconnectStack() {
     statsTask?.cancel()
     statsTask = nil
+    sharing = .off
     let pendingConnection = connecting == nil ? nil : connection
     connection = nil
     if let pendingConnection, pendingConnection.isRunning { pendingConnection.terminate() }
     try? connectionInput?.fileHandleForWriting.close()
     connectionInput = nil
+    if remoteVisible { dismissSettings() }
     stackView?.stopLoading()
     stackView?.removeFromSuperview()
     stackView = nil
@@ -590,7 +723,6 @@ extension Dashboard {
     connecting = nil
     problem = nil
     retryHost = nil
-    bar?.resetStats()
     web?.isHidden = false
     window?.title = "Logios"
     if !stopping { refreshMachines() }

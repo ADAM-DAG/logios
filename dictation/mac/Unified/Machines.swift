@@ -8,6 +8,26 @@ struct MachineStore {
   private var saved: URL { home.appendingPathComponent("dashboard-hosts.json") }
   private var startup: URL { home.appendingPathComponent("startup-host.json") }
 
+  private var shared: URL { home.appendingPathComponent("mac-stat-sharing.json") }
+
+  // This is a separate, explicit grant per SSH address or local Docker host.
+  // Never infer consent from the startup host or a previously open session.
+  var sharing: Set<String> {
+    guard let data = try? Data(contentsOf: shared),
+      let names = try? JSONDecoder().decode(Set<String>.self, from: data)
+    else { return [] }
+    return names
+  }
+
+  func setSharing(_ enabled: Bool, with name: String) throws {
+    guard StackInstall.validHost(name) || name == "Docker on this Mac" else {
+      throw AppFailure.generationFailed
+    }
+    var names = sharing
+    if enabled { names.insert(name) } else { names.remove(name) }
+    try JSONEncoder().encode(names.sorted()).write(to: shared, options: .atomic)
+  }
+
   var hosts: [String] {
     guard let data = try? Data(contentsOf: saved), data.count <= 8192,
       let values = try? JSONDecoder().decode([String].self, from: data)
@@ -36,6 +56,7 @@ struct MachineSettings: View {
   @State private var address = ""
   @State private var remember = true
   @State private var saveError = false
+  @State private var forgetError = false
 
   var body: some View {
     let store = dashboard.machines
@@ -63,6 +84,45 @@ struct MachineSettings: View {
     } footer: {
       Text("A server opens through a private SSH tunnel. Your Mac settings stay here.")
     }
+    Section {
+      let current = dashboard.stackName
+      if current.isEmpty && store.sharing.isEmpty {
+        Text("Connect a dashboard below to share Mac stats.").foregroundStyle(.secondary)
+      }
+      if !current.isEmpty {
+        Toggle(
+          isOn: Binding(
+            get: { store.sharing.contains(current) },
+            set: { dashboard.setSharing($0, with: current) }
+          )
+        ) {
+          Text("Share Mac stats with " + current)
+          if dashboard.sharing != .off {
+            Label(
+              dashboard.sharing.rawValue,
+              systemImage: dashboard.sharing == .active
+                ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"
+            )
+            .foregroundStyle(dashboard.sharing == .active ? Color.green : .secondary)
+          }
+        }.disabled(dashboard.sharing == .stopping)
+      }
+      ForEach(store.sharing.subtracting([current]).sorted(), id: \.self) { name in
+        HStack {
+          Text(name)
+          Spacer()
+          Text("Disconnected").foregroundStyle(.secondary)
+          Button("Stop Sharing") { dashboard.setSharing(false, with: name) }
+        }
+      }
+      if let error = dashboard.sharingError { Text(error).foregroundStyle(.orange) }
+    } header: {
+      Text("Mac stats")
+    } footer: {
+      Text(
+        "Share CPU, memory, disk, load and uptime every 10 seconds while connected. Sharing resumes on reconnect. Chat access is separate."
+      )
+    }
     Section("Dashboards") {
       machine("This Mac", "laptopcomputer", !dashboard.remoteVisible) { dashboard.switchTo(false) }
       if dashboard.stackView != nil {
@@ -72,8 +132,18 @@ struct MachineSettings: View {
         Button("Disconnect \(dashboard.stackName)") { dashboard.disconnectStack() }
       }
       ForEach(hosts.filter { $0 != dashboard.connectedHost }, id: \.self) { host in
-        machine(host, "server.rack", false) { dashboard.connect(host) }
+        HStack {
+          machine(host, "server.rack", false) { dashboard.connect(host) }
+          Button("Forget") {
+            do {
+              try dashboard.forgetMachine(host)
+              forgetError = false
+            } catch { forgetError = true }
+          }.accessibilityLabel("Forget " + host)
+            .disabled(dashboard.connecting != nil)
+        }
       }
+      if forgetError { Text("Couldn’t remove the saved address.").foregroundStyle(.orange) }
       if let connecting = dashboard.connecting {
         HStack {
           ProgressView().controlSize(.small)
@@ -126,6 +196,22 @@ extension Dashboard {
   func switchTo(_ remote: Bool) {
     selectStack(remote)
     show()
+  }
+
+  func forgetMachine(_ host: String) throws {
+    guard StackInstall.validHost(host) else { throw AppFailure.generationFailed }
+    let store = machines
+    if store.sharing.contains(host) {
+      setSharing(false, with: host)
+      guard !store.sharing.contains(host) else { throw AppFailure.generationFailed }
+    }
+    if store.preferred == host { try store.setStartup("") }
+    if let prefs = hub?.owner.prefs, prefs.string(forKey: "dictationHost") == host {
+      prefs.removeObject(forKey: "dictationHost")
+      if hub?.owner.route == .connected { prefs.removeObject(forKey: "route") }
+    }
+    try store.saveHosts(store.hosts.filter { $0 != host })
+    refreshMachines()
   }
 
   func refreshMachines() {

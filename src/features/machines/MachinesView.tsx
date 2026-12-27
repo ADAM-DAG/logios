@@ -5,8 +5,8 @@ import { rise, stagger } from "@/lib/motion";
 import { useStore } from "@/lib/store";
 import type { Machine, SourceState } from "@/lib/types";
 import { Machines } from "@/app/Machines";
-import { macApp } from "@/lib/services";
-import { Page } from "@/ui";
+import { macApp, macSettings, revealSettings } from "@/lib/services";
+import { Button, Page } from "@/ui";
 import { tailnetOf, useNow } from "./fmt";
 import { MachineCard } from "./MachineCard";
 import { MachineSheet } from "./MachineSheet";
@@ -63,14 +63,16 @@ export default function MachinesView() {
           <span className="tabular-nums text-t2">
             {online} of {machines.length} devices online
           </span>
-          {macApp && <div className="ml-auto"><Machines welcome /></div>}
+          {macSettings ? <Button className="ml-auto" onClick={() => revealSettings("machines")}>Machines &amp; Stats</Button> : macApp && <div className="ml-auto"><Machines welcome /></div>}
           {tailnet && <span className="ml-auto text-t3 max-sm:hidden">{tailnet}</span>}
         </motion.div>
 
         {navigator.userAgent.includes("LogiosServer/1") && !machines.some(m=>m.id==="connected-mac") && (
           <motion.div variants={rise} className="mb-4 border border-line rounded-xl p-4 text-sm bg-card">
             <h2 className="font-medium">Mac stats aren’t shared</h2>
-            <p className="mt-1 text-t2">Choose Share Mac stats in the window bar to see this Mac alongside the server.</p>
+            <p className="mt-1 text-t2">{macSettings
+              ? "Open Machines & Stats to share this Mac’s readings with this server."
+              : "Choose Share Mac stats in the window bar to see this Mac alongside the server."}</p>
           </motion.div>
         )}
         {primary.length > 0 && (

@@ -58,12 +58,14 @@ final class MailApproval {
     let load: [Double]
   }
 
-  private func transfer(_ path: String, method: String, body: Data? = nil) async throws -> Data {
+  private func transfer(_ path: String, method: String, body: Data? = nil,
+    contentType: String = "application/json", timeout: TimeInterval = 5
+  ) async throws -> Data {
     guard let login, let url = URL(string: "http://127.0.0.1:\(login.port)/api/\(path)")
     else { throw AppFailure.generationFailed }
-    var request = URLRequest(url: url, timeoutInterval: 5)
+    var request = URLRequest(url: url, timeoutInterval: timeout)
     request.httpMethod = method
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
     request.setValue("logios=" + login.cookie, forHTTPHeaderField: "Cookie")
     request.httpBody = body
     let config = URLSessionConfiguration.ephemeral
@@ -74,6 +76,39 @@ final class MailApproval {
     let (data, response) = try await session.data(for: request)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppFailure.generationFailed }
     return data
+  }
+
+  struct Speech: Decodable {
+    let id: String
+    let status: String
+    let managed: Bool?
+    var supportsShortcut = false
+    enum CodingKeys: String, CodingKey { case id, status, managed }
+    var running: Bool { status == "up" }
+    var whisper: Bool { managed == true }
+  }
+
+  func speech() async throws -> Speech {
+    if let data = try? await transfer("services/speech", method: "GET", timeout: 8) {
+      var service = try JSONDecoder().decode(Speech.self, from: data)
+      service.supportsShortcut = service.whisper
+      return service
+    }
+    try Task.checkCancellation()
+    // Beta 42 and earlier expose status and preview only.
+    struct Services: Decodable { let services: [Speech] }
+    let data = try await transfer("services?fresh=1", method: "GET", timeout: 18)
+    guard let service = try JSONDecoder().decode(Services.self, from: data).services.first(where: { $0.id == "speech" })
+    else { throw DictationError.unreachable }
+    return service
+  }
+
+  func transcribe(_ audio: Data, language: String, whisperOnly: Bool) async throws -> ResultText {
+    let (type, body) = Connection.multipart(audio, language: language, clean: false, accurate: false)
+    let path = whisperOnly ? "transcribe/whisper" : "transcribe"
+    let data = try await transfer(path, method: "POST", body: body, contentType: type, timeout: 90)
+    struct Transcript: Decodable { let text: String }
+    return try Transcriber.result(JSONDecoder().decode(Transcript.self, from: data).text, local: false)
   }
 
   func report(from local: MailApproval) async throws {

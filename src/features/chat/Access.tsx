@@ -136,8 +136,7 @@ export function Access() {
               </Card>
               {title === "Machines" && (
                 <p className="mt-2 text-xs text-t2">
-                  Mac readings also require Share Mac stats in the connected
-                  window.
+                  Share Mac stats separately in Settings → Machines &amp; Stats on your Mac.
                 </p>
               )}
             </section>

@@ -62,8 +62,8 @@ enum MacTest {
     defer { window.close() }
     try await capture(window, "startup-recovery")
     controller.hub.shortcuts()
-    precondition(controller.hub.settingsWindow?.isVisible == true)
-    controller.hub.settingsWindow?.close()
+    precondition(dashboard.settingsVisible && window.isVisible)
+    dashboard.finishSettings()
     try FileManager.default.createSymbolicLink(
       at: executable, withDestinationURL: helper.executable)
     dashboard.start()
@@ -87,16 +87,17 @@ enum MacTest {
       let opened = try await hub.dashboard.web?.callAsyncJavaScript(
         "return (await window.webkit.messageHandlers.linuxSetup.postMessage({action:'macShortcuts',value:''})).state",
         arguments: [:], in: nil, contentWorld: .page) as? String, opened == "opened",
-      let panel = hub.settingsWindow, panel.isVisible
+      hub.dashboard.settingsVisible, window.isVisible
     else { throw AppFailure.generationFailed }
 
+    let panel = window
     let keys = controller.bindings
     let original = keys.assigned
     precondition(original == MacAction.defaults)
     controller.registerShortcuts()
     print("Default registrations available:", keys.live.count, "of", keys.assigned.count)
     try await capture(panel, "shortcuts")
-    for pane in MacPane.allCases.dropFirst() {
+    for pane in MacPane.allCases where pane != .shortcuts && pane.destination == nil {
       hub.open(pane)
       try await capture(panel, pane.rawValue.lowercased())
     }
@@ -175,14 +176,15 @@ enum MacTest {
     precondition(SendEventToEventTarget(eventRef, GetApplicationEventTarget()) == noErr)
     precondition(window.isVisible)
     print("Carbon Open Dashboard event restored the closed window.")
-    let fresh = MacShortcuts(Shortcut())
+    let fresh = MacShortcuts(Shortcut(), defaults: controller.prefs)
     precondition(fresh.assigned == keys.assigned)
     keys.capture(.dictionary)
     panel.performClose(nil)
     precondition(keys.recording == nil)
     hub.settings()
-    precondition(panel === hub.settingsWindow && panel.isVisible)
-    panel.close()
+    precondition(hub.dashboard.settingsVisible && panel.isVisible)
+    hub.dashboard.finishSettings()
+    panel.setContentSize(NSSize(width: 1100, height: 790))
     keys.restore()
     print(
       "Default restoration:",
@@ -208,7 +210,7 @@ enum MacTest {
     guard let panel = server.window,
       let bar = panel.contentView?.subviews.compactMap({ $0 as? DashboardBar }).first,
       let settings = bar.subviews.compactMap({ $0 as? NSButton }).first(where: {
-        $0.title == "Mac Settings"
+        $0.title == "Done"
       })
     else { throw AppFailure.generationFailed }
     if let frame = panel.contentView?.superview {
@@ -217,18 +219,35 @@ enum MacTest {
       let hit = frame.hitTest(point)
       precondition(hit === settings || hit?.isDescendant(of: settings) == true)
     }
+    let dashboard = controller.hub.dashboard
+    precondition(dashboard.settingsVisible && controller.hub.pane == .models)
+    precondition(server.frame.minX == MacSettings.sidebarWidth)
+    try await capture(panel, "server-models", web: server)
     settings.performClick(nil)
-    precondition(
-      controller.hub.settingsWindow?.isVisible == true && controller.hub.dashboard.remoteVisible)
-    controller.hub.open(.machines)
-    if let settingsWindow = controller.hub.settingsWindow {
-      try await capture(settingsWindow, "connected-machines")
-      settingsWindow.close()
+    precondition(!dashboard.settingsVisible && settings.title == "Settings")
+    for _ in 0..<90 {
+      if try await server.evaluateJavaScript("location.hash === ''") as? Bool == true { break }
+      try await Task.sleep(for: .milliseconds(80))
     }
+    settings.performClick(nil)
+    precondition(dashboard.settingsVisible && dashboard.remoteVisible && controller.hub.pane == .dictation)
+    try await capture(panel, "connected-dictation")
+    controller.hub.open(.machines)
+    try await capture(panel, "connected-machines")
+    controller.hub.open(.services)
+    for _ in 0..<90 {
+      if try await server.evaluateJavaScript("!!document.querySelector('#setting-speech')") as? Bool == true { break }
+      try await Task.sleep(for: .milliseconds(80))
+    }
+    guard try await server.evaluateJavaScript("!!document.querySelector('#setting-speech') && !window.webkit?.messageHandlers?.linuxSetup") as? Bool == true else { throw AppFailure.generationFailed }
     let size = panel.contentView!.bounds.size
     try await capture(panel, "server-dashboard", web: server)
     panel.setContentSize(NSSize(width: 408, height: 660))
     try await capture(panel, "server-compact", web: server)
+    precondition(server.frame.minX == 0)
     panel.setContentSize(size)
+    guard try await server.evaluateJavaScript("prompt('Logios Settings','dictation') === 'ok' && prompt('Logios Settings','enableStats') === null") as? Bool == true,
+      controller.hub.pane == .dictation else { throw AppFailure.generationFailed }
+    dashboard.finishSettings()
   }
 }
