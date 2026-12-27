@@ -71,6 +71,9 @@ export function validate(id, input) {
   }
   const url = new URL(input.url);
   if (
+    Buffer.byteLength(secret) > 8192 ||
+    /\p{Cc}/u.test(secret) ||
+    (secret && String(input.url).includes(secret)) ||
     url.username ||
     url.password ||
     url.search ||
@@ -117,7 +120,7 @@ export function request(id, path, init = {}, settings = config(id)) {
     signal: init.signal ?? AbortSignal.timeout(4500),
   });
 }
-export async function inspect(id, settings = config(id), fresh = false) {
+export async function inspect(id, settings = config(id), fresh = false, inbox) {
   const { name, path, detail } = plugins[provider(id)];
   const backup =
     id === "restic" && apps.restic ? read("stack-backup", null) : null;
@@ -142,7 +145,7 @@ export async function inspect(id, settings = config(id), fresh = false) {
       : {}),
   };
   if (id === "mail" && (!settings || settings === state.plugins.mail)) {
-    const { mailboxes } = await collect();
+    const { mailboxes } = await (inbox ?? collect());
     const count = mailboxes.filter((m) => m.online).length;
     return {
       ...info,
@@ -227,8 +230,8 @@ export async function inspect(id, settings = config(id), fresh = false) {
     return { ...info, status: "down" };
   }
 }
-export const services = (fresh = false) =>
-  Promise.all(serviceIds().map((id) => inspect(id, config(id), fresh)));
+export const services = (fresh = false, inbox) =>
+  Promise.all(serviceIds().map((id) => inspect(id, config(id), fresh, inbox)));
 // Sample across requests. Load average also includes tasks waiting for CPU or I/O.
 function cpuTimes() {
   let total = 0,
@@ -290,7 +293,19 @@ setInterval(() => {
   measureMem();
 }, 3000).unref();
 
-export async function snapshot(probes) {
+function fields(row, keys) {
+  return Object.fromEntries(keys.filter(k => Object.hasOwn(row, k)).map(k => [k, row[k]]));
+}
+
+export function phoneDraft(d) {
+  const draft = fields(d, ["id", "conversation", "kind", "account", "to", "toName", "service",
+    "cc", "bcc", "from", "mailbox", "project", "subject", "text", "base", "at", "by"]);
+  if (d.attachments || d.files?.length) draft.attachments = true;
+  if (d.doc || d.html || d.formatting) draft.formatting = "rich";
+  return draft;
+}
+
+export async function snapshot(probes, inbox, compact = false) {
   const results = probes ?? (await services());
   const checks = results
     .filter((x) => !x.shortcut)
@@ -313,7 +328,7 @@ export async function snapshot(probes) {
     sources.mail = { ok: false, at: now, message: "Mail is not connected" };
   if (mail.mailboxes?.some((m) => !m.online))
     sources.mail = { ok: false, at: now, message: mail.detail };
-  const context = overview(checks, now, {
+  const context = compact ? undefined : overview(checks, now, {
     apps: results
       .filter((x) => x.installed && !x.launchUrl)
       .map((x) => ({ id: x.id, name: x.name, ...x.installed })),
@@ -410,9 +425,9 @@ export async function snapshot(probes) {
     stats,
     services: checks
       .filter((x) => x.status !== "unknown")
-      .map(({ mailboxes, ...service }) => service),
+      .map(({ mailboxes, ...service }) => compact ? fields(service, ["id", "name", "status", "latencyMs", "detail"]) : service),
   };
-  const { rows: all } = await collect();
+  const { rows: all } = await (inbox ?? collect());
   const mails = all.filter(
     (m) => !state.status[m.id] || state.status[m.id] === "open",
   );
@@ -426,8 +441,9 @@ export async function snapshot(probes) {
     subscriptions: mergeLimits(state.subscriptions, detected),
     sources,
     projects,
-    mails,
-    drafts: Object.values(state.drafts),
+    mails: compact ? mails.map(row => fields(row, ["id", "from", "address", "service", "subject",
+      "receivedAt", "summary", "tag", "bucket", "state", "account", "mailbox", "project", "count", "bulk"])) : mails,
+    drafts: compact ? Object.values(state.drafts).map(phoneDraft) : Object.values(state.drafts),
     mailCounts: { needs, fyi: mails.length - needs },
     mailTotalToday: all.filter(
       (m) => m.receivedAt >= new Date().setHours(0, 0, 0, 0),

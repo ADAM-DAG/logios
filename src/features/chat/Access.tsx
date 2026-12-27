@@ -11,6 +11,7 @@ interface Entry {
   locked?: boolean;
 }
 interface Policy {
+  directMailOnly?: boolean;
   entries: Entry[];
   revision: string | null;
 }
@@ -76,8 +77,9 @@ export function Access() {
       <div className="flex items-start gap-3">
         <ShieldCheck className="text-t2 mt-0.5 shrink-0" size={18} />
         <p className="text-t2">
-          Ask first gives access for one request. Blocking mail or changing it
-          to Ask first stops affected inbox rules.
+          {policy?.directMailOnly
+            ? "This preview requires Allow for each action and inbox. Ask first keeps access off until you switch to the native dashboard."
+            : "Ask first gives access for one request. Blocking mail or changing it to Ask first stops affected inbox rules."}
         </p>
       </div>
       {error && (

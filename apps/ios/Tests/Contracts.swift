@@ -1,6 +1,6 @@
 import Foundation
 
-// Compile with Shared/{Models,PhoneInvitation}.swift and Logios/Core/{ChatMail,ChatStreamStatus,Inbox}.swift.
+// Compile with Shared/{Models,PhoneInvitation,ConnectionPolicy}.swift and Logios/Core/{ChatMail,ChatStreamStatus,Inbox}.swift.
 @main
 struct Contracts {
     static func main() throws {
@@ -9,6 +9,23 @@ struct Contracts {
         let payload = "logios-pair:1|\(origin)|\(code)"
         precondition(PhoneInvitation(payload)?.server.absoluteString == origin)
         precondition(PhoneInvitation(payload)?.code == code)
+        let server = URL(string: origin)!
+        precondition(ConnectionPolicy.accepts(server.appending(path: "api/mail/workspace"), server: server))
+        precondition(ConnectionPolicy.accepts(URL(string: origin + "/api/snapshot?view=phone")!, server: server))
+        for invalid in ["http://lab.example.ts.net:8444/api/snapshot", "https://other.example.ts.net:8444/api/chat",
+                        "https://lab.example.ts.net/api/snapshot", "https://user@lab.example.ts.net:8444/api/chat",
+                        origin + "/api/../outside", origin + "/api/%2Foutside", origin + "/api/chat#wrong",
+                        origin + "/api//login", origin + "/setup"] {
+            precondition(!ConnectionPolicy.accepts(URL(string: invalid)!, server: server))
+        }
+        let scope = ConnectionPolicy.scope(server: server, token: code)
+        precondition(scope == ConnectionPolicy.scope(server: server, token: code))
+        precondition(scope != ConnectionPolicy.scope(server: server, token: code + "b"))
+        precondition(scope != ConnectionPolicy.scope(server: URL(string: "https://other.invalid")!, token: code))
+        precondition(ConnectionPolicy.externalLink(URL(string: "https://example.org/learn")!))
+        for raw in ["javascript:void(0)", "file:///example", "logios://mail", "https://me@example.org", "data:text/html,hi"] {
+            precondition(!ConnectionPolicy.externalLink(URL(string: raw)!))
+        }
         for bad in ["http://lab.example.ts.net:8444", "https://lab.example.ts.net:443",
                     "https://user@lab.example.ts.net:8444", "https://lab.example.ts.net.evil.org:8444",
                     origin + "/login", origin + "?query", origin + "#fragment"] {

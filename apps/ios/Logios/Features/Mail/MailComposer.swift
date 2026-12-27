@@ -117,7 +117,7 @@ struct MailComposer: View {
             if let m = mail {
                 await store.loadMail(m.id)
             } else if let d = draft, d.kind == .reply, let conversation = d.conversation {
-                fetched = try? await API.mail(conversation).messages
+                fetched = try? await store.api.mail(conversation).messages
             }
         }
         .onAppear {

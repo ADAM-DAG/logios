@@ -20,10 +20,15 @@ enum Shared {
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
 
-    static var snapshotFile: URL { container.appending(path: "snapshot.json") }
+    static func cache(_ pairing: Pairing) -> URL {
+        container.appending(path: "Library/Caches/Logios", directoryHint: .isDirectory)
+            .appending(path: pairing.scope, directoryHint: .isDirectory)
+    }
 
-    /// Files the Hermes widget keeps between refreshes.
-    static var hermesWidgetsDir: URL { container.appending(path: "hermes-widgets", directoryHint: .isDirectory) }
+    static func writeCache(_ data: Data, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
 
     /// Which APNs a token from this bundle belongs to. Builds from Xcode carry a
     /// development profile (sandbox); TestFlight and App Store builds have none (production).
@@ -50,38 +55,50 @@ enum Shared {
     /// Logios applies status requests within about a minute; after this the
     /// server is the truth again (a new reply can reopen a conversation).
     static let closedGrace: TimeInterval = 10 * 60
-    private static let closedKey = "closedMails"
+    private static func closedKey(_ pairing: Pairing) -> String { "closedMails." + pairing.scope }
 
     /// Mails he closed in the app recently, id → when. Shared with the widget.
-    static func closedMails(now: Date = .now) -> [String: Date] {
-        let raw = defaults.dictionary(forKey: closedKey) as? [String: Double] ?? [:]
+    static func closedMails(now: Date = .now, pairing: Pairing = Pairing()) -> [String: Date] {
+        let raw = defaults.dictionary(forKey: closedKey(pairing)) as? [String: Double] ?? [:]
         return raw.mapValues { Date(timeIntervalSince1970: $0) }.filter { now.timeIntervalSince($0.value) < closedGrace }
     }
 
-    static func saveClosedMails(_ closed: [String: Date]) {
-        defaults.set(closed.mapValues(\.timeIntervalSince1970), forKey: closedKey)
+    static func saveClosedMails(_ closed: [String: Date], pairing: Pairing) {
+        defaults.set(closed.mapValues(\.timeIntervalSince1970), forKey: closedKey(pairing))
     }
 
-    static func saveSnapshot(_ data: Data) {
-        try? FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
-        try? data.write(to: snapshotFile, options: .atomic)
+    static func saveSnapshot(_ snapshot: Snapshot, pairing: Pairing) {
+        // Never persist raw JSON, unknown fields or inline message bodies sent by an older server.
+        var value = snapshot
+        for index in value.mails.indices {
+            value.mails[index].body = nil
+            value.mails[index].messages = nil
+            value.mails[index].loaded = nil
+        }
+        guard pairing.current, let data = try? JSONEncoder().encode(value) else { return }
+        try? writeCache(data, to: cache(pairing).appending(path: "snapshot.json"))
     }
 
-    static func cachedSnapshot() -> Snapshot? {
-        guard let data = try? Data(contentsOf: snapshotFile) else { return nil }
+    static func cachedSnapshot(pairing: Pairing = Pairing(), maxAge: TimeInterval? = nil) -> Snapshot? {
+        let file = cache(pairing).appending(path: "snapshot.json")
+        if let maxAge {
+            guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  (0...maxAge).contains(Date().timeIntervalSince(modified)) else { return nil }
+        }
+        guard pairing.current, let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(Snapshot.self, from: data)
     }
 
-    static func fetchSnapshot(timeout: TimeInterval = 20) async throws -> (Snapshot, Data) {
-        var req = URLRequest(url: server.appending(path: "api/snapshot"))
-        Pairing.authorize(&req)
+    static func fetchSnapshot(pairing: Pairing, timeout: TimeInterval = 20) async throws -> Snapshot {
+        let url = pairing.server.appending(path: "api/snapshot").appending(queryItems: [.init(name: "view", value: "phone")])
+        var req = URLRequest(url: url)
         req.timeoutInterval = timeout
-        let (data, res) = try await URLSession.shared.data(for: req)
+        let (data, res) = try await pairing.data(for: req)
         if let http = res as? HTTPURLResponse, http.statusCode != 200 {
             if http.statusCode == 401 { throw URLError(.userAuthenticationRequired) }
             throw URLError(.badServerResponse)
         }
-        return (try JSONDecoder().decode(Snapshot.self, from: data), data)
+        return try JSONDecoder().decode(Snapshot.self, from: data)
     }
 }
 
@@ -105,14 +122,15 @@ struct HermesActivityAttributes: ActivityAttributes {
         var tool: String?
         /// Steps taken so far.
         var steps: Int?
-        /// The last line of the reply so far; the lead of the answer once done.
+        /// Empty for compatibility with legacy servers. Never render this field.
         var preview: String
         var done: Bool
         var failed: Bool
         var stopped: Bool?
     }
-    /// What he asked.
-    var prompt: String
+    /// Keep older activities decodable. New activities omit the prompt and model.
+    var prompt: String? = nil
+    var scope: String? = nil
     var startedAt: Date
     /// The board's name for this reply, for Stop and to find the activity again.
     var runId: String?

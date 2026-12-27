@@ -1,11 +1,19 @@
+import Combine
 import UIKit
+import WidgetKit
 import UserNotifications
 
 /// Owns the store so a notification tap on a cold launch has somewhere to go,
 /// hands the device token to the board, and routes taps.
 @MainActor
-final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
-    let store = AppStore()
+final class AppDelegate: NSObject, ObservableObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
+    @Published private(set) var store = AppStore()
+
+    func connected() {
+        store.disconnect()
+        store = AppStore()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 
     /// The delegate goes in before launch finishes, so the tap that launched the app is delivered.
     func application(_ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -20,7 +28,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        Task { try? await API.registerPush(token: token, env: Push.environment, device: UIDevice.current.name) }
+        let api = store.api
+        Task { try? await api.registerPush(token: token, env: Push.environment) }
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}

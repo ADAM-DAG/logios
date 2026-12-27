@@ -5,9 +5,9 @@ use serde::Deserialize;
 use services::{config, inspect};
 
 const CAPABILITIES: &[(&str, &str, &str)] = &[
-    ("read", "Read mail", "allow"),
-    ("draft", "Save reply drafts", "allow"),
-    ("sort", "Organize mail", "allow"),
+    ("read", "Read mail", "ask"),
+    ("draft", "Save reply drafts", "ask"),
+    ("sort", "Organize mail", "ask"),
     ("server", "Dashboard host", "ask"),
     ("mac", "Connected Mac", "ask"),
     ("services", "Check services", "ask"),
@@ -25,7 +25,7 @@ pub fn mode<'a>(d: &'a V, key: &str) -> &'a str {
         .find(|c| c.0 == key)
         .map(|c| c.2)
         .unwrap_or(if key.starts_with("account-") {
-            "allow"
+            "ask"
         } else {
             "block"
         });
@@ -579,5 +579,38 @@ pub fn append_mac(a: &App, i: &Input, snap: &mut V) {
             "id":"connected-mac","name":"This Mac","kind":"laptop","os":"macOS","primary":true,
             "ip":"","online":live,"lastSeen":at,"stats":stats
         }));
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    #[test]
+    fn mac_reports_cannot_control_input_or_read_the_clipboard() {
+        assert!(validate(&json!({"action":"machines","machine":"mac"})).is_ok());
+        for command in [
+            "clipboard",
+            "paste",
+            "keyboard",
+            "screenshot",
+            "terminal",
+            "send",
+        ] {
+            assert!(validate(&json!({"action":command})).is_err());
+            assert!(
+                validate(&json!({"action":"machines","machine":"mac","command":command})).is_err()
+            );
+            assert_eq!(mode(&V::Null, command), "block");
+        }
+    }
+
+    #[test]
+    fn missing_permissions_ask_and_malformed_choices_block() {
+        for key in ["read", "draft", "sort", "account-example", "mac"] {
+            assert_eq!(mode(&V::Null, key), "ask");
+            assert_eq!(mode(&json!({"access":{(key):true}}), key), "block");
+            assert_eq!(mode(&json!({"access":{(key):"allow"}}), key), "allow");
+        }
     }
 }

@@ -13,4 +13,3 @@ export { Segmented, type SegmentedItem } from "./Segmented";
 export { Sheet } from "./Sheet";
 export { Page, SectionHeader } from "./Page";
 export { Card, CardHeader } from "./Card";
-export { HtmlFrame } from "./HtmlFrame";

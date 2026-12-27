@@ -23,10 +23,13 @@ struct StatusProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<StatusEntry>) -> Void) {
         Task {
             let e: StatusEntry
-            if let (snap, data) = try? await Shared.fetchSnapshot(timeout: 12) {
-                Shared.saveSnapshot(data)
+            let pairing = Pairing()
+            if let snap = Shared.cachedSnapshot(pairing: pairing, maxAge: 90) {
                 e = entry(snap, stale: false)
-            } else if let cached = Shared.cachedSnapshot() {
+            } else if let snap = try? await Shared.fetchSnapshot(pairing: pairing, timeout: 12) {
+                Shared.saveSnapshot(snap, pairing: pairing)
+                e = entry(snap, stale: false)
+            } else if let cached = Shared.cachedSnapshot(pairing: pairing) {
                 e = entry(cached, stale: true)
             } else {
                 e = StatusEntry(date: .now, needs: 0, top: nil, subs: [], running: 0, stale: true, empty: true)
@@ -144,7 +147,7 @@ private struct HermesClock: View {
     }
 }
 
-/// What he asked, what Hermes is doing and the reply so far; the answer once done.
+/// Show progress only, even if an older board sends the reply in its update.
 private struct HermesBody: View {
     var context: ActivityViewContext<HermesActivityAttributes>
     var previewLines: Int
@@ -153,13 +156,8 @@ private struct HermesBody: View {
         let s = context.state
         let a = context.attributes
         VStack(alignment: .leading, spacing: 8) {
-            Text(a.prompt)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-
             if s.done {
-                Text(s.failed ? "Hermes couldn't finish." : s.preview.isEmpty ? (s.stopped == true ? "Stopped before it answered." : "Reply ready.") : s.preview)
+                Text(s.failed ? "Hermes couldn't finish." : (s.stopped == true ? "Stopped before it answered." : "Reply ready."))
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .lineLimit(previewLines)
@@ -174,23 +172,17 @@ private struct HermesBody: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
-                if !s.preview.isEmpty {
-                    Text(s.preview)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(previewLines)
-                }
             }
 
             HStack(alignment: .center, spacing: 8) {
-                Text(facts(s, a))
+                Text(facts(s))
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if !s.done, let id = a.runId {
-                    Button(intent: StopHermesIntent(runId: id)) {
+                if !s.done, let id = a.runId, let scope = a.scope {
+                    Button(intent: StopHermesIntent(runId: id, scope: scope)) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.background)
@@ -205,12 +197,9 @@ private struct HermesBody: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "3 steps · Opus 5.5 · High"
-    private func facts(_ s: HermesActivityAttributes.ContentState, _ a: HermesActivityAttributes) -> String {
-        var parts: [String] = []
-        if let n = s.steps, n > 0 { parts.append(n == 1 ? "1 step" : "\(n) steps") }
-        if let m = a.model { parts.append(m) }
-        return parts.isEmpty ? "Hermes" : parts.joined(separator: " · ")
+    private func facts(_ s: HermesActivityAttributes.ContentState) -> String {
+        guard let n = s.steps, n > 0 else { return "Hermes" }
+        return n == 1 ? "1 step" : "\(n) steps"
     }
 }
 
@@ -221,28 +210,10 @@ extension HermesActivityAttributes {
 
 extension HermesActivityAttributes.ContentState {
     var stepLabel: String {
-        if let a = activity, !a.isEmpty { return a }
-        return preview.isEmpty ? "Thinking" : "Writing"
+        activity == "Writing" ? "Writing" : "Thinking"
     }
 
-    /// One icon per kind of step; the board sends the tool's name.
-    var stepSymbol: String {
-        if activity == nil || activity?.isEmpty == true { return preview.isEmpty ? "ellipsis" : "text.cursor" }
-        switch tool ?? "" {
-        case "terminal": return "terminal"
-        case "execute_code": return "chevron.left.forwardslash.chevron.right"
-        case "read_file": return "doc.text"
-        case "write_file", "patch": return "pencil"
-        case "search_files": return "magnifyingglass"
-        case "web_search", "web_extract": return "globe"
-        case "skill_view", "skills_list": return "book"
-        case "memory": return "brain"
-        case "todo": return "checklist"
-        case "delegate_task": return "person.2"
-        default: return "gearshape"
-        }
-    }
-
+    var stepSymbol: String { activity == "Writing" ? "text.cursor" : "ellipsis" }
     var ending: String { failed ? "Failed" : stopped == true ? "Stopped" : "Done" }
     var symbol: String { failed ? "exclamationmark.triangle" : stopped == true ? "stop.circle" : "checkmark" }
     var tint: Color { failed ? Palette.warn : stopped == true ? Color.secondary : Palette.ok }

@@ -33,7 +33,8 @@ struct PairedSpeech {
     }
     let result = try await Transcriber.remote(
       audio, language: args[2], clean: args[3] == "clean", accurate: args[4] == "2b",
-      preview: operation == .preview)
+      preview: operation == .preview,
+      expectedPair: ProcessInfo.processInfo.environment["LOGIOS_SPEECH_PAIR"])
     return result.text
   }
   #else
@@ -43,7 +44,7 @@ struct PairedSpeech {
 
   static func run(
     _ operation: Operation, audio: Data = Data(), language: String = "",
-    clean: Bool = false, accurate: Bool = false
+    clean: Bool = false, accurate: Bool = false, expectedPair: String? = nil
   ) async throws -> String {
     let input = Pipe()
     let output = Pipe()
@@ -53,6 +54,7 @@ struct PairedSpeech {
       operation.rawValue, language, clean ? "clean" : "verbatim", accurate ? "2b" : "nano",
     ]
     child.environment = ["CFFIXED_USER_HOME": FileManager.default.homeDirectoryForCurrentUser.path]
+    if let expectedPair { child.environment?["LOGIOS_SPEECH_PAIR"] = expectedPair }
     child.standardInput = input
     child.standardOutput = output
     child.standardError = FileHandle.nullDevice

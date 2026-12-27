@@ -79,7 +79,7 @@ struct StatusWidgetView: View {
                     .foregroundStyle(Palette.t1)
                 Text(entry.needs == 1 ? "needs you" : "need you").font(.subheadline).foregroundStyle(Palette.t3)
                 if let top = entry.top {
-                    Text(top.title).font(.caption).foregroundStyle(Palette.t2).lineLimit(2).padding(.top, 6)
+                    Text(top.title).privacySensitive().font(.caption).foregroundStyle(Palette.t2).lineLimit(2).padding(.top, 6)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

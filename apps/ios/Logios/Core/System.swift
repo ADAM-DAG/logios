@@ -2,6 +2,13 @@ import ActivityKit
 import Foundation
 import UIKit
 
+@MainActor
+enum LocalClipboard {
+    static func copy(_ text: String) {
+        UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+    }
+}
+
 /// Every press is felt. Shared controls call these; so do store actions.
 @MainActor
 enum Haptics {
@@ -43,16 +50,16 @@ enum BackgroundTask {
 enum HermesLive {
     private static var lastUpdate: [String: Date] = [:]
 
-    static func start(prompt: String, runId: String, model: String?) {
+    static func start(runId: String, api: API) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let attributes = HermesActivityAttributes(prompt: String(prompt.prefix(160)), startedAt: .now, runId: runId, model: model)
+        let attributes = HermesActivityAttributes(scope: api.pairing.scope, startedAt: .now, runId: runId, model: nil)
         let state = HermesActivityAttributes.ContentState(activity: nil, tool: nil, steps: 0, preview: "", done: false, failed: false, stopped: false)
         guard let activity = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: nil), pushType: .token) else { return }
         let env = Push.environment
         Task.detached {
             for await token in activity.pushTokenUpdates {
                 let hex = token.map { String(format: "%02x", $0) }.joined()
-                await API.attachActivity(runId, token: hex, env: env)
+                await api.attachActivity(runId, token: hex, env: env)
             }
         }
     }
@@ -60,16 +67,16 @@ enum HermesLive {
     static func update(_ runId: String, message m: ChatMessage) {
         guard Date().timeIntervalSince(lastUpdate[runId] ?? .distantPast) > 1.0 else { return }
         lastUpdate[runId] = .now
-        let state = HermesActivityAttributes.ContentState(activity: m.activity, tool: m.tool, steps: m.steps ?? 0, preview: preview(m.text, done: false), done: false, failed: false, stopped: false)
+        let state = HermesActivityAttributes.ContentState(activity: m.text.isEmpty ? "Thinking" : "Writing", tool: nil, steps: m.steps ?? 0, preview: "", done: false, failed: false, stopped: false)
         Task.detached { await find(runId)?.update(.init(state: state, staleDate: nil)) }
     }
 
-    /// The end. When he isn't looking, the island opens with the answer first.
+    /// Keep the answer inside the unlocked app.
     static func end(_ runId: String, message m: ChatMessage, stopped: Bool) {
         lastUpdate[runId] = nil
-        let state = HermesActivityAttributes.ContentState(activity: nil, tool: nil, steps: m.steps ?? 0, preview: preview(m.text, done: true), done: true, failed: m.error, stopped: stopped)
+        let state = HermesActivityAttributes.ContentState(activity: nil, tool: nil, steps: m.steps ?? 0, preview: "", done: true, failed: m.error, stopped: stopped)
         let away = UIApplication.shared.applicationState != .active && !stopped
-        let body = m.error ? "Hermes couldn't finish." : (state.preview.isEmpty ? "Reply ready." : state.preview)
+        let body = m.error ? "Hermes couldn't finish." : "Reply ready."
         Task.detached {
             guard let activity = find(runId) else { return }
             if away {
@@ -100,20 +107,6 @@ enum HermesLive {
 
     nonisolated private static func find(_ runId: String) -> Activity<HermesActivityAttributes>? {
         Activity<HermesActivityAttributes>.activities.first { $0.attributes.runId == runId }
-    }
-
-    /// The last line while writing, the lead of the answer once done; Markdown symbols stripped.
-    /// The board does the same in `server/chatruns.mjs`.
-    static func preview(_ text: String, done: Bool) -> String {
-        let lines = text.split(separator: "\n")
-            .map { line in
-                line.replacingOccurrences(of: #"[*_`#>]"#, with: "", options: .regularExpression)
-                    .replacingOccurrences(of: #"^\s*(?:[-•]|\d+\.)\s*"#, with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespaces)
-            }
-            .filter { !$0.isEmpty }
-        guard let line = done ? lines.first : lines.last else { return "" }
-        return done ? String(line.prefix(180)) : String(line.suffix(180))
     }
 }
 

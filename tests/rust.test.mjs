@@ -88,6 +88,16 @@ native("Rust pairs one phone independently of the web dashboard", async (t) => {
   for (const path of ["snapshot", "mail/workspace", "chat/models"]) {
     assert.equal((await mobile(path, token)).status, 200);
   }
+  const summary = JSON.parse((await mobile("snapshot?fresh=1", token)).data);
+  assert(!("overview" in summary));
+  assert.doesNotMatch(JSON.stringify(summary), /127\.0\.0\.1/);
+  const workspace = JSON.parse((await mobile("mail/workspace", token)).data);
+  assert.deepEqual(Object.keys(workspace).sort(), ["boxes", "groups"]);
+  assert.deepEqual(Object.keys(workspace.boxes[0]).sort(), ["id", "label", "sending", "user"]);
+  for (const path of ["mail/assistant", "mail/pages", "mail/credentials", "chat/access", "mac-stats", "services"]) {
+    assert.equal((await mobile(path, token)).status, 404);
+    assert.equal((await mobile(path, token, {})).status, 404);
+  }
   const account = hash(JSON.stringify([accounts[0].host, user])).slice(0, 20);
   const input = { account, to: "team@example.invalid", subject: "Notes", text: "Friday at 10?" };
   assert.equal((await mobile("mail/compose", token, input)).status, 404);
@@ -108,6 +118,8 @@ native("Rust pairs one phone independently of the web dashboard", async (t) => {
   assert.equal((await mobile(path, token, { action: "send", base: draft.base })).status, 403);
   const savedDrafts = JSON.parse((await mobile("drafts", token)).data).drafts;
   assert.deepEqual(savedDrafts, [draft]);
+  assert(!("doc" in draft) && !("html" in draft));
+  assert(!readFileSync(join(home, "phone.json"), "utf8").includes(token));
   const expired = pair();
   const state = join(home, "phone.json");
   const saved = JSON.parse(readFileSync(state, "utf8"));
@@ -353,7 +365,11 @@ native("Rust keeps mail separate from Hermes chat, including on failure", async 
   t.after(() => provider.close());
   await once(provider, "listening");
   const url = "http://127.0.0.1:" + provider.address().port;
+  const mailbox = { host: "127.0.0.1", user: "mail@example.invalid" };
+  const account = hash(JSON.stringify([mailbox.host, mailbox.user])).slice(0, 20);
   const { api } = await board(t, {
+    accounts: [mailbox],
+    drafts: { demo: { account } },
     plugins: {
       hermes: { url: url + "/p/chat" },
       ollama: { url },
@@ -367,6 +383,14 @@ native("Rust keeps mail separate from Hermes chat, including on failure", async 
   }
   const draft = () => api("mail/drafts/demo/write", { current: "Sample text" });
   await setMail("local:mail-local");
+  assert.equal((await draft()).status, 403);
+  assert.equal((await api("mail/drafts/missing/write", { current: "Sample" })).status, 404);
+  for (const key of ["read", "draft", "account-" + account]) {
+    const { entries, revision } = await (await api("chat/access")).json();
+    assert.equal(entries.find((e) => e.key === key).mode, "ask");
+    assert.equal((await draft()).status, 403);
+    assert.equal((await api("chat/access", { key, mode: "allow", revision }, "PUT")).status, 200);
+  }
   const stale = await api("chat", {
     id: "stale-photo", text: "Sample", model: "compatible:mail-api",
     images: ["data:image/png;base64,QQ=="],
@@ -474,14 +498,15 @@ native("Hermes picker uses the authenticated inventory and sends a provider with
     }
     let raw = "";
     for await (const chunk of req) raw += chunk;
-    const { provider, model, tool_choice } = JSON.parse(raw);
+    const { provider, model, tool_choice, tools } = JSON.parse(raw);
+    assert.deepEqual(tools, []);
     calls.push([provider, model, tool_choice, req.headers["x-hermes-session-id"]]);
     res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
   }).listen(0, "127.0.0.1");
   t.after(() => provider.close());
   await once(provider, "listening");
   const url = "http://127.0.0.1:" + provider.address().port;
-  const { api } = await board(t, {
+  const { api, home } = await board(t, {
     plugins: { hermes: { url, secret: "fixture-key" } },
     routes: { chat: "hermes", mail: "off", vision: "off" },
   });
@@ -500,10 +525,21 @@ native("Hermes picker uses the authenticated inventory and sends a provider with
   assert.match(await send(pick + "tiny:free"), /"failed":false/);
   assert.match(await send(pick + "off"), /"failed":true/);
   assert.match(await send("hermes:pick/other/unexpected"), /"failed":true/);
+  const scoped = calls[0][3];
+  assert.match(scoped, /^logios-[a-f0-9]{64}$/);
   assert.deepEqual(calls, [
-    ["nous", "openai/small", "none", "logios-demo"],
-    ["nous", "tiny:free", "none", "logios-demo"],
+    ["nous", "openai/small", "none", scoped],
+    ["nous", "tiny:free", "none", scoped],
   ]);
+  const login = await api("login", { key: JSON.parse(readFileSync(join(home, "owner"))) });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const other = await api("chat", {
+    id: "other-client", text: "hello", session: "demo", model: pick + "tiny:free",
+  }, "POST", { authorization: "", cookie });
+  assert.match(await other.text(), /"failed":false/);
+  assert.notEqual(calls[2][3], scoped);
+  assert.doesNotMatch(calls[2][3], /demo|logios=/);
+  assert.equal((await api("chat/runs/other-client")).status, 404);
   assert.equal(catalogs, 1);
   assert.equal((await (await api("chat/models")).json()).current, "hermes");
 });

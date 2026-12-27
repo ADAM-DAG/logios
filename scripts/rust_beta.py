@@ -23,25 +23,47 @@ def rust_notices(metadata):
         name = package["name"]
         version = package["version"]
         label = f"{name} {version}"
-        packages.append(f"{label}  {package['license'] or 'see license file'}"
-                        f"  https://crates.io/crates/{name}/{version}")
         base = Path(package["manifest_path"]).parent
-        for path in sorted(base.iterdir()):
-            if path.is_file() and path.name.upper().startswith(
-                    ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT")):
-                text = path.read_text(errors="replace").strip()
+        files = [p for p in sorted(base.iterdir()) if p.is_file() and p.name.upper().startswith(
+            ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT"))]
+        if package.get("license_file"):
+            declared = (base / package["license_file"]).resolve()
+            if base not in declared.parents or not declared.is_file():
+                raise ValueError(f"Check declared license file for {label}")
+            if declared not in files:
+                files.append(declared)
+        terms = package["license"] or "see license file"
+        # Some crates offer Apache-2.0 in Cargo.toml without shipping a
+        # separate text. A full copy of Apache-2.0 accompanies every package.
+        if "Apache-2.0" in terms.split(" OR ") and " AND " not in terms:
+            terms += " (Apache-2.0 selected, see LICENSE)"
+        elif not files:
+            raise ValueError(f"Check missing license for {label}")
+        packages.append(f"{label}  {terms}  https://crates.io/crates/{name}/{version}")
+        for path in files:
+            text = path.read_text(errors="replace").strip()
+            if text:
                 texts.setdefault(text, []).append(label)
     yield "\n".join(sorted(packages))
     for content, names in texts.items():
         yield "\n" + ", ".join(sorted(names)) + "\n\n" + content
 
 
+def host_triple():
+    return next(line[6:] for line in subprocess.check_output(
+        ["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
+
+
+def metadata_for(triple):
+    return json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+         "--filter-platform", triple], cwd=CARGO))
+
+
 def build(output, target=None):
     if output.exists():
         raise FileExistsError(output)
-    host = next(line[6:] for line in subprocess.check_output(
-        ["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
-    triple = target or host
+    triple = target or host_triple()
     if "apple-darwin" in triple:
         platform, launcher = "mac", "Start Logios.command"
     elif "linux" in triple:
@@ -54,9 +76,7 @@ def build(output, target=None):
         args = ["--target", target] if target else []
         subprocess.run(["cargo", "build", "--release", "--locked", *args],
                        cwd=CARGO, check=True, env=dict(os.environ, LOGIOS_WEB_DIR=web))
-        metadata = json.loads(subprocess.check_output(
-            ["cargo", "metadata", "--locked", "--format-version", "1",
-             "--filter-platform", triple], cwd=CARGO))
+        metadata = metadata_for(triple)
         binary = Path(metadata["target_directory"]) / (target or "") / "release/logios"
         notices = "\n\n".join(rust_notices(metadata))
         with zipfile.ZipFile(output, "x", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -81,5 +101,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--target")
+    parser.add_argument("--notices-only", action="store_true")
     opts = parser.parse_args()
-    build(opts.output.resolve(), opts.target)
+    if opts.notices_only:
+        metadata = metadata_for(opts.target or host_triple())
+        with opts.output.open("x", encoding="utf-8") as f:
+            f.write("\n\n".join(rust_notices(metadata)))
+    else:
+        build(opts.output.resolve(), opts.target)

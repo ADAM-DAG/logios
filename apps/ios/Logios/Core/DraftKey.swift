@@ -85,12 +85,16 @@ enum DraftKey {
             kSecReturnData as String: true,
         ]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data, let kind = data.first else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data, let kind = data.first else {
+            throw API.Failure(message: "Unlock this iPhone to use the draft key.")
+        }
         let rest = data.dropFirst()
         switch kind {
         case 1: return .enclave(try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: rest))
         case 2: return .plain(try P256.Signing.PrivateKey(rawRepresentation: rest))
-        default: return nil
+        default: throw API.Failure(message: "Unrecognized draft key")
         }
     }
 
@@ -113,7 +117,6 @@ enum DraftKey {
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             kSecValueData as String: data,
         ]
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw API.Failure(message: "keychain \(status)") }
         return key

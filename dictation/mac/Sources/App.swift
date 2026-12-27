@@ -66,6 +66,19 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var timer: Timer?
   private var task: Task<Void, Never>?
   private var original: Insertion.Target?
+
+  private struct RecordingPlan {
+    let route: Transcriber.Route
+    let pair: String?
+    let provider: String
+    let host: String
+    let editor: ServerEditor?
+    let automatic: Bool
+    #if LOGIOS_UNIFIED
+    var board: NativeBoard?
+    #endif
+  }
+  private var plan: RecordingPlan?
   let functionMonitor = FunctionMonitor()
   private var fnSession = false
   var fnEnabled: Bool { !prefs.bool(forKey: "disableFn") }
@@ -74,7 +87,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       .isEmpty
   }
   var pausedForFlow: Bool { flowRunning && !prefs.bool(forKey: "shareFn") }
-  var pasteEnabled: Bool { !prefs.bool(forKey: "copyOnly") }
+  // Accessibility can also be granted for proofreading alone. Require the
+  // separate dictation preference before using it to insert text.
+  var pasteEnabled: Bool { (prefs.object(forKey: "copyOnly") as? Bool) == false }
   var canPaste: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
   private let library = Library()
   private let samples = TestSamples()
@@ -764,7 +779,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func start() {
-    original = Insertion.Target()
+    original = Insertion.Target(readFocus: pasteEnabled)
     guard !Insertion.secureField(original?.field) else {
       hud.show("Secure field", "lock", duration: 2)
       return
@@ -778,6 +793,14 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       try rec.start()
       recorder = rec
       recordingSession = samples.session
+      let pair = route.usesPair ? ((try? Connection.load().identifier) ?? "unpaired") : nil
+      plan = RecordingPlan(
+        route: route, pair: pair, provider: prefs.string(forKey: "speechProvider") ?? "",
+        host: prefs.string(forKey: "dictationHost") ?? "",
+        editor: modelEnabled ? pairedEditor : nil, automatic: pasteEnabled)
+      #if LOGIOS_UNIFIED
+      if route == .connected { plan?.board = hub.dashboard.stackBoard }
+      #endif
       // Hide server model startup behind speech, without sending microphone data.
       let now = ProcessInfo.processInfo.systemUptime
       let writing = appStyle(original?.app?.bundleIdentifier) ?? style
@@ -785,7 +808,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         EnglishContext.supported(style: writing, language: language),
         let server = pairedEditor
       {
-        if liveEnabled { liveDraft = LiveDraft(server: server, accurate: accurate) }
+        if liveEnabled { liveDraft = LiveDraft(server: server, accurate: accurate, expectedPair: pair) }
         if now - lastWarmUp > 240 {
           lastWarmUp = now
           Task { await server.warmUp() }
@@ -823,7 +846,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let liveDraft {
       let writing = appStyle(original?.app?.bundleIdentifier) ?? style
       if liveEnabled, contextual, punctuate, !prefs.bool(forKey: "disableServerModel"),
-        route.usesPair, accurate == liveDraft.accurate,
+        route.usesPair, route == plan?.route, accurate == liveDraft.accurate,
         EnglishContext.supported(style: writing, language: language)
       {
         liveDraft.update(seconds: stats.seconds) { rec.snapshot() }
@@ -849,6 +872,8 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let capture = recorder
     recorder = nil
     recordingSession = nil
+    plan = nil
+    original = nil
     return capture?.stop()
   }
   @objc private func cancel() { discard(silent: false) }
@@ -872,16 +897,18 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   // Generated test audio and microphone recordings must use the same destination.
   func transcribe(
-    _ wav: Data, file: URL, language: String, clean: Bool, route: Transcriber.Route, accurate: Bool
+    _ wav: Data, file: URL, language: String, clean: Bool, route: Transcriber.Route, accurate: Bool,
+    expectedPair: String? = nil, expectedProvider: String? = nil, expectedHost: String? = nil
   ) async throws -> ResultText {
     #if LOGIOS_UNIFIED
     if route == .connected {
       return try await hub.dashboard.dictate(
-        wav, language: language, host: prefs.string(forKey: "dictationHost"))
+        wav, language: language, host: expectedHost ?? prefs.string(forKey: "dictationHost"))
     }
     #endif
     return try await Transcriber.transcribe(
-      file, recording: wav, language: language, clean: clean, route: route, accurate: accurate)
+      file, recording: wav, language: language, clean: clean, route: route, accurate: accurate,
+      expectedPair: expectedPair, expectedProvider: expectedProvider)
   }
 
   private func finish(interrupted: Bool = false) {
@@ -890,7 +917,14 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let partial = interrupted || rec.meter.failed
     let session = recordingSession
     let preview = liveDraft?.ready
+    let original = self.original
+    let started = plan
     guard let audio = stop() else { return }
+    guard let started, started.route == route else {
+      appearance()
+      hud.show("Dictation destination changed • try again", "lock", duration: 3)
+      return
+    }
     guard audio.seconds >= 0.15, audio.peak > 41 else {
       appearance()
       hud.show("No speech detected", "mic.slash", duration: 1.5)
@@ -913,18 +947,28 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }
       do {
+        guard self.route == started.route else { throw DictationError.setup }
+        #if LOGIOS_UNIFIED
+        if route == .connected {
+          guard let board = started.board, board === self.hub.dashboard.stackBoard,
+            started.host == prefs.string(forKey: "dictationHost") else { throw DictationError.unreachable }
+        }
+        #endif
         let r = try await self.transcribe(
           wav, file: url, language: language, clean: style.serverCleanup(language: language),
-          route: route, accurate: accurate)
+          route: route, accurate: accurate, expectedPair: started.pair,
+          expectedProvider: started.provider, expectedHost: started.host)
         guard !Task.isCancelled else { return }
         let recognized = ProcessInfo.processInfo.systemUptime
-        let engine = EditingEngine.select(server: pairedEditor, localTranscript: r.local)
+        let editor = self.route == started.route && pairedEditor?.host == started.editor?.host
+          ? started.editor : nil
+        let engine = EditingEngine.select(server: editor, localTranscript: r.local)
         var context: EnglishContext?
         if self.contextual && !partial && EnglishContext.supported(style: style, language: language)
         {
           context = EnglishContext(
             appID: original?.app?.bundleIdentifier ?? "",
-            identifiers: self.nearby ? Insertion.identifiers(at: original) : [],
+            identifiers: self.pasteEnabled && self.nearby ? Insertion.identifiers(at: original) : [],
             engine: self.modelEnabled ? engine : .rules, punctuate: self.punctuate,
             preview: preview, rewrite: self.rewrite
           )
@@ -962,7 +1006,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
           return
         }
         let message = await Insertion.deliver(
-          text, to: original, automatic: self.pasteEnabled,
+          text, to: original, automatic: started.automatic && self.pasteEnabled,
           formatted: style == .formatted || style == .casual)
         guard !Task.isCancelled else { return }
         let success = message == "Pasted" || message == "Inserted"

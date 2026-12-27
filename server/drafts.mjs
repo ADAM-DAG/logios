@@ -1,8 +1,9 @@
 import { queueHistoryCopy } from "./history.mjs";
-import { smtpFor } from "./mail.mjs";
+import { mailAllowed, needsMac, smtpFor } from "./mail.mjs";
 import { createPublicKey, verify, createHash } from "node:crypto";
 import { state, persist, read, randomKey } from "./state.mjs";
-import { complete } from "./chat.mjs";
+import { phoneDraft } from "./plugins.mjs";
+import { mailTask } from "./chat.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -78,8 +79,12 @@ export function attachDrafts(app) {
   });
   app.post("/api/mail/drafts/:id/write", async (c) => {
     const { current, instruction } = await c.req.json();
+    const draft = state.drafts[c.req.param("id")];
+    if (!draft?.account) return c.notFound();
+    if (!mailAllowed(draft.account, true))
+      return c.json({ error: "Allow access to this inbox in Chat access first." }, 403);
     return c.json({
-      draft: await complete(
+      draft: await mailTask(draft.account, true,
         "Revise the following draft. " + (instruction || "") + "\n" + current,
       ),
     });
@@ -95,13 +100,14 @@ export function attachDrafts(app) {
       !authorize(draft, input, Buffer.from(phone, "base64"))
     )
       return c.json({ error: "Untrusted phone or stale draft" }, 403);
+    if (needsMac(draft)) return c.json({ error: "Review this draft on your Mac." }, 409);
     const text = input.body ?? draft.text;
     if (input.action === "update") {
       draft.text = text;
       draft.base = randomKey();
       draft.at = Date.now();
       persist();
-      return c.json({ ok: true, draft });
+      return c.json({ ok: true, draft: c.req.query("view") === "phone" ? phoneDraft(draft) : draft });
     }
     if (input.action === "send") {
       const smtp = smtpFor(draft);

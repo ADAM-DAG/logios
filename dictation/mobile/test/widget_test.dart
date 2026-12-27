@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logios_dictation/service.dart';
@@ -20,6 +21,45 @@ void main() {
       () => Pairing.parse(
         '{"url":"http://host/v1/audio/transcriptions","token":"","certificate":""}',
       ),
+      throwsFormatException,
+    );
+  });
+  test('pairing rejects ambiguous destinations', () {
+    const url = 'https://host.test:8444/v1/audio/transcriptions';
+    String pairing(String address) => jsonEncode({
+      'url': address,
+      'token': 'a' * 64,
+      'certificate': base64Encode(List.filled(500, 0)),
+    });
+    expect(Pairing.parse(pairing(url)).url.port, 8444);
+    for (final invalid in [
+      url.replaceFirst('https:', 'http:'),
+      url.replaceFirst('host', 'user@host'),
+      url.replaceFirst('8444', '0'),
+      '$url?query',
+      '$url#fragment',
+      '$url/more',
+    ]) {
+      expect(() => Pairing.parse(pairing(invalid)), throwsFormatException);
+    }
+  });
+  test('speech responses are limited across chunks', () async {
+    final data = utf8.encode('{"text":" Δοκιμή "}');
+    final text = await readTranscript(
+      Stream.fromIterable([data.take(11).toList(), data.sublist(11)]),
+    );
+    expect(text, 'Δοκιμή');
+    await expectLater(
+      readTranscript(
+        Stream.fromIterable([
+          Uint8List(256 * 1024),
+          [0],
+        ]),
+      ),
+      throwsFormatException,
+    );
+    await expectLater(
+      readTranscript(Stream.value(utf8.encode('{}'))),
       throwsFormatException,
     );
   });

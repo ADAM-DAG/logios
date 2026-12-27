@@ -1,7 +1,7 @@
 import { ECDH, randomUUID } from "node:crypto";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { createRequire } from "node:module";
-import { read, save } from "./state.mjs";
+import { profile } from "./state.mjs";
 
 const file = "web-push.json";
 const require = createRequire(import.meta.url);
@@ -11,16 +11,16 @@ const contact =
 
 // This file stays in the private board volume. Only the public key goes to clients.
 function store() {
-  const saved = read(file, null);
+  const saved = profile.readPrivate(file);
   if (saved) return saved;
   const { generateVAPIDKeys } = require("web-push");
   const data = { keys: generateVAPIDKeys(), browsers: [] };
-  save(file, data);
+  profile.savePrivate(file, data);
   return data;
 }
 
 export function webCount() {
-  return read(file, null)?.browsers.length ?? 0;
+  return profile.readPrivate(file)?.browsers.length ?? 0;
 }
 
 function subscription(input) {
@@ -65,10 +65,10 @@ function subscription(input) {
 }
 
 function forget(id) {
-  const data = read(file, null);
+  const data = profile.readPrivate(file);
   if (!id || !data?.browsers.some((b) => b.id === id)) return;
   data.browsers = data.browsers.filter((b) => b.id !== id);
-  save(file, data);
+  profile.savePrivate(file, data);
 }
 
 export function forgetBrowser(c) {
@@ -97,7 +97,7 @@ async function deliver(browser, keys, body, route) {
 }
 
 export async function sendWeb(body, route) {
-  const data = read(file, null);
+  const data = profile.readPrivate(file);
   if (!data) return 0;
   const results = await Promise.all(
     data.browsers.map((b) => deliver(b, data.keys, body, route)),
@@ -136,7 +136,7 @@ export function attachWebPush(app) {
         409,
       );
     data.browsers.push({ id, subscription: sub });
-    save(file, data);
+    profile.savePrivate(file, data);
     setCookie(c, cookie, id, {
       httpOnly: true,
       sameSite: "Strict",

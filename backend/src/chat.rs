@@ -405,6 +405,7 @@ async fn generate(
     }
     let mut body = json!({"model":m.name,"messages":[msg],"stream":publish.is_some()});
     if m.id == "hermes" {
+        body["tools"] = json!([]);
         body["tool_choice"] = json!("none");
         // Bare model names can be silently ignored by the OpenAI-compatible
         // gateway. Resolve both fields from the server inventory, never the client.
@@ -482,6 +483,11 @@ pub async fn complete(
         ensure!(data["routes"]["vision"] == route);
     }
     let model = select(a, &data, task, choice).await?;
+    let latest = a.data();
+    ensure!(
+        latest["plugins"] == data["plugins"] && latest["routes"][task] == data["routes"][task],
+        "Destination changed"
+    );
     generate(a, &model, text, session, images, publish).await
 }
 pub fn run<F, Fut>(a: &App, id: &str, client: &str, image: bool, task: F) -> Result<Arc<Run>>
@@ -551,11 +557,8 @@ where
 fn notify(a: &App, job: &Run) {
     let device = job.device.lock().unwrap().clone();
     if !device.is_null() {
-        push::activity(
-            a.clone(),
-            device,
-            serde_json::to_value(&*job.events.borrow()).unwrap(),
-        )
+        let event = job.events.borrow();
+        push::activity(a.clone(), device, event.done, event.failed, event.stopped)
     }
 }
 fn follow(job: Arc<Run>) -> Result<Response> {
@@ -981,7 +984,9 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                     complete(
                         &app,
                         &text,
-                        Some(&session),
+                        // Only the authenticated client and this conversation
+                        // share a gateway session. Never send a caller's raw ID.
+                        Some(&owner),
                         &images,
                         choice.as_deref(),
                         Some(&job),
@@ -1032,7 +1037,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 return missing();
             };
             push::valid_device(v)?;
-            *job.device.lock().unwrap() = v.clone();
+            *job.device.lock().unwrap() = push::registration(a, i)?;
             notify(a, job);
             ok()
         }

@@ -32,7 +32,9 @@ services:
       timeout: 5s
       retries: 5
   ollama:
-    image: ollama/ollama:0.13.5
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    image: ollama/ollama:0.13.5@sha256:2c9595c555fd70a28363489ac03bd5bf9e7c5bdf2890373c3a830ffd7252ce6d
     profiles: [ai]
     restart: unless-stopped
     volumes: [models:/root/.ollama]
@@ -41,14 +43,19 @@ services:
       OLLAMA_NUM_PARALLEL: "1"
     cpus: 4
   seed:
-    image: node:24-bookworm-slim
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     profiles: [ai]
     volumes: [agent:/opt/data, "./deploy/hermes.yaml:/defaults.yaml:ro"]
     command: ["sh", "-ec", "test -e /opt/data/config.yaml || cp /defaults.yaml /opt/data/config.yaml"]
   hermes:
-    image: nousresearch/hermes-agent:v1.0.8
+    image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
     profiles: [ai]
     command: ["gateway", "run"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
     restart: unless-stopped
     environment:
       API_SERVER_ENABLED: "true"
@@ -63,14 +70,19 @@ services:
       ollama:
         condition: service_started
   seed-provider:
-    image: node:24-bookworm-slim
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     profiles: [hermes]
     volumes: [provider-data:/opt/data, "./deploy/hermes-provider.yaml:/defaults.yaml:ro"]
     command: ["sh", "-ec", "test -e /opt/data/config.yaml || cp /defaults.yaml /opt/data/config.yaml"]
   hermes-provider:
-    image: nousresearch/hermes-agent:v1.0.8
+    image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
     profiles: [hermes]
     command: ["gateway", "run"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
     restart: unless-stopped
     environment:
       API_SERVER_ENABLED: "true"
@@ -81,7 +93,10 @@ services:
       seed-provider:
         condition: service_completed_successfully
   n8n:
-    image: docker.n8n.io/n8nio/n8n:3.6.8
+    networks: [apps]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    image: docker.n8n.io/n8nio/n8n:3.6.8@sha256:e58f2e66fe8f22ddc13445a3eb7bdbb9417e68fb24565fd680b1db87767ede04
     profiles: [automation]
     restart: unless-stopped
     ports: ["127.0.0.1:${LOGIOS_N8N_PORT:-5679}:5678"]
@@ -90,6 +105,11 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
   speech:
+    networks: [apps]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
     build: ./deploy/speech
     profiles: [voice]
     restart: unless-stopped
@@ -119,7 +139,7 @@ services:
     volumes: [kuma-data:/app/data]
   tasks-init:
     profiles: [vikunja]
-    image: node:24-bookworm-slim
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     network_mode: none
     user: "0:0"
     read_only: true

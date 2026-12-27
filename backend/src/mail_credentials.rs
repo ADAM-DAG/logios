@@ -16,7 +16,12 @@ fn key(disk: &Store, file: &str, create: bool) -> Result<aead::LessSafeKey> {
         let accounts = arr(&settings["accounts"])
             .iter()
             .chain(settings["plugins"].get("mail"));
-        if file == FILE {
+        if file == profile::KEY {
+            ensure!(
+                !profile::has_encrypted_records(disk)?,
+                "Restore the original profile key"
+            );
+        } else if file == FILE {
             ensure!(disk.read("smtp.json")?.get(BOX).is_none());
             ensure!(
                 !accounts
@@ -121,7 +126,7 @@ pub fn migrate(disk: &Store, data: &mut V) -> Result<()> {
     }
     let smtp_changed = protect_smtp(disk, &mut smtp)?;
     if changed {
-        disk.save("settings.json", data)?;
+        disk.save_settings(data)?;
     }
     if smtp_changed {
         disk.save("smtp.json", &smtp)?;

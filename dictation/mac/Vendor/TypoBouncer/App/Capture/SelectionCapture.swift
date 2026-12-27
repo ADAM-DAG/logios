@@ -1,6 +1,7 @@
 import AppKit
 import BouncerCore
 import ApplicationServices
+import Carbon
 import CryptoKit
 
 /// Accessibility screen coordinates: origin at the top-left of the primary display.
@@ -149,6 +150,7 @@ actor SelectionCapture: SelectionCapturing {
     }
 
     private func captureSelection(pid: pid_t, selectFocusedText: Bool, limit: Int) async throws -> CapturedSelection {
+        guard !IsSecureEventInputEnabled() else { throw AppFailure.secureField }
         guard let element = accessibility.focusedElement(pid: pid) else { throw AppFailure.noSelection }
         try rejectSecureField(element)
         let role = attribute(element, kAXRoleAttribute) as? String

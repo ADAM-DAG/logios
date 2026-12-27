@@ -16,12 +16,15 @@ import type {
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-const SUBS_KEY = "hermes.subscriptions.v1";
+// Only a tab with this authenticated login can resume these replies.
+// Older servers without a scope keep chat in memory.
+let browserScope = "";
 const MODEL_KEY = "hermes.model.v1";
 const CHAT_KEY = "hermes.chat.v1";
 const read = <T>(key: string, fallback: T): T => {
   try {
-    const raw = localStorage.getItem(key);
+    if (!browserScope) return fallback;
+    const raw = sessionStorage.getItem(key + "." + browserScope);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -29,7 +32,7 @@ const read = <T>(key: string, fallback: T): T => {
 };
 const write = (key: string, value: unknown) => {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    if (browserScope) sessionStorage.setItem(key + "." + browserScope, JSON.stringify(value));
   } catch {
     /* private mode: keep going without persistence */
   }
@@ -47,13 +50,7 @@ const FEED_FIRST_DAYS = 3;
 /** The chat with any feed messages it hasn't had yet, in time order. */
 function withFeed(chat: ChatMessage[], feed: FeedMessage[] | undefined): ChatMessage[] {
   if (!feed?.length) return chat;
-  let had: string[] | null = null;
-  try {
-    const raw = localStorage.getItem(FEED_KEY);
-    had = raw ? (JSON.parse(raw) as string[]) : null;
-  } catch {
-    had = [];
-  }
+  const had = read<string[] | null>(FEED_KEY, null);
   const seen = new Set(had ?? []);
   const inChat = new Set(chat.map((m) => m.id));
   // A browser that has never seen the feed gets the last few days, not the whole history.
@@ -191,7 +188,6 @@ const HIDE_MS = 3 * 60e3;
 const mailLoads = new Map<string, Promise<void>>();
 
 const persistSubs = (subs: Subscription[], live: boolean) => {
-  write(SUBS_KEY, subs);
   if (live) api.saveSubscriptions(subs).catch(() => {});
 };
 
@@ -199,7 +195,6 @@ const tifmailStatus = { archived: "done", snoozed: "waiting", sent: "done" } as 
 
 export const useStore = create<Store>((set, get) => ({
   ...snapshot,
-  subscriptions: read(SUBS_KEY, snapshot.subscriptions),
 
   live: false,
   syncError: false,
@@ -469,7 +464,7 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
-  model: read(MODEL_KEY, ""),
+  model: "",
   chooseModel: (model) => {
     write(MODEL_KEY, model);
     set({ model });
@@ -484,7 +479,7 @@ export const useStore = create<Store>((set, get) => ({
 
     // Live: stream the real Hermes as a named reply, so a dropped connection
     // or a reload picks it up again instead of losing it.
-    const runId = `web-${uid()}${uid()}`;
+    const runId = "web-" + crypto.randomUUID();
     set((s) => ({ chat: s.chat.map((m) => (m.id === mine.id ? { ...m, runId } : m)) }));
     write(CHAT_KEY, get().chat.slice(-80));
     followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model, previous, confirm));
@@ -541,6 +536,14 @@ export const useStore = create<Store>((set, get) => ({
       return false;
     }
     const s = get();
+    const nextScope = snap.browserScope ?? "";
+    if (s.live && nextScope !== browserScope) {
+      // Another tab changed the login. Never merge its mail or pending replies.
+      chatEpoch += 1;
+      location.reload();
+      return false;
+    }
+    browserScope = nextScope;
     const now = Date.now();
     for (const [id, at] of justResolved) if (now - at > HIDE_MS) justResolved.delete(id);
 
@@ -588,6 +591,7 @@ export const useStore = create<Store>((set, get) => ({
       digest: snap.digest,
       // Another device may have started a briefing; a failed one stays failed until retried.
       digestState: snap.digestRunning || digestPending ? "loading" : get().digestState === "error" ? "error" : "idle",
+      model: firstLive ? read(MODEL_KEY, "") : s.model,
       chat: withFeed(firstLive ? read<ChatMessage[]>(CHAT_KEY, []) : get().chat, snap.feed),
       ...(firstLive || !stillThere
         ? { selectedMailId: mails.find((m) => m.bucket === (s.mailTab === "fyi" ? "fyi" : "needs"))?.id ?? null }

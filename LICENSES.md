@@ -1,11 +1,11 @@
 # Logios licensing and distribution
 
-Reviewed on 23 December 2026 for the source ZIP and the versions declared in this repository. This inventory covers the source package and direct integrations. Check the exact artifacts again before publishing built images, signed apps, weights or a hosted product.
+Reviewed on 28 December 2026 for the source ZIP and the versions declared in this repository. This inventory covers the source package and direct integrations. Check the exact artifacts again before publishing built images, signed apps, weights or a hosted product.
 
 ## Source ZIP
 
 - The original Logios platform code uses [Apache 2.0](LICENSE). Keep the [NOTICE](NOTICE) credit to ADAM DAG. Follow [section 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution) when distributing copies or changes. The visible creator label is a design choice. Apache 2.0 allows other ways to carry attribution.
-- The original [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE) dictation code keeps its MIT licenses and copyright notices.
+- The combined Mac app also includes [Typo Bouncer components](dictation/mac/Vendor/TypoBouncer/README.md) under [MIT](dictation/mac/Vendor/TypoBouncer/LICENSE). Its license travels with the app. The original [Mac](dictation/mac/LICENSE), [mobile](dictation/mobile/LICENSE) and [server](dictation/server/LICENSE) dictation code keeps its MIT licenses and copyright notices.
 - [Third-party notices](THIRD_PARTY_NOTICES.md) include [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/LICENSE) and the [Flutter templates](https://github.com/flutter/flutter/blob/master/LICENSE). Provider names and marks remain subject to their owners’ rights.
 - The ZIP includes source, configuration templates and dependency manifests. It excludes populated volumes, runtime dependencies, Docker images and model weights. The optional FreeScout reader operates against a separate existing install. No FreeScout distribution is included.
 
@@ -14,6 +14,12 @@ Reviewed on 23 December 2026 for the source ZIP and the versions declared in thi
 The free Logios source package includes a Compose reference and integration code. It contains no copy of n8n. The owner chooses Automations, pulls the upstream image directly, sets up a separate n8n account and runs the editor on their own host. Logios reads workflow status when authorized. Backups stay on the owner’s host. Keep private data, backups, images and keys out of all releases.
 
 Describe Logios as open source and n8n as an optional, separately licensed integration. The Apache license on Logios does not grant rights to n8n. Under [n8n’s licensing guidance](https://support.n8n.io/article/can-i-use-your-license-for-my-use-case), installing on the user’s own server is permitted. Hosting n8n for others, white-labeling it or giving external customers workflow authoring access on your instance, including through an agent or API, requires separate commercial terms. Check with n8n before offering such a service or distributing an appliance. Do not remove upstream notices.
+
+## Packaged notices
+
+The iPhone target includes the platform license, NOTICE and third-party notices as resources. The combined Mac build adds the two MIT license files and the dashboard notices. The Rust dashboard ZIP and Docker build include notices for the selected target’s Cargo dependencies, browser packages and DejaVu fonts. The Linux image stores these under `/usr/share/doc/logios`. Retain all of them with the corresponding copies.
+
+For crates that offer Apache 2.0 as an independent alternative, the Rust notice generator selects that license. It flags a missing license file if that choice is unavailable. The legacy Deno build points to the corresponding source for MPL components. [MPL distribution guidance](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) applies to covered files, including any local changes. Keep a matching source archive or working source link with any binary distribution. Check the actual build, its architectures and the availability of those links each time.
 
 ## What the installer fetches
 

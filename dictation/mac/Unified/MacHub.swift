@@ -163,6 +163,10 @@ final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
       _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
       return
     }
+    guard let field = Insertion.focusedField(), !Insertion.secureField(field) else {
+      NSSound.beep()
+      return
+    }
     dismissal?.cancel()
     coordinator?.cancel()
     let service: any ProofreadingService

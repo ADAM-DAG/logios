@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "UserDefaults name for a shortcut preference"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['^dictation/mac/Unified/MacShortcuts\.swift$']
+regexTarget = "line"
+regexes = ['^\s*private static let key = "macShortcuts\.v1"\s*$']

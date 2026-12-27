@@ -46,13 +46,13 @@ pub fn allowed(a: &App, host: &str) -> bool {
 fn read_account(a: &App) -> Result<V> {
     match &a.server_plan {
         Some(session) => Ok(session.account.lock().unwrap().clone()),
-        None => a.disk.read(FILE),
+        None => a.disk.read_private(FILE),
     }
 }
 
 fn save_account(a: &App, saved: &V) -> Result<()> {
     let Some(session) = &a.server_plan else {
-        return a.disk.save(FILE, saved);
+        return a.disk.save_private(FILE, saved);
     };
     let mut account = session.account.lock().unwrap();
     let ids = registration(saved);

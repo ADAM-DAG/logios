@@ -75,6 +75,8 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   await assert.rejects(complete("private"));
   await complete("hello", "one");
   assert.equal(requests[0].body.model, "work");
+  assert.equal(requests[0].body.tool_choice, "none");
+  assert.deepEqual(requests[0].body.tools, []);
   assert.equal(requests[0].headers["x-hermes-session-id"], "logios-one");
   const routes = {
     chat: "local:custom:1b",
@@ -100,10 +102,18 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   assert.equal(photo.url, "/v1/chat/completions");
   assert.equal(photo.body.messages[0].content[1].image_url.url, images[0]);
   assert.equal(photo.body.think, undefined);
+  const before = requests.length;
+  for (const stale of ["hermes", routes.chat]) {
+    await assert.rejects(complete("photo", "one", undefined, images, stale), /destination changed/);
+  }
+  assert.equal(requests.length, before);
+  assert.equal((await api("PUT", "models", { ...routes, vision: "hermes" })).status, 200);
   await complete("photo", "one", undefined, images, "hermes");
   assert.equal(requests.at(-1).url, "/p/work/v1/chat/completions");
+  assert.equal((await api("PUT", "models", { ...routes, vision: routes.chat })).status, 200);
   await complete("photo", "one", undefined, images, routes.chat);
   assert.equal(requests.at(-1).url, "/api/chat");
+  assert.equal((await api("PUT", "models", routes)).status, 200);
   online = false;
   await assert.rejects(complete("photo", "one", undefined, images));
   resetRoutes("hermes");

@@ -47,6 +47,7 @@ export interface Overview {
   samples: { at: number; up: Record<string, boolean> }[];
 }
 export interface LiveSnapshot {
+  browserScope?: string;
   overview: Overview;
   generatedAt: number;
   digest: Digest | null;

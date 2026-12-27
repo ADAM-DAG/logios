@@ -60,7 +60,12 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries, re
   assert.equal((await call("services/mail", { ...duplicate, createOnly: true }, "PUT")).status, 409);
   assert.equal((await call("services/mail", { ...duplicate, updateId: "stale" }, "PUT")).status, 409);
   const snapshot = async () => (await (await call("snapshot")).json()).mails;
-  const rows = await snapshot();
+  const [rows, parallel] = await Promise.all([snapshot(), snapshot()]);
+  assert.deepEqual(parallel, rows);
+  const phone = await (await call("snapshot?view=phone")).json();
+  assert.equal(phone.mails.length, 2);
+  assert(phone.mails.every(row => !("body" in row) && !("html" in row)));
+  assert(!("overview" in phone));
   assert.equal(rows.length, 2);
   assert.notEqual(rows[0].id, rows[1].id);
   assert.match(rows[0].body, /Hello inbox/);
@@ -230,6 +235,15 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     const box=before.boxes[0];
     const act=(action)=>call("mail/assistant",{action,account:box.id,route:"hermes"});
     assert.equal((await act("send")).ok,false);
+    assert.equal((await act("run")).status,403);
+    assert.equal(calls.length,0);
+    const access=async(key,mode)=>{
+      const {revision}=await (await call("chat/access")).json();
+      assert.equal((await call("chat/access",{key,mode,revision},"PUT")).status,200);
+    };
+    for (const key of ["read","draft","sort",...before.boxes.map(b=>"account-"+b.id)]) {
+      await access(key,"allow");
+    }
     assert.equal((await act("run")).status,422);
     assert.equal((await workspace()).drafts.length,0);
     mode.reject=false;
@@ -422,10 +436,6 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
         assert(frames.every(frame=>frame.type!=="done" || frame.done));
         return {...frames.at(-1),id};
       };
-      const access=async(key,mode)=>{
-        const {revision}=await (await call("chat/access")).json();
-        assert.equal((await call("chat/access",{key,mode,revision},"PUT")).status,200);
-      };
       const selected = await askApi("What needs me in my inboxes?");
       const priorCalls = calls.length;
       const one = await askApi("Mark message #1 done", selected.id);
@@ -572,6 +582,7 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
           host:"127.0.0.1", user:"test"+n+"@example.org", secret:randomUUID(),
         },"PUT")).ok);
       }
+      for (const extra of (await workspace()).boxes.slice(2)) await access("account-"+extra.id,"allow");
       const batch = await askApi("Mark all archive emails done");
       assert(batch.mail.more && batch.mail.gaps.some(g=>g.includes("b@example.org")));
       const appliedBatch = await askApi("Mark done",batch.id,true);

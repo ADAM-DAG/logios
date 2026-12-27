@@ -66,14 +66,14 @@ extension AppStore {
     }
 
     func refreshDrafts() async {
-        guard let list = try? await API.drafts() else { return }
+        guard let list = try? await api.drafts() else { return }
         applyDrafts(list)
     }
 
     /// Offers this phone's key to the board, which says whether Logios trusts it.
     func registerDraftKey() async {
         guard let key = DraftKey.publicKey else { return }
-        if let trusted = try? await API.registerDraftKey(key, name: UIDevice.current.name) {
+        if let trusted = try? await api.registerDraftKey(key) {
             draftKeyTrusted = trusted
         }
     }
@@ -90,7 +90,7 @@ extension AppStore {
         let text = draftText(d).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         do {
-            let saved = try await API.draftAction(d.id, sign("update", d, body: text))
+            let saved = try await api.draftAction(d.id, sign("update", d, body: text))
             if let i = drafts.firstIndex(where: { $0.id == id }) {
                 if let saved { drafts[i] = saved } else { drafts[i].text = text }
             }
@@ -112,7 +112,7 @@ extension AppStore {
         revisingDrafts.insert(id)
         defer { revisingDrafts.remove(id) }
         do {
-            let text = try await API.reviseDraft(id, instruction: instruction, current: draftText(d))
+            let text = try await api.reviseDraft(id, instruction: instruction, current: draftText(d))
             draftEdits[id] = text
             Haptics.success()
         } catch {
@@ -132,13 +132,13 @@ extension AppStore {
             guard box.sending == true, let key = DraftKey.publicKey else {
                 throw API.Failure(message: "Sending isn’t available. You can still save a draft.")
             }
-            draftKeyTrusted = try await API.registerDraftKey(key, name: UIDevice.current.name)
+            draftKeyTrusted = try await api.registerDraftKey(key)
             guard draftKeyTrusted == true else {
                 throw API.Failure(message: "Trust this iPhone’s key on the server to send. You can still save a draft.")
             }
         }
         guard server == Shared.server else { throw API.Failure(message: "Server changed. Reopen Mail.") }
-        let saved = try await API.createDraft(message)
+        let saved = try await api.createDraft(message)
         guard server == Shared.server, message.matches(saved, from: box.user),
               leavingDrafts[saved.id] == nil, draftEdits[saved.id] == nil else {
             throw API.Failure(message: "Nothing sent. Check the saved message in Drafts before trying again.")
@@ -238,7 +238,7 @@ extension AppStore {
     private func finishLeaving(_ d: MailDraft, _ exit: DraftExit, body: String?) async {
         draftWork[d.id] = nil
         do {
-            _ = try await API.draftAction(d.id, sign(exit == .send ? "send" : "delete", d, body: body))
+            _ = try await api.draftAction(d.id, sign(exit == .send ? "send" : "delete", d, body: body))
             goneDrafts[d.id] = .now
             draftFates[d.id] = exit == .send ? .sent(d.recipient) : .deleted
             drafts.removeAll { $0.id == d.id }
@@ -266,7 +266,7 @@ extension AppStore {
     /// (Hermes just made it) or any more (sent or deleted since).
     func loadDraft(_ id: String) async {
         guard draft(id) == nil, draftFates[id] == nil, leavingDrafts[id] == nil else { return }
-        guard let state = try? await API.draftState(id) else { return }
+        guard let state = try? await api.draftState(id) else { return }
         switch state {
         case .draft(let d):
             if draft(id) == nil, goneDrafts[id] == nil {

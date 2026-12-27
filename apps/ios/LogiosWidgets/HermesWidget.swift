@@ -24,32 +24,34 @@ struct HermesWidgetList: Codable, Sendable {
     var background: Background?
 }
 
-enum HermesWidgets {
-    private static var listFile: URL { Shared.hermesWidgetsDir.appending(path: "list.json") }
+struct HermesWidgets {
+    private let pairing = Pairing()
+    private var directory: URL { Shared.cache(pairing).appending(path: "hermes-widgets", directoryHint: .isDirectory) }
 
-    static func fetchList(timeout: TimeInterval = 12) async throws -> HermesWidgetList {
-        var req = URLRequest(url: Shared.server.appending(path: "api/widgets"))
-        Pairing.authorize(&req)
+    private var listFile: URL { directory.appending(path: "list.json") }
+
+    func fetchList(timeout: TimeInterval = 12) async throws -> HermesWidgetList {
+        var req = URLRequest(url: pairing.server.appending(path: "api/widgets"))
         req.timeoutInterval = timeout
-        let (data, res) = try await URLSession.shared.data(for: req)
+        let (data, res) = try await pairing.data(for: req)
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let list = try JSONDecoder().decode(HermesWidgetList.self, from: data)
-        save(data, to: listFile)
+        save(try JSONEncoder().encode(list), to: listFile)
         return list
     }
 
-    static func cachedList() -> HermesWidgetList? {
-        guard let data = try? Data(contentsOf: listFile) else { return nil }
+    func cachedList() -> HermesWidgetList? {
+        guard pairing.current, let data = try? Data(contentsOf: listFile) else { return nil }
         return try? JSONDecoder().decode(HermesWidgetList.self, from: data)
     }
 
     /// The list from the board, or the last one it sent.
-    static func list() async -> HermesWidgetList? {
+    func list() async -> HermesWidgetList? {
         if let fresh = try? await fetchList() { return fresh }
         return cachedList()
     }
 
-    static func size(_ family: WidgetFamily) -> String {
+    func size(_ family: WidgetFamily) -> String {
         switch family {
         case .systemMedium: "medium"
         case .systemLarge: "large"
@@ -57,28 +59,28 @@ enum HermesWidgets {
         }
     }
 
-    private static func imageFile(_ id: String, _ size: String, _ scheme: String) -> URL {
-        Shared.hermesWidgetsDir.appending(path: "\(safe(id))-\(size)-\(scheme).png")
+    private func imageFile(_ id: String, _ size: String, _ scheme: String) -> URL {
+        directory.appending(path: "\(safe(id))-\(size)-\(scheme).png")
     }
 
-    private static func versionFile(_ id: String, _ size: String) -> URL {
-        Shared.hermesWidgetsDir.appending(path: "\(safe(id))-\(size).version")
+    private func versionFile(_ id: String, _ size: String) -> URL {
+        directory.appending(path: "\(safe(id))-\(size).version")
     }
 
-    private static func safe(_ id: String) -> String {
+    private func safe(_ id: String) -> String {
         String(id.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
     }
 
-    static func cachedImages(_ id: String, _ family: WidgetFamily) -> (dark: UIImage, light: UIImage?)? {
+    func cachedImages(_ id: String, _ family: WidgetFamily) -> (dark: UIImage, light: UIImage?)? {
         let size = size(family)
-        guard let dark = UIImage(contentsOfFile: imageFile(id, size, "dark").path()) else { return nil }
+        guard pairing.current, let dark = UIImage(contentsOfFile: imageFile(id, size, "dark").path()) else { return nil }
         return (dark, UIImage(contentsOfFile: imageFile(id, size, "light").path()))
     }
 
     /// Downloads both schemes unless the cached pair already has this version.
     /// Returns false when the board couldn't give us a picture (not rendered yet, or offline).
     @discardableResult
-    static func refreshImages(_ item: HermesWidgetList.Item, _ family: WidgetFamily) async -> Bool {
+    func refreshImages(_ item: HermesWidgetList.Item, _ family: WidgetFamily) async -> Bool {
         let size = size(family)
         let cachedVersion = try? String(contentsOf: versionFile(item.id, size), encoding: .utf8)
         if let v = item.version, v == cachedVersion, cachedImages(item.id, family) != nil { return true }
@@ -92,40 +94,36 @@ enum HermesWidgets {
         return true
     }
 
-    private static func fetchImage(_ id: String, _ size: String, _ scheme: String) async -> Data? {
-        var comps = URLComponents(url: Shared.server.appending(path: "api/widgets/\(id)/image"), resolvingAgainstBaseURL: false)
+    private func fetchImage(_ id: String, _ size: String, _ scheme: String) async -> Data? {
+        var comps = URLComponents(url: pairing.server.appending(path: "api/widgets/\(id)/image"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "family", value: size), URLQueryItem(name: "scheme", value: scheme)]
         guard let url = comps?.url else { return nil }
         var req = URLRequest(url: url)
-        Pairing.authorize(&req)
         req.timeoutInterval = 12
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
+        guard let (data, res) = try? await pairing.data(for: req),
               (res as? HTTPURLResponse)?.statusCode == 200,
               UIImage(data: data) != nil
         else { return nil }
         return data
     }
 
-    private static func save(_ data: Data, to url: URL) {
-        try? FileManager.default.createDirectory(at: Shared.hermesWidgetsDir, withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+    private func save(_ data: Data, to url: URL) {
+        guard pairing.current else { return }
+        try? Shared.writeCache(data, to: url)
     }
 
     /// Hands the extension's WidgetKit push token to the board, which pushes when a widget's HTML changes.
-    static func registerPush(token: Data) async {
-        struct Body: Encodable { var token: String; var env: String; var device: String }
-        let device = await MainActor.run { UIDevice.current.name }
-        var req = URLRequest(url: Shared.server.appending(path: "api/push/widgets/register"))
-        Pairing.authorize(&req)
+    func registerPush(token: Data) async {
+        struct Body: Encodable { var token: String; var env: String }
+        var req = URLRequest(url: pairing.server.appending(path: "api/push/widgets/register"))
         req.httpMethod = "POST"
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(Body(
             token: token.map { String(format: "%02x", $0) }.joined(),
-            env: Shared.apnsEnvironment,
-            device: device
+            env: Shared.apnsEnvironment
         ))
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await pairing.data(for: req)
     }
 }
 
@@ -152,7 +150,7 @@ struct HermesWidgetQuery: EntityQuery {
     func defaultResult() async -> HermesWidgetEntity? { await all().first }
 
     private func all() async -> [HermesWidgetEntity] {
-        (await HermesWidgets.list())?.widgets.map { HermesWidgetEntity(id: $0.id, title: $0.title) } ?? []
+        (await HermesWidgets().list())?.widgets.map { HermesWidgetEntity(id: $0.id, title: $0.title) } ?? []
     }
 }
 
@@ -182,11 +180,11 @@ struct HermesEntry: TimelineEntry {
 
 struct HermesProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> HermesEntry {
-        cached(id: HermesWidgets.cachedList()?.widgets.first?.id, context.family) ?? .empty
+        cached(id: HermesWidgets().cachedList()?.widgets.first?.id, context.family) ?? .empty
     }
 
     func snapshot(for configuration: HermesWidgetIntent, in context: Context) async -> HermesEntry {
-        let id = configuration.widget?.id ?? HermesWidgets.cachedList()?.widgets.first?.id
+        let id = configuration.widget?.id ?? HermesWidgets().cachedList()?.widgets.first?.id
         if let e = cached(id: id, context.family) { return e }
         return await fresh(configuration, context.family)
     }
@@ -198,18 +196,19 @@ struct HermesProvider: AppIntentTimelineProvider {
 
     /// Asks the board, falling back to the pictures we kept.
     private func fresh(_ configuration: HermesWidgetIntent, _ family: WidgetFamily) async -> HermesEntry {
-        let list = await HermesWidgets.list()
+        let widgets = HermesWidgets()
+        let list = await widgets.list()
         let id = configuration.widget?.id ?? list?.widgets.first?.id
         guard let id else { return .empty }
         if let item = list?.widgets.first(where: { $0.id == id }) {
-            await HermesWidgets.refreshImages(item, family)
+            await widgets.refreshImages(item, family)
         }
         return cached(id: id, family, list: list) ?? .empty
     }
 
     private func cached(id: String?, _ family: WidgetFamily, list: HermesWidgetList? = nil) -> HermesEntry? {
-        guard let id, let images = HermesWidgets.cachedImages(id, family) else { return nil }
-        let bg = (list ?? HermesWidgets.cachedList())?.background
+        guard let id, let images = HermesWidgets().cachedImages(id, family) else { return nil }
+        let bg = (list ?? HermesWidgets().cachedList())?.background
         return HermesEntry(
             date: .now,
             dark: images.dark,
@@ -225,7 +224,7 @@ struct HermesProvider: AppIntentTimelineProvider {
 struct HermesPushHandler: WidgetPushHandler {
     func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
         let token = pushInfo.token
-        Task { await HermesWidgets.registerPush(token: token) }
+        Task { await HermesWidgets().registerPush(token: token) }
     }
 }
 

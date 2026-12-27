@@ -72,7 +72,7 @@ struct InboxGroupEditor: View {
         Task {
             defer { saving = false }
             do {
-                store.inbox.groups = try await API.saveGroups(updated, previous: previous)
+                store.inbox.groups = try await store.api.saveGroups(updated, previous: previous)
                 if !removing {
                     store.inboxFilter = .group(group.id)
                 } else if store.inboxFilter == .group(group.id) {

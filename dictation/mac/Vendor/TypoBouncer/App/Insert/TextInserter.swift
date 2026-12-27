@@ -1,15 +1,16 @@
 import AppKit
+import Carbon
 
 @MainActor
 final class TextInserter {
     private let capture: any SelectionVerifying
     private let frontmost: () -> pid_t?
-    private let paste: () throws -> Void
+    private let paste: (pid_t) throws -> Void
     private let settleTime: Duration
     private let clipboard: ClipboardGuard
     init(capture: any SelectionVerifying, clipboard: ClipboardGuard = ClipboardGuard(),
          frontmost: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
-         paste: @escaping () throws -> Void = { try TextInserter.postPaste() }, settleTime: Duration = .milliseconds(400)) {
+         paste: @escaping (pid_t) throws -> Void = { try TextInserter.postPaste($0) }, settleTime: Duration = .milliseconds(400)) {
         self.frontmost = frontmost; self.paste = paste; self.settleTime = settleTime
         self.capture = capture
         self.clipboard = clipboard
@@ -28,7 +29,8 @@ final class TextInserter {
         // No suspension between the final focus/clipboard checks and posting the paste.
         guard frontmost() == target.pid else { throw AppFailure.focusChanged }
         guard clipboard.owns(ownership) else { throw AppFailure.clipboardChanged }
-        try paste()
+        guard !IsSecureEventInputEnabled() else { throw AppFailure.secureField }
+        try paste(target.pid)
         // Restore as soon as the exact field replacement is confirmed. Slow apps
         // get the same bounded grace period, and no failure ever retries a paste.
         let clock = ContinuousClock()
@@ -43,12 +45,12 @@ final class TextInserter {
         }
     }
 
-    private static func postPaste() throws {
+    private static func postPaste(_ pid: pid_t) throws {
         guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { throw AppFailure.pasteFailed }
-        down.flags = .maskCommand; up.flags = .maskCommand
-        down.post(tap: .cghidEventTap); up.post(tap: .cghidEventTap)
+        down.flags = .maskCommand; up.flags = []
+        down.postToPid(pid); up.postToPid(pid)
     }
 
 }

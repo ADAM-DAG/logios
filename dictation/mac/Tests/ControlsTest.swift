@@ -289,6 +289,14 @@ struct Check {
     precondition(WritingStyle.atCaret("Next", after: " ") == "Next")
     precondition(WritingStyle.atCaret(", next", after: "e") == ", next")
     precondition(WritingStyle.atCaret("Next", after: nil) == "Next")
+    precondition(!Insertion.Target(readFocus: false).matches(nil))
+    precondition(Insertion.safeForAutomaticInsertion("A\nB", appID: "com.apple.TextEdit"))
+    precondition(Insertion.safeForAutomaticInsertion("plain", appID: "com.apple.Terminal"))
+    for text in ["a\r", "a\nb", "a\tb", "a\u{2028}b", "a\u{1b}b"] {
+      precondition(!Insertion.safeForAutomaticInsertion(text, appID: "com.apple.Terminal"))
+    }
+    precondition(!Insertion.safeForAutomaticInsertion("x\u{0}y", appID: nil))
+    precondition(!Insertion.safeForAutomaticInsertion("x\u{1b}y", appID: "com.apple.TextEdit"))
     let (press, release) = Insertion.pasteEvents()!
     precondition(press.type == .keyDown && press.flags.contains(.maskCommand))
     precondition(release.type == .keyUp && !release.flags.contains(.maskCommand))
@@ -313,9 +321,16 @@ struct Check {
     board.clearContents()
     board.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
     precondition(Insertion.snapshot(board) == nil)
+    for type in ["com.apple.pasteboard.promised-file-url", "org.nspasteboard.TransientType", "com.password.manager"] {
+      board.clearContents()
+      board.setData(Data(), forType: .init(type))
+      precondition(Insertion.snapshot(board) == nil)
+    }
     let c = Connection(
       endpoint: URL(string: "https://example.invalid/transcribe")!, token: "test",
       certificate: Data())
+    precondition(c.identifier != Connection(endpoint: c.endpoint, token: "other", certificate: Data()).identifier)
+    precondition(c.identifier != Connection(endpoint: c.endpoint, token: c.token, certificate: Data([1])).identifier)
     let req = c.request(Data("fixture".utf8), language: "nl", clean: false, accurate: true)
     let body = String(decoding: req.httpBody!, as: UTF8.self)
     precondition(body.contains("name=\"language\"\r\n\r\nnl"))

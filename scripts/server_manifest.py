@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
-import subprocess
+from check_publication import checked_files
 
 root = Path(__file__).resolve().parents[1]
 paths = [
@@ -21,6 +21,7 @@ paths = [
     "backend/Cargo.toml",
     "backend/Cargo.lock",
     "backend/build.rs",
+    "scripts/rust_beta.py",
     "backend/src",
     "src",
     "server/catalog.json",
@@ -28,14 +29,12 @@ paths = [
     "deploy",
     "installer",
 ]
-files = subprocess.check_output(["git", "ls-files", "-z", "--", *paths], cwd=root)
 entries = []
-for name in sorted(files.decode().split("\0")):
-    if not name or name == "installer/server.sha256":
+for name, data in checked_files(root, paths):
+    if name == "installer/server.sha256":
         continue
     path = root / name
     if path.is_symlink() or path.resolve() != path:
         raise SystemExit("Unexpected symlink: " + name)
-    data = subprocess.check_output(["git", "show", ":" + name], cwd=root)
     entries.append(sha256(data).hexdigest() + "  " + name + "\n")
 (root / "installer/server.sha256").write_text("".join(entries))

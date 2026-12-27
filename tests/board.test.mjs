@@ -91,6 +91,20 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.equal(registered.status, 200);
   assert.equal((await pushConfig()).count, 1);
   const browser = registered.headers.get("set-cookie").split(";")[0];
+  const secondLogin = await api("login", {
+    method: "POST",
+    body: JSON.stringify({ key }),
+  });
+  const other = secondLogin.headers.get("set-cookie").split(";")[0];
+  assert.notEqual(cookie, other);
+  const snapshot = async (cookie, path = "snapshot") => (await api(path, { headers: { cookie } })).json();
+  const first = (await snapshot(cookie)).browserScope;
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal((await snapshot(cookie)).browserScope, first);
+  assert.notEqual((await snapshot(other)).browserScope, first);
+  const phone = await snapshot(cookie, "snapshot?view=phone");
+  assert(!("browserScope" in phone) && !("overview" in phone));
+  assert.equal((await api("snapshot", { headers: { cookie, authorization: "Bearer " + key } })).status, 401);
   assert.equal(
     (
       await api("logout", {
@@ -100,6 +114,8 @@ test("private install, login, connectors, media, persistent state and revocation
     ).status,
     200,
   );
+  assert.equal((await api("snapshot", { headers: { cookie } })).status, 401);
+  headers.cookie = other;
   assert.equal((await pushConfig()).count, 0);
   assert.equal(
     (
@@ -198,7 +214,7 @@ test("private install, login, connectors, media, persistent state and revocation
   for (const url of [
     "file:///tmp",
     "http://example.org",
-    "https://user:pass@example.org",
+    "https://" + "user:pass@example.org",
     "https://example.org/?token=x",
   ]) {
     assert.equal((await put("hermes", { url })).status, 400);

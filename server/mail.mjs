@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { state, persist, read } from "./state.mjs";
 
@@ -20,6 +20,54 @@ export const accountId = ({ host, user }) =>
 export function accounts() {
   return state.accounts ?? (state.plugins.mail ? [state.plugins.mail] : []);
 }
+// The legacy preview has no one-time chat approval workflow. Direct AI
+// actions require explicit grants for both the capability and the account.
+export function mailAllowed(id, draft) {
+  const account = accounts().find((a) => accountId(a) === id);
+  return !!account && (!account.google || account.googleAI === true) &&
+    state.access?.read === "allow" && (!draft || state.access?.draft === "allow") &&
+    state.access?.["account-" + id] === "allow";
+}
+
+export function attachMailAccess(app) {
+  function policy() {
+    const entries = [
+      { key: "read", label: "Read mail" },
+      { key: "draft", label: "Write reply drafts" },
+      ...accounts().map(a => ({
+        key: "account-" + accountId(a), label: a.user, locked: !!a.google && a.googleAI !== true,
+      })),
+    ].map(e => {
+      const mode = state.access?.[e.key];
+      return { ...e, mode: e.locked ? "block" : mode === undefined ? "ask" :
+        ["ask", "allow"].includes(mode) ? mode : "block" };
+    });
+    return { entries, revision: state.accessRevision ?? null, directMailOnly: true };
+  }
+  app.get("/api/chat/access", c => c.json(policy()));
+  app.put("/api/chat/access", async c => {
+    const { key, mode, revision } = await c.req.json();
+    const current = policy();
+    if (revision !== current.revision || !["allow", "ask", "block"].includes(mode) ||
+        !current.entries.some(e => e.key === key && !e.locked))
+      return c.json({ error: "Reload chat access and try again." }, 409);
+    state.access ??= {};
+    state.access[key] = mode;
+    state.accessRevision = randomUUID();
+    if (mode !== "allow") {
+      if (key.startsWith("account-")) delete state.mailRules?.[key.slice(8)];
+      else delete state.mailRules;
+    }
+    persist();
+    return c.json(policy());
+  });
+}
+
+export function needsMac(d) {
+  return !!(d && (d.doc || d.html || d.formatting || d.files?.length || d.attachments ||
+    d.cc?.length || d.bcc?.length || /[,;]/.test(d.to)));
+}
+
 export async function collect(list = accounts(), fetchInbox = inbox) {
   const replies = await Promise.allSettled(list.map(fetchInbox));
   const mailboxes = list.map((account, i) => ({
@@ -106,6 +154,9 @@ export function disconnectMail(id) {
   const existing = accounts();
   if (!existing.some((a) => accountId(a) === id)) return false;
   state.accounts = existing.filter((a) => accountId(a) !== id);
+  delete state.access?.["account-" + id];
+  delete state.mailRules?.[id];
+  state.accessRevision = randomUUID();
   delete state.plugins.mail;
   state.digest = null;
   persist();

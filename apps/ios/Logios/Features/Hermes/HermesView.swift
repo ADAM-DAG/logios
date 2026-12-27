@@ -438,7 +438,7 @@ private struct HermesReply: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .containerShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+            Button("Copy", systemImage: "doc.on.doc") { LocalClipboard.copy(message.text) }
         }
     }
 }

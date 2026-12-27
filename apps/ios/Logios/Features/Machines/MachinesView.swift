@@ -387,7 +387,7 @@ private struct OtherDevices: View {
                 }
                 .padding(.horizontal, 18).frame(minHeight: 50)
                 .contextMenu {
-                    Button("Copy IP", systemImage: "doc.on.doc") { UIPasteboard.general.string = m.ip }
+                    Button("Copy IP", systemImage: "doc.on.doc") { LocalClipboard.copy(m.ip) }
                 }
             }
             Spacer().frame(height: 8)
@@ -422,7 +422,7 @@ struct MachineDetail: View {
                             Text(m.ip).monospacedDigit().textSelection(.enabled)
                         }
                         .contextMenu {
-                            Button("Copy Address", systemImage: "doc.on.doc") { UIPasteboard.general.string = m.ip }
+                            Button("Copy Address", systemImage: "doc.on.doc") { LocalClipboard.copy(m.ip) }
                         }
                         if let dns = m.dns { LabeledContent("Name") { Text(dns).textSelection(.enabled) } }
                         if let v = m.tailscale { LabeledContent("Version", value: v) }
@@ -447,7 +447,7 @@ struct MachineDetail: View {
                     }
                     Section {
                         Button("Copy Address", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = m.ip
+                            LocalClipboard.copy(m.ip)
                             Haptics.success()
                             store.show("Address copied")
                         }

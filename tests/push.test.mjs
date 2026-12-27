@@ -38,6 +38,7 @@ test("push alerts, widget refreshes and live replies use separate Apple topics",
     { mode: 0o600 },
   );
   const { state, save } = await import("../server/state.mjs");
+  save("owner", randomBytes(32).toString("hex"));
   save("apns.json", {
     team: "test",
     keyId: "test",
@@ -94,5 +95,11 @@ test("push alerts, widget refreshes and live replies use separate Apple topics",
   assert.equal(requests[3].host, "https://api.push.apple.com");
   assert.equal(requests[1].payload.aps["content-changed"], true);
   assert.equal(requests[2].payload.aps.event, "end");
-  assert.equal(requests[2].payload.aps["content-state"].preview, "Finished");
+  assert.equal(requests[2].payload.aps["content-state"].preview, "");
+  assert(!JSON.stringify(requests).includes("Finished"));
+  save("owner", randomBytes(32).toString("hex"));
+  assert.equal(await broadcast("After key rotation"), 0);
+  await pushWidgets();
+  await activity(state.devices[0], { done: true });
+  assert.equal(requests.length, 4);
 });

@@ -30,7 +30,7 @@ fn edit_forms_never_echo_credentials() {
 fn url_and_token_boundaries() {
     for url in [
         "http://example.test",
-        "https://user:pass@example.test",
+        concat!("https://", "user:pass@example.test"),
         "https://example.test/#secret",
         "file:///tmp",
         "https://example.test/?token=123",

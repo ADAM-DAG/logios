@@ -29,12 +29,14 @@ private struct MailWeb: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.dataDetectorTypes = [.link]
         config.userContentController.addUserScript(
             WKUserScript(source: Self.fit, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
 
         let web = WKWebView(frame: .zero, configuration: config)
+        web.allowsLinkPreview = false
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
@@ -59,6 +61,7 @@ private struct MailWeb: UIViewRepresentable {
     static func page(_ body: String) -> String {
         """
         <!doctype html><html><head><meta charset="utf-8">
+        \(ConnectionPolicy.contentPolicy)
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light only">
         <style>
@@ -126,12 +129,13 @@ private struct MailWeb: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            if action.navigationType == .linkActivated, let url = action.request.url {
+            guard let url = action.request.url else { return .cancel }
+            if action.navigationType == .linkActivated, ConnectionPolicy.externalLink(url) {
                 Haptics.tap()
                 await UIApplication.shared.open(url)
                 return .cancel
             }
-            return .allow
+            return action.targetFrame?.isMainFrame == true && url.absoluteString == "about:blank" ? .allow : .cancel
         }
     }
 }

@@ -1,7 +1,10 @@
 import { Check, Copy } from "lucide-react";
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { HtmlFrame, IconButton, Spinner } from "@/ui";
+import { IconButton, Spinner } from "@/ui";
+import { imageSource, webLink } from "./media";
+
+const HtmlFrame = lazy(() => import("@/ui/HtmlFrame"));
 
 /**
  * A small, safe Markdown renderer for Hermes replies. No dependencies and no
@@ -14,7 +17,7 @@ import { HtmlFrame, IconButton, Spinner } from "@/ui";
  *
  * Rich parts (see "Rich messages" in DESIGN.md): a `MEDIA:<path or url>` line
  * or a Markdown image `![alt](src)` shows the image; a fenced block marked
- * `html-render` is rendered in a sandboxed frame once it is complete.
+ * `html-render` renders as static text and layout once complete.
  */
 
 /* ---------------- Blocks ---------------- */
@@ -238,6 +241,7 @@ const alnum = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
 const space = (c: string | undefined) => c === undefined || /\s/.test(c);
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
+  if (!webLink(href) && !/^mailto:[^\s?@]+@[^\s?@]+$/i.test(href)) return <>{children}</>;
   return (
     <a
       href={href}
@@ -407,54 +411,26 @@ function parseInline(src: string, open: boolean, key = "i"): ReactNode[] {
 
 /* ---------------- Rich parts ---------------- */
 
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i;
-
-/** Where the browser can load a `MEDIA:` reference from, or null if it can't. */
-export function mediaUrl(ref: string): string | null {
-  const r = ref.trim().replace(/^file:\/\//, "").replace(/^["'`]|["'`]$/g, "");
-  if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(r)) return r;
-  if (r.startsWith("/api/media/")) return r;
-  if (/^https:\/\//i.test(r)) return r;
-  if (r.startsWith("/") && IMAGE_EXT.test(r)) return `/api/media/file?path=${encodeURIComponent(r)}`;
-  return null;
-}
-
-/** An image in a message. Opens full size; says so plainly when it can't load. */
+/** Embedded images stay local. Remote media requires a deliberate visit. */
 export function ChatImage({ src, alt }: { src: string; alt?: string }) {
-  const url = mediaUrl(src);
+  const url = imageSource(src);
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  if (!url || failed) {
-    const name = src.split(/[\\/]/).pop() || src;
-    return (
-      <span className="block text-xs text-t3" data-media-missing>
-        {url ? "Image not available" : `Attachment ${name.slice(0, 60)}`}
-      </span>
-    );
+  if (url?.kind === "link") {
+    return <Link href={url.href}>{alt || "Open image"} · {url.host}</Link>;
   }
-  const img = (
-    <img
-      src={url}
-      alt={alt ?? ""}
-      loading="lazy"
-      decoding="async"
-      onLoad={() => setLoaded(true)}
-      onError={() => setFailed(true)}
-      className={cn(
-        "block h-auto max-h-[560px] w-auto max-w-full rounded-lg border border-line transition-opacity duration-200",
-        loaded ? "opacity-100" : "min-h-24 opacity-0",
-      )}
-    />
-  );
+  if (!url || failed) {
+    return <span className="block text-xs text-t3" data-media-missing>Image not available</span>;
+  }
   return (
     <span className="block w-fit max-w-full" data-media>
-      {url.startsWith("data:") ? (
-        img
-      ) : (
-        <a href={url} target="_blank" rel="noreferrer" aria-label={alt || "Open image"} className="block rounded-lg">
-          {img}
-        </a>
-      )}
+      <img
+        src={url.href}
+        alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="block h-auto max-h-[560px] w-auto max-w-full rounded-lg border border-line"
+      />
     </span>
   );
 }
@@ -470,7 +446,9 @@ function HtmlBlock({ html, done }: { html: string; done: boolean }) {
   }
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-card" data-md="html">
-      <HtmlFrame html={html} title="HTML from chat" pad={12} maxHeight={640} />
+      <Suspense fallback={<Spinner size={11} />}>
+        <HtmlFrame html={html} title="HTML from chat" pad={12} maxHeight={640} />
+      </Suspense>
     </div>
   );
 }

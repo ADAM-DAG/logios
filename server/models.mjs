@@ -82,12 +82,14 @@ export function modelOptions(services) {
 
 // Never retry a private request with a different provider.
 export async function resolveModel(task, override) {
-  const choice = override || state.routes?.[task];
+  const configured = state.routes?.[task];
+  if (task === "vision" && override && override !== configured) throw Error("Photo destination changed");
+  const choice = override || configured;
   if (choice === "off") throw Error("Choose a model in AI defaults.");
   const connected = providers.map((id) => config(id));
   if (choice && !provider(choice)) throw Error("Unknown model");
   const services = choice ? [await inspect(provider(choice))] : await catalog();
-  if (providers.some((id, i) => config(id) !== connected[i]))
+  if (state.routes?.[task] !== configured || providers.some((id, i) => config(id) !== connected[i]))
     throw Error("Connection changed");
   const { models, routes } = modelOptions(services);
   const selected = choice || routes[task];

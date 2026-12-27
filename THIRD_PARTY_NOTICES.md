@@ -1,5 +1,13 @@
 # Third-party notices
 
+## Mac proofreading
+
+The combined Mac application includes selected components of Typo Bouncer,
+copyright (c) 2026 Adam Daghmah. Its MIT license is included in the source
+at dictation/mac/Vendor/TypoBouncer/LICENSE and in the combined app as
+“Typo Bouncer license.txt”. The source directory records the base revision
+and local changes.
+
 ## Provider icons
 
 The dashboard and iOS app use provider marks from Lobe Icons
