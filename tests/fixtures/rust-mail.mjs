@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fixtureBoard } from "./rust-board.mjs";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -48,6 +50,8 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries, re
     }, "PUT");
     assert.equal(response.status, 200, "Connect both TLS services");
   }
+  const stored = JSON.parse(readFileSync(join(dir,"settings.json")));
+  assert(stored.accounts.every(a=>a.mailPasswordV1 && a.smtp.mailPasswordV1 && !a.secret && !a.smtp.password));
   if (process.env.LOGIOS_MAIL_DESK) {
     await mailDesk(base,run,call,commands,deliveries,fixture,advance,recipients);
     return;

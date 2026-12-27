@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { createPrivateKey } from "node:crypto";
 import { home, save } from "./state.mjs";
 
+import { protect } from "./mail-credentials.mjs";
+
 const [name] = process.argv.slice(2);
 try {
   const data = readFileSync(0);
@@ -21,6 +23,7 @@ try {
       )
     )
       throw Error();
+    if (name === "smtp.json") protect(settings, "password");
     save(name, settings);
   }
 } catch {

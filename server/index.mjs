@@ -32,6 +32,9 @@ import { attach, complete } from "./chat.mjs";
 import { attachWebPush, forgetBrowser } from "./web-push.mjs";
 import { registerPush, notify, broadcast, hasAlerts } from "./push.mjs";
 
+import { migrateMail } from "./mail-credentials.mjs";
+
+migrateMail();
 if (!read("owner", null)) save("owner", randomKey());
 const app = new Hono();
 const equals = (a, b) =>

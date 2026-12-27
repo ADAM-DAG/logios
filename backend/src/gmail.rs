@@ -2,10 +2,7 @@
 //! The browser sees the authorization URL only. Provider endpoints are constants,
 //! never values from imported credentials or a model response.
 use super::*;
-use ring::{
-    aead, digest,
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::digest;
 use services::read_json;
 
 const AUTH: &str = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -40,44 +37,9 @@ fn endpoint(path: &str) -> Result<String> {
     }
     Ok(path.to_string())
 }
-fn key(a: &App, create: bool) -> Result<aead::LessSafeKey> {
-    let file = "gmail-key.json";
-    let mut stored = a.disk.read(file)?;
-    if create && stored.is_null() {
-        stored = json!(random());
-        a.disk.save(file, &stored)?;
-    }
-    let k = aead::UnboundKey::new(&aead::AES_256_GCM, &hex::decode(st(&stored))?)
-        .map_err(|_| anyhow::anyhow!("key"))?;
-    Ok(aead::LessSafeKey::new(k))
-}
-fn seal(a: &App, user: &str, value: &V) -> Result<String> {
-    let mut nonce = [0u8; 12];
-    SystemRandom::new()
-        .fill(&mut nonce)
-        .map_err(|_| anyhow::anyhow!("nonce"))?;
-    let mut buf = serde_json::to_vec(value)?;
-    key(a, true)?
-        .seal_in_place_append_tag(
-            aead::Nonce::assume_unique_for_key(nonce),
-            aead::Aad::from(user.as_bytes()),
-            &mut buf,
-        )
-        .map_err(|_| anyhow::anyhow!("seal"))?;
-    Ok(B64.encode([nonce.as_slice(), buf.as_slice()].concat()))
-}
+const KEY: &str = "gmail-key.json";
 fn open(a: &App, acc: &V) -> Result<V> {
-    let mut buf = B64.decode(st(&acc["google"]))?;
-    ensure!(buf.len() > 28);
-    let (nonce, data) = buf.split_at_mut(12);
-    let bytes = key(a, false)?
-        .open_in_place(
-            aead::Nonce::assume_unique_for_key(nonce.try_into()?),
-            aead::Aad::from(st(&acc["user"]).as_bytes()),
-            data,
-        )
-        .map_err(|_| anyhow::anyhow!("credential unavailable"))?;
-    Ok(serde_json::from_slice(bytes)?)
+    mail_credentials::open(&a.disk, KEY, st(&acc["user"]), st(&acc["google"]))
 }
 
 pub(crate) async fn api(a: &App, i: &Input, op: &str) -> Result<Response> {
@@ -237,7 +199,12 @@ async fn finish(a: &App, p: Pending, code: &str) -> Result<()> {
             "You chose a different Google account. Check the address and retry.",
         );
     }
-    let blob = seal(a, user, &json!({"client":p.client,"refresh":refresh}))?;
+    let blob = mail_credentials::seal(
+        &a.disk,
+        KEY,
+        user,
+        &json!({"client":p.client,"refresh":refresh}),
+    )?;
     let mut acc = json!({"host":"imap.gmail.com","user":user,"label":if p.label.is_empty(){user}else{&p.label},"google":blob,"googleAI":p.ai});
     if p.write {
         acc["smtp"] = json!({"from":user,"gmail":true});

@@ -32,8 +32,9 @@ pub fn valid(s: &str) -> bool {
     matches_re(r"^[^\s,;<>@]+@[^\s,;<>@]+$", s)
 }
 type Imap = async_imap::Session<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>;
-async fn login(v: &V) -> Result<Imap> {
+async fn login(a: &App, v: &V) -> Result<Imap> {
     let host = st(&v["host"]);
+    let password = mail_credentials::password(&a.disk, v, "secret")?;
     let user = st(&v["user"]);
     // Use the same TLS provider as the HTTPS and SMTP clients.
     #[allow(
@@ -61,7 +62,7 @@ async fn login(v: &V) -> Result<Imap> {
     let mut client = async_imap::Client::new(conn);
     client.read_response().await?.context("IMAP greeting")?;
     let session = client
-        .login(user, st(&v["secret"]))
+        .login(user, &password)
         .await
         .map_err(|_| anyhow::anyhow!("IMAP authentication"))?;
     Ok(session)
@@ -101,7 +102,7 @@ async fn fetch(a: &App, v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
     }
     let host = st(&v["host"]);
     let user = st(&v["user"]);
-    let mut session = login(v).await?;
+    let mut session = login(a, v).await?;
     let name = if sent {
         folder_name(&mut session, true).await?
     } else {
@@ -245,14 +246,14 @@ pub async fn collect(a: &App, d: &V) -> (Vec<V>, Vec<V>) {
     rows.sort_by_key(|r| std::cmp::Reverse(r["receivedAt"].as_i64()));
     (boxes, rows)
 }
-fn transport(s: &V) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
+fn transport(a: &App, s: &V) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
     let smtp = AsyncSmtpTransport::<Tokio1Executor>::relay(st(&s["host"]))?;
     #[cfg(test)]
     let smtp = crate::tests::smtp(smtp, st(&s["host"]))?;
     Ok(smtp
         .credentials(Credentials::new(
             st(&s["user"]).into(),
-            st(&s["password"]).into(),
+            mail_credentials::password(&a.disk, s, "password")?,
         ))
         .timeout(Some(Duration::from_secs(10)))
         .build())
@@ -308,6 +309,7 @@ pub async fn connect(a: &App, v: &V) -> Result<Response> {
             "from": user,
         });
     }
+    mail_credentials::protect_account(&a.disk, &mut s)?;
     // A user-initiated retry should never replay a cached failure.
     if inbox(a, &s, true).await.is_err() {
         return fail(
@@ -316,7 +318,7 @@ pub async fn connect(a: &App, v: &V) -> Result<Response> {
         );
     }
     if s["smtp"].is_object()
-        && !transport(&s["smtp"])?
+        && !transport(a, &s["smtp"])?
             .test_connection()
             .await
             .unwrap_or(false)
@@ -464,7 +466,7 @@ async fn deliver(
         let acc = account(&a.data(), st(&draft["account"]))?;
         gmail::send(a, &acc, message).await
     } else {
-        transport(&smtp)?
+        transport(a, &smtp)?
             .send(message)
             .await
             .map(|_| ())
@@ -852,7 +854,7 @@ async fn approve(a: &App, i: &Input) -> Result<Response> {
                     )[..32]
         );
         let result = tokio::time::timeout(Duration::from_secs(20), async {
-            let mut session = login(&acc).await?;
+            let mut session = login(a, &acc).await?;
             let trash = folder_name(&mut session, false).await?;
             let folder = session.select("INBOX").await?;
             ensure!(folder.uid_validity == Some(validity));

@@ -358,7 +358,7 @@ pub(super) async fn incoming(a: &App, i: &Input, account_id: &str, id: &str) -> 
             && validity > 0
             && id.strip_prefix(if sent { "sent-" } else { "" }) == Some(&key[..32])
     );
-    let mut session = login(&acc).await?;
+    let mut session = login(a, &acc).await?;
     let folder = if sent {
         folder_name(&mut session, true).await?
     } else {

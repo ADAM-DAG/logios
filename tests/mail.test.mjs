@@ -177,6 +177,8 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
       { host: "127.0.0.1", user, secret: randomUUID() },
     );
   }
+  const stored = JSON.parse(readFileSync(join(dir,"settings.json")));
+  assert(stored.accounts.every(a=>a.mailPasswordV1 && a.smtp.mailPasswordV1 && !a.secret && !a.smtp.password));
   const { rows, mailboxes } = await collect();
   assert.equal(rows.length, 2);
   assert.notEqual(rows[0].id, rows[1].id);

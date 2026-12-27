@@ -31,6 +31,7 @@ mod cli;
 mod history;
 mod import;
 mod mail;
+mod mail_credentials;
 mod overview;
 mod push;
 mod server_setup;
@@ -503,6 +504,11 @@ async fn execute(cmd: String) -> Result<()> {
         data.is_object() && data["plugins"].is_object(),
         "Invalid profile"
     );
+    if bound.is_some() {
+        mail_credentials::migrate(&disk, &mut data).context(
+            "Cannot unlock mail credentials. Check the private profile and mail-key.json",
+        )?;
+    }
     let origin = env::var("LOGIOS_ORIGIN").ok().filter(|s| !s.is_empty());
     if let Some(ref address) = origin {
         let u = Url::parse(address)?;

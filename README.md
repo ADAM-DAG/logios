@@ -312,7 +312,11 @@ Omit `--ssh user@server` when Docker runs on the backup host. For a named instan
 
 #### Privacy and refresh
 
-Enter tokens only in the credential field. Editing a connection requires re-entering any token you wish to use. The private server settings file contains credentials in plaintext. Keep backups private. The board reuses Enkrio and GitHub results for two minutes and other connection results for 20 seconds. Refresh on Home or in Services to check immediately. Daily briefings include counts and service health. The dashboard excludes task descriptions, pull request bodies and unrelated device attributes.
+Enter tokens only in the credential field. Editing a connection requires re-entering any token you wish to use. The dashboard encrypts saved IMAP and SMTP passwords using AES-256-GCM. It converts existing mailbox passwords on startup and encrypts newly provisioned SMTP passwords. Keep the owner-only `mail-key.json` with the profile when restoring or moving it. If the key is missing, restore the matching key from backup before restarting. The separate `gmail-key.json` protects Google grants.
+
+Encryption protects a copy of the settings file alone. Anyone with the entire profile, including its keys, can read the credentials. Other service tokens, older backups and original provisioning files may still contain plaintext secrets. Use private, encrypted backups and avoid opening the upgraded profile with older builds.
+
+The board reuses Enkrio and GitHub results for two minutes and other connection results for 20 seconds. Refresh on Home or in Services to check immediately. Daily briefings include counts and service health. The dashboard excludes task descriptions, pull request bodies and unrelated device attributes.
 
 ## Optional host reports
 
