@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 
-from . import ROOT, settings
+from . import ROOT, native_binary, settings
 from .remote import ssh_base, validate_host
 
 
@@ -47,7 +47,7 @@ def command(args):
             raise ValueError()
         env.setdefault("LOGIOS_HOME", str(Path.home() / ".local/share/logios-preview"))
         env["PORT"] = str(args.port or os.getenv("LOGIOS_PORT", "8787"))
-        return ["node", "server/service-client.mjs", *opts], env
+        return [native_binary(), "service-client", *opts], env
     if args.port:
         raise ValueError()
     project = "logios"
@@ -64,8 +64,8 @@ def command(args):
         "exec",
         "-i",
         project + "-board-1",
-        "node",
-        "server/service-client.mjs",
+        "logios",
+        "service-client",
         *opts,
     ]
     if args.ssh:

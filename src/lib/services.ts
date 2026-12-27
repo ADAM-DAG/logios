@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Network,
 } from "lucide-react";
+export const macApp = import.meta.env.MODE === "mac-beta" && navigator.userAgent.includes("LogiosMac/1");
 export const linuxBeta = import.meta.env.MODE === "linux-beta";
 export const dashboardBeta = linuxBeta || import.meta.env.MODE === "mac-beta";
 export const icons: Record<string, typeof Mail> = {
@@ -28,6 +29,7 @@ export const icons: Record<string, typeof Mail> = {
   vikunja: ListChecks,
   homeassistant: House,
   hermes: MessageCircle,
+  chatgpt: MessageCircle,
   ollama: Boxes,
   compatible: Boxes,
   n8n: Network,

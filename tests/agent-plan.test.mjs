@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  tools,
+  currentPlan,
+  chooseTool,
+  withoutServer,
+  prepare,
+  instructions,
+  emptyPlan,
+} from "../src/app/agentPlan.ts";
+
+const forms = JSON.parse(
+  readFileSync(new URL("../server/catalog.json", import.meta.url)),
+);
+const catalog = tools([
+  ...Object.entries(forms).map(([id, form]) => ({ id, form, name: form.name })),
+  ...["hermes", "ollama", "compatible", "n8n", "speech", "mail"].map((id) => ({
+    id,
+    name: id[0].toUpperCase() + id.slice(1),
+  })),
+  { id: "custom-example", name: "Private saved card", detail: "Account name" },
+]);
+const prompt = (values) => {
+  const plan = { ...emptyPlan, server: true, ...values };
+  return instructions(plan, prepare(plan, catalog), "55555");
+};
+
+test("Plan only installable profiles and deduplicate the AI stack per machine", () => {
+  const choices = Object.fromEntries(catalog.map((t) => [t.id, "ssh"]));
+  const result = prompt({ choices, host: "home-server", starter: true });
+  const commands = result
+    .split("\n")
+    .filter((line) => line.startsWith("python3 logios.py agent plan"));
+  assert.equal(commands.length, 1);
+  assert.match(
+    commands[0],
+    /--ssh home-server --services .* --starter-models$/,
+  );
+  assert.deepEqual(
+    commands[0].split("--services ")[1].split(" ")[0].split(",").sort(),
+    [
+      "ai",
+      "automation",
+      "gitea",
+      "homeassistant",
+      "kuma",
+      "restic",
+      "vikunja",
+      "voice",
+    ],
+  );
+  assert.doesNotMatch(
+    result,
+    /Private saved card|Account name|GitHub|Enkrio|Proxmox VE/,
+  );
+});
+
+test("Never silently change hosts or include deselected answers", () => {
+  const choices = { kuma: "ssh", gitea: "mac" };
+  for (const host of [
+    "",
+    "-o",
+    "ssh://example.org",
+    "user:password@server",
+    "server name",
+  ])
+    assert.equal(prompt({ choices, host }), "");
+  assert.equal(prompt({ choices: {} }), "");
+  const existing = prompt({
+    choices: {
+      github: "existing",
+      mail: "read",
+      writing: "apple",
+      speech: "local",
+    },
+    host: "old-host",
+    starter: true,
+  });
+  assert.match(existing, /Apple Intelligence/);
+  assert.match(existing, /Read-only inbox/);
+  assert.match(existing, /Whisper/);
+  assert.doesNotMatch(existing, /old-host|--ssh|agent plan|--starter-models/);
+});
+
+test("Leaving the server clears installs without scheduling local replacements", () => {
+  const plan = {
+    server: true,
+    host: "home-server",
+    starter: true,
+    choices: { ollama: "ssh", speech: "ssh", gitea: "mac", github: "existing" },
+  };
+  const local = withoutServer(plan, catalog);
+  assert.equal(local.host, "");
+  assert.equal(local.server, false);
+  assert.equal(local.starter, false);
+  assert.equal(local.choices.speech, "existing");
+  assert.deepEqual(prepare(local, catalog).targets, [
+    { target: "mac", services: ["gitea"] },
+  ]);
+  assert.equal(prompt({ ...plan, server: false }), "");
+  assert.doesNotMatch(prompt(local), /home-server|--ssh|--starter-models/);
+});
+
+test("Choosing a chat model includes its connection without scheduling a download", () => {
+  const plan = { ...emptyPlan, choices: { models: "ollama" } };
+  const result = prepare(plan, catalog);
+  assert.deepEqual(
+    result.selected.map((t) => t.id),
+    ["models", "ollama"],
+  );
+  assert.deepEqual(result.targets, []);
+  assert.deepEqual(
+    prepare({ ...plan, choices: { models: "chat" } }, catalog).selected.map(
+      (t) => t.id,
+    ),
+    ["models"],
+  );
+});
+
+test("Email and chat can share or split providers without adding installations", () => {
+  const plan = { ...emptyPlan, choices: { models: "hermes", email: "ollama" } };
+  const result = prompt(plan);
+  assert.match(result, /AI chat · Hermes/);
+  assert.match(result, /Email AI · Ollama/);
+  assert.match(result, /Mail · Read-only inbox/);
+  assert.doesNotMatch(result, /--services/);
+  const external = chooseTool(plan, catalog, "email", "compatible");
+  assert.match(prompt(external), /Email AI · OpenAI-compatible/);
+  assert.doesNotMatch(prompt(external), /Ollama/);
+  const shared = chooseTool(plan, catalog, "email", "hermes");
+  assert.equal(
+    prepare(shared, catalog).selected.filter((t) => t.id === "hermes").length,
+    1,
+  );
+  assert.match(prompt(shared), /tools disabled/);
+  const withoutMail = chooseTool(shared, catalog, "mail");
+  assert.match(prompt(withoutMail), /AI chat · Hermes/);
+  assert.doesNotMatch(prompt(withoutMail), /Email AI|Mail ·/);
+  assert.doesNotMatch(prompt(chooseTool(plan, catalog, "ollama")), /Ollama/);
+});
+
+test("Reuse only the provider from each active task", () => {
+  const plan = currentPlan({
+    routes: { chat: "hermes", mail: "local:private-model", vision: "off" },
+  });
+  assert.deepEqual(plan.choices, { models: "hermes", email: "ollama" });
+  assert.doesNotMatch(prompt(plan), /private-model|--services/);
+  assert.deepEqual(
+    currentPlan({ routes: { chat: "off", mail: "compatible:other" } }).choices,
+    { email: "compatible" },
+  );
+});
+
+test("Only explicitly selected tasks mention ChatGPT in the handoff", () => {
+  const local = {
+    ...emptyPlan,
+    choices: { models: "hermes", email: "ollama" },
+  };
+  assert.doesNotMatch(prompt(local), /ChatGPT/);
+  const split = chooseTool(local, catalog, "email", "chatgpt");
+  assert.match(prompt(split), /Email AI · ChatGPT plan/);
+  assert.match(prompt(split), /AI chat · Hermes/);
+  assert.match(prompt(split), /privately in AI defaults/);
+  assert.doesNotMatch(prompt(split), /--services|Ollama/);
+  assert.deepEqual(
+    currentPlan({ routes: { chat: "hermes", mail: "chatgpt:account:model" } })
+      .choices,
+    split.choices,
+  );
+});

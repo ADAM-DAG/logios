@@ -205,7 +205,10 @@ class PlanTests(unittest.TestCase):
         self.assertIn("StrictHostKeyChecking=yes", opts)
         self.assertIn("BatchMode=yes", opts)
         with zipfile.ZipFile(io.BytesIO(remote.bundle())) as z:
-            self.assertIn("server/index.mjs", z.namelist())
+            self.assertIn("backend/src/main.rs", z.namelist())
+            self.assertIn("backend/Cargo.lock", z.namelist())
+            self.assertIn("server/catalog.json", z.namelist())
+            self.assertNotIn("server/index.mjs", z.namelist())
             self.assertIn("LICENSE", z.namelist())
             self.assertFalse(
                 any(

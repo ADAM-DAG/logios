@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { fixtureBoard } from "./fixtures/rust-board.mjs";
+import { fork, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -15,6 +16,8 @@ const env = {
   PATH: process.env.PATH,
   PORT: String(port.address().port),
   LOGIOS_HOME: root,
+  LOGIOS_RUST_BINARY: process.env.LOGIOS_RUST_BINARY ||
+    join(process.cwd(), "backend/target/release/logios"),
 };
 const base = "http://127.0.0.1:" + env.PORT;
 port.close();
@@ -22,17 +25,15 @@ mkdirSync("build", { recursive: true });
 const browser = await chromium.launch(
   process.platform === "darwin" ? { channel: "chrome" } : {},
 );
-const child = spawn(
-  process.execPath,
-  ["--import", "./tests/fixtures/connection-providers.mjs", "server/index.mjs"],
-  { env, stdio: "inherit" },
-);
+const providers = fork("./tests/fixtures/provider-http.mjs");
+env.LOGIOS_TEST_FIXTURES = String((await once(providers, "message"))[0]);
+const child = fixtureBoard(env);
 try {
   for (let n = 0; n < 80; n++) {
     if (await fetch(base + "/api/health").catch(() => false)) break;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const key = execFileSync(process.execPath, ["server/key.mjs"], {
+  const key = execFileSync(env.LOGIOS_RUST_BINARY, ["key"], {
     env,
     encoding: "utf8",
   }).trim();
@@ -58,7 +59,7 @@ try {
         r.request().method() === "PUT",
     );
     await section.getByText("Test and save").click();
-    assert.equal((await reply).status(), status);
+    assert.equal((await reply).status(), status, id);
   };
   const screen = async (name) => {
     await page.screenshot({
@@ -333,7 +334,27 @@ try {
   assert(!ids().includes("vikunja"));
   await page.getByText("+ Custom", { exact: true }).click();
   const custom = page.locator("#setting-custom");
-  await custom.getByLabel("Service name").fill("Media library");
+  await custom.getByText("Import plugin template").click();
+  const plugin = {
+    format: "logios-plugin-v1",
+    name: "Media library",
+    mode: "json",
+    auth: "none",
+    fields: "Running = stats.running",
+  };
+  for (const extra of [{url: "https://example.invalid"}, {secret: "fixture"}, {code: "unsupported"}]) {
+    await custom.getByLabel("Plugin JSON").fill(JSON.stringify({...plugin, ...extra}));
+    await custom.getByText("Load template", {exact: true}).click();
+    await custom.getByText(/Invalid template/).waitFor();
+  }
+  await custom.getByLabel("Plugin JSON").fill(JSON.stringify(plugin));
+  await custom.getByText("Load template", {exact: true}).click();
+  assert.equal(await custom.getByLabel("Service name").inputValue(), plugin.name);
+  assert.equal(await custom.getByLabel("Connection type").inputValue(), "json");
+  assert.equal(await custom.getByLabel("Service URL").inputValue(), "");
+  assert.equal(await custom.getByLabel("One value per line").inputValue(), plugin.fields);
+  await custom.getByLabel("One value per line").fill("");
+  await custom.getByText("Import plugin template").click();
   await custom.getByLabel("Service URL").fill("https://media.example.org");
   await custom.getByLabel("Connection type").selectOption("json");
   await custom.getByLabel("Check URL").fill("https://media.example.org/status");
@@ -351,7 +372,12 @@ try {
   );
   await screen("hub-custom");
   await submit(custom, "custom", 200);
-  await page.getByText("Media library", { exact: true }).first().waitFor();
+  await page.getByText("Media library", { exact: true }).first().click();
+  const savedCard = page.locator('[id^="setting-custom-"]').filter({hasText: "Media library"}).first();
+  await savedCard.getByText("Share plugin template").click();
+  assert.deepEqual(JSON.parse(await savedCard.getByLabel("Plugin JSON").inputValue()), {
+    ...plugin, fields: "Running = stats.running\nQueue = stats.queue",
+  });
   await page.getByText("Open dashboard").click();
   await page.getByText("2 of 3 steps").waitFor();
   await page.getByText("Add weekly backup checks").waitFor();
@@ -453,5 +479,6 @@ try {
   );
 } finally {
   child.kill();
+  providers.kill();
   await browser.close();
 }

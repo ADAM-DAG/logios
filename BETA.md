@@ -4,20 +4,20 @@
 
 ## Try it
 
-**Standalone dashboard** — Choose Apple silicon, Linux x86-64 or Linux ARM64. Linux requires glibc. Extract the ZIP into a private, writable folder. The dashboard can start offline with no software installation. On first launch, it unpacks its supporting files next to the executable.
+**Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Extract the combined ZIP, open **Logios.app** and use its menu bar icon. See the [Mac guide](dictation/mac/Unified/Guide.md) for recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
 
-**Small dashboard** — Choose this download if you already have Node.js 24+ with npm. Internet access is required on the first run.
+This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 
-Start either edition from the extracted folder.
+**Rust dashboard preview** — Extract the ZIP for your processor into a private folder. The dashboard can start offline without a JavaScript runtime or package manager. The Apple silicon build has been run locally. Both Linux builds need runtime testing.
 
 - **Mac** — Double-click **Start Logios.command** to open Home.
 - **Linux** — Run `sh start.sh` in the extracted Logios folder. Open the private terminal link on the same computer within one minute. Run the command again for a fresh link.
 
-Pin a note, stop with Control-C and reopen to check that the note is still there. Use the gear to connect existing services. The default local port is 8790. Both editions use the same profile in `~/.local/share/logios-beta`. Stop one before starting the other.
+Pin a note, stop with Control-C and reopen to check that the note is still there. Use the gear to connect existing services. The default local port is 8790. The Rust preview uses `~/.local/share/logios-rust`. Stop any previous beta before you start it. Use a test account and keep this directory private.
 
 **Full source ZIP** — Use this for Docker, SSH, native clients or development. The ZIPs include no notarized apps, Docker images or model weights.
 
-1. Extract the entire ZIP and follow [Start here](README.md#start-here). For a quick first look, choose **Dashboard only** with Node.js 24+ and Python 3.9+. You can skip all accounts and model downloads.
+1. Extract the entire ZIP and follow [Start here](README.md#start-here). For a quick first look, choose **Dashboard only** with a current stable Rust toolchain, Node.js 24+ with npm and Python 3.9+. You can skip all accounts and model downloads.
 2. Open the dashboard, enter a quick note and visit **Settings**. Use browser Back to return to the note. On a phone, tap **Home** to leave full-screen chat.
 3. For Docker, pick the services you want and check their status. Claim new app accounts privately. A reachable service still needs its own setup. Test chat with a selected model and try a short recording before relying on dictation.
 
@@ -25,16 +25,15 @@ Pin a note, stop with Control-C and reopen to check that the note is still there
 
 | Target | Checked | Still to check |
 | --- | --- | --- |
-| Standalone dashboard on Apple silicon | Launched from Terminal with no JS tools on PATH. Chrome sign-in, navigation, sign-out, widget rendering and restart. | Finder launch, Gatekeeper and notarization |
-| Standalone dashboard on Linux | Debian 12 containers on Mac with networking off, ARM64 and emulated x86-64. Fresh launch, terminal sign-in, widget rendering and restart. | Native Linux desktop and other distributions |
-| Mac with Apple silicon, small ZIP and source | Chrome setup and sign-out. Earlier Docker Desktop startup, ten service checks and Restic recovery. | Real accounts, workloads and model downloads on your host |
-| Small Linux dashboard ZIP | Debian 12 containers on Mac with Node 24, ARM64 and emulated x86-64. Fresh install, terminal sign-in, widget rendering and offline restart. Browser checks in Chrome on Mac. | Native Linux desktop and other distributions |
-| Linux server | Earlier x86-64 Docker dashboard install, sign-in, navigation and stop | Fresh full stack installation and native ARM server coverage |
+| Combined Mac app | Ad hoc build, isolated WebKit sign-in, service settings, re-entry, Apple Intelligence sample, mock speech and editing providers | Finder launch, live microphone, shortcut conflicts, selection and paste in real apps, a real server |
+| Rust dashboard on Apple silicon | Chrome sign-in, offline restart, sign-out, rendering, saved notes, installer handoff, connector settings and phone-width layouts | Finder launch on a second Mac and real providers |
+| Rust dashboard on Linux | Cross-compiled standalone x86-64 and ARM64 executables | Native launch, terminal sign-in, memory and persistence on each architecture |
+| Rust Docker stack | Installer unit tests and transfer manifest | Image build, fresh installation, backup and recovery |
 | Windows and WSL2 | Untested | Installation and day-to-day use |
 | iPhone dashboard and widget | Simulator builds and the app’s first connection screen | Pairing, alerts and widget updates on a signed physical device |
 | Dictation clients | Mac build and local checks, Flutter tests, Android debug build and iOS simulator build | Recording and transcription with your microphone and paired service |
 
-The mail tests use two local TLS inboxes and a local outgoing mail service. They check signed replies, threading and rejection of repeat sends. Chat, photo and push tests use simulated providers. Verify delivery to an inbox and device you control before depending on alerts or replies.
+The mail tests use two local TLS inboxes and a local outgoing mail service. They check signed replies, threading and rejection of repeat sends. Chat and photo tests use simulated providers. Browser registration uses synthetic keys. Live delivery has not been verified. Verify delivery to an inbox and device you control before depending on alerts or replies.
 
 ## Upgrades and feedback
 

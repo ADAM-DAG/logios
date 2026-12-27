@@ -1,0 +1,443 @@
+// Run against a Rust executable built with Vite's mac-beta mode.
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+
+const binary = process.env.LOGIOS_RUST_BINARY;
+assert(binary, "Set LOGIOS_RUST_BINARY to the packaged Mac helper.");
+const env = {
+  PATH: process.env.PATH,
+  LOGIOS_HOME: mkdtempSync(join(tmpdir(), "tutorial-")),
+};
+const browser = await chromium.launch({ channel: "chrome" });
+const child = spawn(binary, ["companion"], { env });
+const exited = once(child, "exit");
+try {
+  const [chunk] = await once(child.stdout, "data");
+  const link = new URL(chunk.toString().trim());
+  const page = await browser.newPage({
+    userAgent: "Mozilla/5.0 LogiosMac/1",
+    viewport: { width: 1100, height: 760 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(5000);
+  // Do not touch the user's clipboard. Test both outcomes of the copy action.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value) => {
+          if (window.denyClipboard) throw Error();
+          window.copied = value;
+        },
+      },
+    });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const click = (name) => button(name).click();
+  const heading = (name) =>
+    page.getByRole("heading", { name, exact: true }).waitFor();
+  const shot = async (label) => {
+    if (!process.env.TUTORIAL_SHOTS) return;
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(330);
+    await page.screenshot({
+      path: join(process.env.TUTORIAL_SHOTS, label + ".png"),
+    });
+  };
+  const fits = async () =>
+    assert(
+      await page
+        .getByRole("main", { name: "Logios setup" })
+        .evaluate((node) => node.scrollWidth <= node.clientWidth),
+    );
+  await page.goto(link.href);
+  await heading("Where will your tools run?");
+  assert.equal(await button("This Mac").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByLabel("Dictation preference").count(), 0);
+  assert.equal(
+    await page.getByText("Your services", { exact: true }).isVisible(),
+    false,
+  );
+  await shot("welcome");
+  // A dashboard without AI can still use any plugin.
+  await click("Set up with my AI agent");
+  await heading("What would you like AI to help with?");
+  const dictation = page.getByLabel("Dictation preference");
+  assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
+  await click("Choose plugins");
+  assert(await button("Set up tools").isDisabled());
+  await click("GitHub");
+  await click("Set up tools");
+  await click("Review plan");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  const onlyPlugin = await page.evaluate(() => window.copied);
+  assert.match(onlyPlugin, /GitHub/);
+  assert.doesNotMatch(onlyPlugin, /AI chat|Whisper|agent plan|--ssh/);
+  await click("Plugins");
+  await click("GitHub");
+  await click("AI tools");
+  await click("Typo Bouncer");
+  await shot("proofread");
+  await page.getByLabel("Typo Bouncer preference").selectOption("provider");
+  await click("Typo Bouncer");
+  await click("Dictation");
+  await shot("dictation");
+  await page.getByLabel("Dictation preference").selectOption("existing");
+  await click("Dictation");
+  await page.getByLabel("AI chat preference").selectOption("hermes");
+  await page.getByLabel("Email AI preference").selectOption("chatgpt");
+  await shot("plan-setup");
+  await page.getByLabel("Email AI preference").selectOption("ollama");
+  await shot("email");
+  await click("Choose plugins");
+  for (const name of ["Hermes", "Ollama", "Mail"])
+    assert.equal(await button(name).getAttribute("aria-pressed"), "true");
+  await click("Set up tools");
+  await shot("email-details");
+  await click("Review plan");
+  await shot("email-review");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  const split = await page.evaluate(() => window.copied);
+  assert.match(split, /AI chat · Hermes/);
+  assert.match(split, /Email AI · Ollama/);
+  assert.match(split, /Mail · Read-only inbox/);
+  assert.doesNotMatch(split, /--services/);
+  await click("Plugins");
+  await click("Mail");
+  await click("AI tools");
+  assert.equal(await page.getByLabel("Email AI preference").inputValue(), "");
+  await page.getByLabel("AI chat preference").selectOption("ollama");
+  await shot("chat");
+  await click("Back");
+  await heading("Where will your tools run?");
+  await shot("mac");
+  await click("Mac + Linux server");
+  await shot("server-choices");
+  await click("Set up a spare computer");
+  await heading("Create an Ubuntu USB");
+  await page.getByText(/Flashing erases the selected USB stick/).waitFor();
+  assert.equal(await page.getByText(/both drives|entire disk/).count(), 0);
+  await shot("usb");
+  await click("Download Ubuntu Server LTS");
+  assert.equal(
+    await button("Download Ubuntu Server LTS").getAttribute("aria-pressed"),
+    "true",
+  );
+  await click("Copy task for my agent");
+  await button("Task copied").waitFor();
+  assert.match(await page.evaluate(() => window.copied), /signed checksums/);
+  await click("My USB is ready");
+  await page.getByText(/entire disk erases/).waitFor();
+  await shot("install");
+  await click("Back");
+  await heading("Create an Ubuntu USB");
+  assert.equal(
+    await button("Download Ubuntu Server LTS").getAttribute("aria-pressed"),
+    "true",
+  );
+  await click("My USB is ready");
+  await click("Linux is installed");
+  await heading("Prepare the Linux computer");
+  await click("Back");
+  await heading("Install Ubuntu on the laptop");
+  await click("Change method");
+  await page.evaluate(() => {
+    window.webkit = {
+      messageHandlers: {
+        linuxSetup: {
+          postMessage: async ({ action, value }) => {
+            if (action === "export") return { key: "fixture-mac" };
+            if (action === "pair" && value !== "034567")
+              return { error: "No match." };
+            return {
+              host: "sam@192.168.1.42",
+              inventory: {
+                memory: 8192,
+                available: 4096,
+                disk: 100,
+                arch: "x86_64",
+                cores: 4,
+                python: true,
+                gpu: "",
+                compose: false,
+                docker: "",
+                battery: true,
+              },
+            };
+          },
+        },
+      },
+    };
+  });
+  await click("I already have Linux");
+  await click("Save pairing helper");
+  const code = page.getByLabel("Code from the laptop");
+  await code.fill("123456");
+  await click("Pair and check");
+  await page.getByText("No match.").waitFor();
+  await code.fill("034567");
+  await shot("pair");
+  await click("Pair and check");
+  await page.getByText(/Keep AI models/).waitFor();
+  await click("Check again");
+  await page.getByText(/Connected over SSH/).waitFor();
+  await shot("checked");
+  await click("Copy task for my agent");
+  await button("Task copied").waitFor();
+  const task = await page.evaluate(() => window.copied);
+  assert.match(task, /--ssh sam@192.168.1.42/);
+  assert.doesNotMatch(task, /fixture-mac|034567/);
+  await page.getByLabel("SSH host").fill("changed");
+  assert.equal(await page.getByText(/Connected over SSH/).count(), 0);
+  await click("Change method");
+  await click("I already have SSH access");
+  const pick = (name, value) =>
+    page.getByRole("combobox", { name, exact: true }).selectOption(value);
+  const picker = page.locator(
+    'main[aria-label="Logios setup"] button[aria-pressed]',
+  );
+  const host = page.getByLabel("SSH host");
+  for (const bad of [
+    "",
+    "-x",
+    "user:password@demo",
+    "a;echo",
+    "a a",
+    "https://example.test",
+    "x".repeat(256),
+  ]) {
+    await host.fill(bad);
+    assert(await button("Set up with my AI agent").isDisabled());
+  }
+  await host.fill("dev@home-server");
+  await shot("machines");
+  await click("Set up with my AI agent");
+  assert.equal(
+    await page.getByLabel("AI chat preference").inputValue(),
+    "ollama",
+  );
+  await dictation.selectOption("ssh");
+  await page.getByText(/Audio goes to dev@home-server/).waitFor();
+  await shot("dictation-server");
+  await click("Choose plugins");
+  await heading("Choose your plugins");
+  assert.equal(await picker.count(), 14);
+  assert.equal(await button("Ollama").getAttribute("aria-pressed"), "true");
+  for (const name of ["Uptime Kuma", "Custom plugin"]) await click(name);
+  await shot("plugins");
+  await click("Set up tools");
+  assert.equal(
+    await page
+      .getByRole("combobox", { name: "Dictation", exact: true })
+      .inputValue(),
+    "ssh",
+  );
+  await pick("AI chat", "ollama");
+  await pick("Ollama", "ssh");
+  await pick("Uptime Kuma", "mac");
+  await pick("Custom plugin", "json");
+  await page.getByRole("checkbox").check();
+  await page
+    .getByRole("main", { name: "Logios setup" })
+    .evaluate((el) => el.scrollTo(0, 0));
+  await shot("configure");
+  await click("Review plan");
+  await heading("Review your setup");
+  await shot("review");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  const prompt = await page.evaluate(() => window.copied);
+  assert(
+    prompt.includes("Custom plugin · JSON data card") &&
+      !prompt.includes(link.hostname),
+  );
+  assert(
+    prompt.includes(
+      "agent plan --ssh dev@home-server --services voice,ai --starter-models",
+    ),
+  );
+  assert(prompt.includes("agent plan --services kuma"));
+  assert(prompt.includes("AI chat · Ollama"));
+  assert(prompt.includes("Logios-Setup.zip") && !prompt.includes("Mail ·"));
+  // Test the generated port and helper instructions on a disposable board.
+  assert(!prompt.includes(link.hash.slice(8)));
+  const port = prompt.match(/PORT=(\d+) /)?.[1];
+  assert.equal(port, link.port);
+  const service = (...args) =>
+    JSON.parse(
+      execFileSync(binary, ["service-client", ...args], {
+        env: { ...env, PORT: port },
+        encoding: "utf8",
+        input: JSON.stringify({
+          name: "Private saved card",
+          url: "https://example.invalid",
+          mode: "link",
+        }),
+      }),
+    );
+  assert(service("test", "custom-demo").ok);
+  assert(!service("list").services.some((s) => s.id === "custom-demo"));
+  assert(service("save", "custom-demo").ok);
+  assert(service("list").services.some((s) => s.id === "custom-demo"));
+  await click("Back");
+  await click("Back");
+  await click("Back");
+  assert.equal(await dictation.inputValue(), "ssh");
+  await click("Back");
+  assert.equal(await host.inputValue(), "dev@home-server");
+  await click("This Mac");
+  await click("Set up with my AI agent");
+  assert.equal(await dictation.inputValue(), "existing");
+  assert.equal(await dictation.locator("option[value=ssh]").count(), 0);
+  await dictation.selectOption("");
+  await click("Choose plugins");
+  await click("Set up tools");
+  assert.equal(
+    await page.getByRole("combobox", { name: "Ollama" }).inputValue(),
+    "existing",
+  );
+  assert.equal(await page.locator("option[value=ssh]").count(), 0);
+  await pick("AI chat", "chat");
+  await pick("Ollama", "existing");
+  assert(!(await host.isVisible()));
+  await click("Review plan");
+  await click("Copy setup plan");
+  await button("Plan copied").waitFor();
+  assert.doesNotMatch(
+    await page.evaluate(() => window.copied),
+    /home-server|--ssh|--starter-models/,
+  );
+  await click("Back");
+  await click("Back");
+  for (const name of ["Ollama", "Uptime Kuma", "Custom plugin"])
+    await click(name);
+  await click("Continue without plugins");
+  await click("Review plan");
+  await page.evaluate(() => {
+    window.denyClipboard = true;
+  });
+  await click("Copy setup plan");
+  await page.getByText("Press ⌘C to copy the selected instructions.").waitFor();
+  const manual = await page
+    .getByLabel("Agent instructions")
+    .evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.match(manual, /AI chat/);
+  assert.doesNotMatch(manual, /home-server|agent plan|GitHub|Custom plugin/);
+  await click("Open AI defaults");
+  await page.locator("#setting-models[open]").waitFor();
+  await click("Connect ChatGPT plan");
+  await page.getByRole("link", { name: "Continue with ChatGPT" }).waitFor();
+  await page
+    .locator("#setting-models")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await shot("plan-opt-in");
+  await page
+    .locator("#setting-models")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  await click("Setup tour");
+  await heading("Pin your first note");
+  assert(await button("Pin to Home").isDisabled());
+  await page
+    .getByLabel("Quick note", { exact: true })
+    .fill("My first <note> & reminder");
+  await shot("note");
+  await click("Pin to Home");
+  await page.getByText("Pinned to Home").waitFor();
+  await click("Next");
+  await heading("Write in any app");
+  await shot("writing");
+  await click("Back");
+  assert(await page.getByText("Pinned to Home").isVisible());
+  await click("Next");
+  await click("Next");
+  await heading("What would you like to connect?");
+  await shot("connect");
+  await click(/Custom plugin/);
+  await page.locator("#setting-custom").getByLabel("Service name").waitFor();
+  await click("Use my AI agent");
+  await heading("Where will your tools run?");
+  assert.equal(await picker.count(), 2);
+  await page.evaluate(() => {
+    window.denyClipboard = false;
+  });
+  for (const width of [820, 390, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await fits();
+    await shot("welcome-" + width);
+    const startButton = await button("Set up with my AI agent").boundingBox();
+    assert(startButton && startButton.y + startButton.height <= 700);
+    await click("Mac + Linux server");
+    await click("Set up a spare computer");
+    await fits();
+    await shot("usb-" + width);
+    await click("My USB is ready");
+    await fits();
+    await shot("install-" + width);
+    await click("Change method");
+    await click("I already have Linux");
+    await fits();
+    await shot("linux-" + width);
+    await click("Enter an SSH address instead");
+    await host.fill("a".repeat(255));
+    await fits();
+    await click("Set up with my AI agent");
+    assert.equal(await picker.count(), 4);
+    assert.equal(await button("AI chat").getAttribute("aria-pressed"), "true");
+    await dictation.selectOption("ssh");
+    await fits();
+    await dictation.selectOption("");
+    await click("Choose plugins");
+    await click("Gitea");
+    await fits();
+    await click("Set up tools");
+    await pick("Gitea", "ssh");
+    await fits();
+    await click("Review plan");
+    await fits();
+    await click("Back");
+    await click("Back");
+    await click("Gitea");
+    await click("Back");
+    await click("Back");
+    await click("This Mac");
+    await click(/Walk me through it/);
+    await fits();
+    await click("Skip this step");
+    await fits();
+    await click("Next");
+    await fits();
+    await click("Back");
+    await click("Back");
+    await click("Back");
+  }
+  await click("Skip setup");
+  await page.getByAltText("My first <note> & reminder").waitFor();
+  await page.reload();
+  await page.getByLabel("Quick note text").waitFor();
+  await page.getByLabel("Services", { exact: true }).click();
+  await click("Use my AI agent");
+  await heading("Where will your tools run?");
+  await click("AI defaults");
+  await page.locator("#setting-models[open]").waitFor();
+  await page.getByText("Your services", { exact: true }).waitFor();
+  const ticket = execFileSync(binary, ["ticket"], {
+    env,
+    encoding: "utf8",
+  }).trim();
+  await page.goto(link.origin + "/#ticket=" + ticket);
+  await page.getByLabel("Quick note text").waitFor();
+  console.log(
+    "Mac tutorial, agent copy and fallback, note persistence, settings, skip and re-entry passed.",
+  );
+} finally {
+  child.stdin.end();
+  await browser.close();
+  await exited;
+}

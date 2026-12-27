@@ -1,0 +1,46 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+
+const [runner, helper, home] = process.argv.slice(2);
+const server = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks).toString();
+  res.setHeader("Content-Type", "application/json");
+  switch (req.url) {
+    case "/v1/models":
+      return res.end(JSON.stringify({data: [{id:"fixture-editor"}]}));
+    case "/v1/chat/completions": {
+      const {messages, model} = JSON.parse(body);
+      assert.equal(model, "fixture-editor");
+      const content = messages[1].content === "hello world." ? "Hello world." : "Meet at 8.";
+      return res.end(JSON.stringify({choices:[{message:{content}}]}));
+    }
+    case "/health":
+      return res.end("{}");
+    case "/v1/audio/transcriptions":
+      assert.match(body, /placeholder/);
+      assert.match(body, /name="language"\r\n\r\nen/);
+      return res.end(JSON.stringify({text:"Sample response."}));
+    default:
+      res.writeHead(404);
+      res.end("{}");
+  }
+}).listen(0, "127.0.0.1");
+await once(server, "listening");
+try {
+  const url = "http://127.0.0.1:" + server.address().port;
+  mkdirSync(home, {mode:0o700});
+  writeFileSync(join(home, "settings.json"), JSON.stringify({
+    plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
+  }), {mode:0o600});
+  const proc = spawn(runner, [helper, home], {stdio:"inherit", timeout:90000});
+  const [code] = await once(proc, "exit");
+  assert.equal(code, 0);
+} finally {
+  server.close();
+}

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
+import { BookOpen, Bot, ChevronRight, Copy, MessageCircle } from "lucide-react";
 import { Button, Card } from "@/ui";
-import { icons } from "@/lib/services";
+import { icons, macApp } from "@/lib/services";
+import type { TourStart } from "./SetupTour";
 import type { IntegrationItem } from "./Integration";
 import { describe, type AI } from "./Models";
 
@@ -10,11 +11,13 @@ type Item = IntegrationItem & { needsKey?: boolean; managed: boolean };
 
 function remaining(items: Item[], ai: AI, first: boolean) {
   const steps: Step[] = [];
-  const hasProvider = items.some(
-    (item) =>
-      ["hermes", "ollama", "compatible"].includes(item.id) &&
-      item.status !== "unknown",
-  );
+  const hasProvider =
+    ai.plan?.connected ||
+    items.some(
+      (item) =>
+        ["hermes", "ollama", "compatible"].includes(item.id) &&
+        item.status !== "unknown",
+    );
   if (ai.chatStatus === "untested") {
     steps.push({
       id: "models",
@@ -88,26 +91,45 @@ export function SetupGuide({
   ai,
   first,
   open,
+  startTour,
 }: {
   items: Item[];
   ai: AI;
   first: boolean;
+  startTour: (step: TourStart) => void;
   open: (id: string) => void;
 }) {
   const [agent, setAgent] = useState(false);
   const [copy, setCopy] = useState("");
   const steps = remaining(items, ai, first);
-  if (!steps.length && !first) return null;
+  if (!steps.length && !first && !macApp) return null;
   return (
     <section aria-label="Setup guide" className="mb-8">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h2 className="text-xl font-medium tracking-tight">
           {steps.length ? "Next steps" : "Make Logios yours"}
         </h2>
-        <Button aria-expanded={agent} onClick={() => setAgent(!agent)}>
-          <Bot size={15} />
-          {agent ? "Set up manually" : "Use my AI agent"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {macApp && (
+            <Button
+              size="md"
+              className="h-10"
+              onClick={() => startTour("note")}
+            >
+              <BookOpen size={16} /> Setup tour
+            </Button>
+          )}
+          <Button
+            size="md"
+            variant="solid"
+            className="h-10 px-4"
+            aria-expanded={macApp ? undefined : agent}
+            onClick={() => (macApp ? startTour("machines") : setAgent(!agent))}
+          >
+            <Bot size={18} />
+            {agent ? "Set up manually" : "Use my AI agent"}
+          </Button>
+        </div>
       </div>
       {agent ? (
         <Card className="mt-3">
@@ -140,7 +162,9 @@ export function SetupGuide({
           <p className="mt-1 text-sm text-t2">
             {first
               ? "Your dashboard is running. Set up the features you want now or come back to Settings later."
-              : "You can finish these connections at any time."}
+              : steps.length
+                ? "You can finish these connections at any time."
+                : "Revisit the tutorial or get help connecting a service."}
           </p>
           {!!steps.length && (
             <Card flush className="mt-4 divide-y divide-line overflow-hidden">

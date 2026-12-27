@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+from . import native_binary
+
 
 def transfer(root, args, destination):
     if not args.container or not re.fullmatch(
@@ -30,8 +32,8 @@ def transfer(root, args, destination):
         "check" if args.check_source else "export",
     ]
     target = destination + [
-        "node",
-        "server/import-mail.mjs",
+        native_binary() if args.dashboard_only else "logios",
+        "import-mail",
         args.source,
         "apply" if args.apply else "preview",
         "allow" if args.allow_missing else "strict",

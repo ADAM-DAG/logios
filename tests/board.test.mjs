@@ -9,6 +9,13 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 
+// Exercise the same wire contract with either implementation.
+const native = process.env.LOGIOS_RUST_BINARY;
+const runtime = native || process.execPath;
+function cli(name, ...args) {
+  return native ? [name, ...args] : ["server/" + name + ".mjs", ...args];
+}
+
 test("private install, login, connectors, media, persistent state and revocation", async (t) => {
   const mock = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -36,7 +43,7 @@ test("private install, login, connectors, media, persistent state and revocation
     fetch("http://127.0.0.1:" + PORT + "/api/" + path, init);
   let child;
   async function start() {
-    child = spawn(process.execPath, ["server/index.mjs"], {
+    child = spawn(runtime, native ? ["serve"] : ["server/index.mjs"], {
       env,
       stdio: "inherit",
     });
@@ -48,7 +55,7 @@ test("private install, login, connectors, media, persistent state and revocation
   }
   t.after(() => child.kill());
   await start();
-  const key = execFileSync(process.execPath, ["server/key.mjs"], {
+  const key = execFileSync(runtime, cli("key"), {
     env,
     encoding: "utf8",
   }).trim();
@@ -102,7 +109,7 @@ test("private install, login, connectors, media, persistent state and revocation
     ).status,
     403,
   );
-  const ticket = execFileSync(process.execPath, ["server/key.mjs", "ticket"], {
+  const ticket = execFileSync(runtime, native ? ["ticket"] : cli("key", "ticket"), {
     env,
     encoding: "utf8",
   }).trim();
@@ -244,12 +251,12 @@ test("private install, login, connectors, media, persistent state and revocation
       .times[0],
     "08:30",
   );
-  execFileSync(process.execPath, ["server/key.mjs", "rotate"], {
+  execFileSync(runtime, native ? ["rotate"] : cli("key", "rotate"), {
     env,
     stdio: "ignore",
   });
   assert.equal((await api("snapshot", { headers })).status, 401);
-  const renewed = execFileSync(process.execPath, ["server/key.mjs"], {
+  const renewed = execFileSync(runtime, cli("key"), {
     env,
     encoding: "utf8",
   }).trim();
@@ -339,7 +346,7 @@ test("T3 report reads thread metadata without including payloads or workspace pa
     }),
   );
   const out = join(dir, "reports");
-  execFileSync(process.execPath, ["server/report.mjs"], {
+  execFileSync(runtime, cli("report"), {
     env: { LOGIOS_T3_DIR: dir, LOGIOS_REPORT_DIR: out },
   });
   const report = readFileSync(join(out, "threads.json"), "utf8");

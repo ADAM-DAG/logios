@@ -221,6 +221,8 @@ try {
             ...data,
             docker: "",
             node: "",
+            native: false,
+            cargo: false,
             compose: "",
             cpus: null,
             memoryGiB: null,
@@ -488,6 +490,11 @@ try {
       await guide.getByText("Test your chat model").click();
       await page.locator("#setting-models").scrollIntoViewIfNeeded();
       await page.screenshot({ path: "build/ai-open.png" });
+      const more = page.getByText("Connect another provider", { exact: true });
+      await more.click();
+      await page.getByRole("button", { name: "Connect Hermes" }).waitFor();
+      await page.getByRole("button", { name: "Other provider" }).waitFor();
+      await more.click();
       await page
         .getByLabel("Photos", { exact: true })
         .selectOption("local:test-vision");

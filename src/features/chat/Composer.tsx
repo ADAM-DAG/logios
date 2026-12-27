@@ -49,8 +49,8 @@ export interface ComposerHandle {
 
 export const Composer = forwardRef<
   ComposerHandle,
-  { phone: boolean; connected?: boolean; offline?: boolean; needsModel: boolean; hasVision: boolean }
->(function Composer({ phone, connected = true, offline, needsModel, hasVision }, ref) {
+  { phone: boolean; connected?: boolean; offline?: boolean; needsModel: boolean; photoModel?: {id: string; label: string} }
+>(function Composer({ phone, connected = true, offline, needsModel, photoModel }, ref) {
   const live = useStore((s) => s.live);
   const speechUp = useStore((s) =>
     s.overview?.services.some((x) => x.id === "speech" && x.status === "up"),
@@ -58,7 +58,7 @@ export const Composer = forwardRef<
   const commands = live ? LIVE_COMMANDS : COMMANDS;
   const photo = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState("");
-  const missingModel = needsModel && !(image && hasVision);
+  const missingModel = image ? !photoModel : needsModel;
   const audio = useRef<HTMLInputElement>(null);
   const [converting, setConverting] = useState(false);
   async function transcribe(file: File) {
@@ -135,6 +135,7 @@ export const Composer = forwardRef<
     sendOrQueue(
       text.trim() || "Describe this image.",
       image ? [image] : undefined,
+      image ? photoModel?.id : undefined,
     );
     setImage("");
     setValue("");
@@ -191,6 +192,11 @@ export const Composer = forwardRef<
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
+      {image && (
+        <p className="text-xs text-t2 mb-2">
+          {photoModel ? "Photo · " + photoModel.label : "Choose a photo model in AI defaults."}
+        </p>
+      )}
       <AnimatePresence>
         {menuOpen && (
           <motion.div

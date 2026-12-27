@@ -8,16 +8,18 @@ A single-owner dashboard for a private server. Run a local AI assistant, read ma
 
 ## Start here
 
+### Logios.app for Apple silicon
+
+On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one menu bar app. Quit older copies before launching. Use **Settings → Dictation & Typo Bouncer** for shortcuts and provider connections. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. The beta is ad hoc signed and has no Apple notarization.
+
 ### Mac and Linux dashboard ZIPs
 
-For the easiest start, choose the **standalone ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. Linux builds use glibc. On Linux, `uname -m` reports `x86_64` for the x64 download and `aarch64` for ARM64. Extract the entire folder in a private, writable location. The first launch unpacks the runtime files locally and works offline. You do not need to install Node.js, npm, Deno, Python, Docker or Rust.
-
-The **small ZIP** uses Node.js 24+ with npm and needs internet for its first launch. Both editions connect to services you already have. For Docker, SSH setup and native clients, use the full source ZIP below.
+Choose the **Rust preview ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. On Linux, `uname -m` reports `x86_64` or `aarch64`. Extract the entire folder in a private location. The frontend and fonts are built into the executable. It runs offline without Node.js, npm, Deno, Python, Docker or Rust installed. Use test accounts until you have checked your integrations.
 
 - **Mac** — Double-click **Start Logios.command** to sign in and open Home. If Finder blocks the unsigned script, open Terminal in the extracted folder and run `bash "Start Logios.command"`.
 - **Linux** — Open a terminal in the extracted Logios folder and run `sh start.sh`. Open the private link in a browser on the same computer within one minute. Run the command again for a new link. The launcher shows links only in an interactive terminal.
 
-Keep the terminal open and press Control-C to stop. Both dashboard ZIPs listen on `127.0.0.1:8790` and share the profile in `~/.local/share/logios-beta`. Stop the current dashboard before switching editions.
+Keep the terminal open and press Control-C to stop. The Rust preview listens on `127.0.0.1:8790` and uses a separate profile in `~/.local/share/logios-rust`. Stop any older beta first. Its data stays in its own folder.
 
 ### Full source ZIP
 
@@ -28,7 +30,7 @@ Start by choosing who guides you.
 
 Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
-1. For a local installation, install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
+1. For a local installation, install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). Building **Dashboard only** from source requires Node.js 24+ with npm for the web build and a current stable Rust toolchain with Cargo. You can also set `LOGIOS_RUST_BINARY` to the absolute path of a prebuilt Logios binary for your machine.
 2. On **Mac**, double-click **Start Logios.command**. The **Windows** launcher **Start Logios.cmd** is untested in this beta and expects Docker Desktop with Linux containers for self-hosting. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
 
    ```sh
@@ -42,7 +44,7 @@ Extract the entire ZIP into a folder you can keep. The launcher runs a private s
 
 The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. The dashboard runs natively on Mac. See [platform coverage](BETA.md#platform-coverage) for Docker test results on Apple silicon and x86-64 Linux.
 
-**Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" node server/key.mjs key`. This is a separate installation from Docker.
+**Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" backend/target/release/logios key`. This is a separate installation from Docker.
 
 **Docker** runs in the background. Reopen setup to resume, change the service selection or stop the stack. Changes preserve the volumes. The installer closes after handoff or after 30 minutes idle. Keep the terminal and its private link to yourself. If a step fails, read the last lines in Terminal, fix the problem and choose **Review setup**. To use different ports set `LOGIOS_SETUP_PORT`, `LOGIOS_PORT` and `LOGIOS_N8N_PORT` before first launch.
 
@@ -99,7 +101,7 @@ Check `ok`, `scope` (stack), `snapshot`, `volumes` and any `warning`. The two sn
 | Apps | Gitea repositories and config, Uptime Kuma, Vikunja database and files, Home Assistant configuration and data |
 | Host configuration | `stack.env`, optional `apns.p8`, `apns.json`, `smtp.json` and generated voice pairing files |
 
-Each snapshot includes all existing managed data volumes, even those retained after deselecting an app. Missing required volumes stop the backup. Containers and images are rebuilt from the matching Logios source. Keep a copy of that version. External servers, cloud accounts, remote mailboxes, custom mounts, T3 reports, unrelated host files and the dashboard-only Node preview need their own backups. The [external Restic card](#report-restic-backups) tracks a separate job.
+Each snapshot includes all existing managed data volumes, even those retained after deselecting an app. Missing required volumes stop the backup. Containers and images are rebuilt from the matching Logios source. Keep a copy of that version. External servers, cloud accounts, remote mailboxes, custom mounts, T3 reports, unrelated host files and the dashboard-only preview need their own backups. The [external Restic card](#report-restic-backups) tracks a separate job.
 
 **Protect two things separately.** The encrypted repository lives in the Docker volume `PROJECT_snapshots` (default `logios_snapshots`). The first backup creates `restic.key` on the Docker host in `~/.config/logios/`, `~/.config/logios-INSTANCE/` or your custom `LOGIOS_CONFIG`. The key stays outside the snapshot. Keep a secure copy of the key and an independent off-site copy of the entire repository while idle. Disk loss can destroy both originals. Backups are manual, with no scheduled copies or automatic pruning. Never publish a backup, key or recovered directory.
 
@@ -137,6 +139,8 @@ Look in `stack/config/` and `stack/volumes/` under that directory. Older snapsho
 To choose alternate local Docker ports before the first installation, open **System details**. Remote setup uses the server environment and SSH forwards.
 
 ## On a remote Linux server
+
+In the unified Mac beta, choose **Mac + Linux server** to start with a spare computer, an existing Linux installation or a working SSH login. [The Mac guide](dictation/mac/Unified/Guide.md) covers USB setup, temporary pairing, hardware checks, optional agent tasks and revoking access. The new pairing flow has been tested with a simulated Linux console. It still needs a physical laptop test. The command-line path below assumes working SSH.
 
 Your computer needs Python 3.9+ and the OpenSSH client. The server needs Python 3.9+, Docker with Compose and a user who can run Docker. Confirm that SSH works first. A configured SSH alias, a Tailscale hostname or a user and address all work. You can use regular SSH over Tailscale or [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) where permitted.
 
@@ -189,7 +193,7 @@ This importer targets FreeScout on MySQL or MariaDB with PHP, the bundled Dotenv
    python3 logios.py freescout --container freescout-app-1 --check-source
    ```
 
-2. Preview the conversion in a temporary database. Leave room for both the mail and SQLite transaction files. For **Dashboard only**, add `--dashboard-only` to target the local Node installation. For a different Docker host, pass `--source-context NAME` with an existing trusted Docker context for the source. These options also apply to step 3.
+2. Preview the conversion in a temporary database. Leave room for both the mail and SQLite transaction files. For **Dashboard only**, add `--dashboard-only` to target the local dashboard installation. For a different Docker host, pass `--source-context NAME` with an existing trusted Docker context for the source. These options also apply to step 3.
 
    ```sh
    python3 logios.py freescout --container freescout-app-1
@@ -210,11 +214,12 @@ History lives in the private board data directory in `mail-history.sqlite`. It i
 
 ## Choose your AI
 
-Open **Services → AI defaults** on the web to choose separate models for chat and widgets, photos, and mail. Save to apply them across clients. Choose a vision-capable model for photos. Logios lists what the server advertises and does not verify each model’s capabilities. A manual selection in Ask overrides both chat and photo defaults. If a selected model goes offline, Logios fails that request without retrying on another service.
+Open **Services → AI defaults** on the web to choose separate models for chat, widgets, photos and mail. Save to apply them across clients. Choose a vision-capable model for photos. Logios lists what the server advertises and does not verify each model’s capabilities. A manual selection in Ask overrides text chat. Photos use their own selection. If a selected model goes offline, Logios fails that request without retrying on another service.
 
 - **Existing Hermes gateway** — Leave Local AI unchecked during installation. In **Services → Hermes**, enter the gateway root URL (optionally ending in `/p/profile-name`) and API server key. Test and save, then choose the gateway default or one of its named routes. The gateway must support authenticated `GET /v1/models` and `POST /v1/chat/completions`. Your provider, login, plan and usage limits stay in Hermes. No subscription password or browser session belongs in Logios.
 - **Bundled local models** — Enable Local AI to run Hermes and Ollama. The starter download includes Qwen3 4B Instruct for bundled Hermes and mail, plus Qwen3-VL 2B for photos. To choose another model, skip the starter downloads, then enter an Ollama library tag under **AI defaults → Download a local model**. Select the downloaded model directly and save. This does not reconfigure Hermes. The bundled gateway needs its starter model unless you configured it separately. The initial API tool selection is empty.
 - **Other servers** — Connect an existing Ollama server by its root URL or use **OpenAI-compatible** for a server such as LM Studio, llama.cpp or a hosted API. Enter the API base URL (such as `http://localhost:1234/v1`) and a bearer key if required. The server must support `GET /models` and `POST /chat/completions` relative to that base. Use HTTPS for remote servers. In Docker, localhost is the board container. Use `host.docker.internal` for a service listening on a reachable host interface. Keep it private.
+- **Optional ChatGPT plan** — On a local Rust dashboard bound to `127.0.0.1` without a public origin, choose **AI defaults → Connect ChatGPT plan → Continue with ChatGPT**. Sign in on OpenAI’s site and allow plan usage. Return to Logios and choose a model only for the tasks you want, then save. You can keep Hermes for chat and Ollama for email. The ChatGPT connector sends each selected request to OpenAI using your [plan allowance](https://developers.openai.com/siwc/token-sharing-open-source). It cannot transcribe audio. Disconnect in AI defaults to clear those assignments and local tokens. Logios retains a registration identifier for reconnecting. Protect the private profile, including the unencrypted, owner-only `chatgpt.json`, and exclude it from shared backups. Each installation signs in separately.
 - **Privacy** — External connections require explicit selection for mail and photo defaults. An email summary or draft sends message text to that service. Providers may retain data or charge for use. Choose only a trusted Hermes profile with tools disabled for mail, since messages can contain malicious instructions. Changing the server URL or key clears saved choices for that connection. Choose Off to keep AI out of mail.
 
 Direct model requests use one turn at a time. Hermes handles its own chat sessions. Replies can be resumed for ten minutes while the board stays up. The board does not automatically give the agent access to the host, your mailbox or coding sessions.
@@ -259,6 +264,22 @@ Choose **+ Custom**, enter a name and a full address, then choose the connection
 - **HTTP health check** expects a successful HTTP response to a GET. Use a dedicated health endpoint if available.
 - **JSON values** reads an endpoint on the same origin. Choose **Find fields**, pick up to six fields, then edit their labels. The picker returns paths without example values. You can also type a mapping such as `Running = stats.running` or `Queue = jobs.0.name`. Only choose values you want visible on Home. Logios supports strings, numbers and booleans. Use a read-only adapter for APIs that require custom code, different request methods or sign-in flows.
 
+To reuse a layout, choose **Share plugin template** on a saved custom service. Review its name and field paths before sharing the JSON. Choose **+ Custom → Import plugin template** and **Load template** to edit a copy. Enter the addresses and credentials yourself, then test and save. No request runs on import. The template format accepts data only.
+
+A JSON card template looks like this.
+
+~~~json
+{
+  "format": "logios-plugin-v1",
+  "name": "Media library",
+  "mode": "json",
+  "auth": "none",
+  "fields": "Running = stats.running\nQueue = stats.queue"
+}
+~~~
+
+For **link** mode, include only format, name and mode. For **health**, also include auth. Supported authentication methods are **none**, **bearer**, **api-key** and **token**.
+
 Check URLs can use a bearer token, `X-API-Key` or token authentication. Use a trusted HTTPS endpoint without redirects, query strings, embedded credentials or fragments. HTTP is allowed for loopback only. Inside Docker, loopback refers to the board container. The service and check URLs must have the same scheme, host and port.
 
 To change providers, open a connected service, choose **Provider** and select an unused service or **Custom service**. Logios keeps the old connection until the new settings pass validation and you save. For example, switch Gitea to GitHub or to a custom Git server. This changes the card and discards the old local connection. It does not migrate data or revoke the old token at the provider. To keep both, add them separately. Use **Home widgets → Service cards** to hide a card while keeping checks active.
@@ -281,7 +302,7 @@ Enter tokens only in the credential field. Editing a connection requires re-ente
 
 The Mac dashboard can read local T3 activity when you check the opt-in box. You can also set `LOGIOS_T3_DIR` to a trusted T3 root. The read-only integration uses T3's internal SQLite tables and caches. It exports thread titles, project names, links, models, activity, token aggregates and available plan limits. It does not need provider credentials. T3 format changes can leave sections empty. Subscription details can also be added manually.
 
-For Docker, run `node server/report.mjs --watch` with Node 24+ on the T3 host. Add `--tailscale` to include visible device names, network addresses and status. This writes a private snapshot every minute to `~/.config/logios/reports/threads.json`. Keep the process running. For separate hosts, securely mirror only this file to a dedicated directory on the Docker host.
+For Docker, run `logios report --watch` with the Rust executable on the T3 host. Add `--tailscale` to include visible device names, network addresses and status. This writes a private snapshot every minute to `~/.config/logios/reports/threads.json`. Keep the process running. For separate hosts, securely mirror only this file to a dedicated directory on the Docker host.
 
 Set `LOGIOS_REPORT_DIR` in the Docker host's private stack.env to that directory's absolute path and run `python3 logios.py start`. The board runs as UID 1000 and needs directory traversal and file read permission. Never mount your entire T3 home. Reports older than five minutes are marked stale.
 
@@ -311,28 +332,20 @@ The board does not mount Docker's socket. Configured services receive the data s
 
 ### Build a dashboard ZIP
 
-Run `npm ci` in a clean Git checkout with Node 24+ and npm. Choose a new output filename for each build. These tools run on the build machine.
-
-The standalone builds also use [Deno](https://deno.com/) (tested with 2.9.8). The packager selects the target architecture's renderer and compiles the JavaScript backend, web assets and runtime dependencies into a self-extracting executable. The dashboard runs locally without a package manager. Rebuild the ZIP to update the bundled runtime.
+Use a current stable Rust toolchain, Node 24+ with npm and Python 3.9+ on the build machine. Run the following in a clean checkout on the target platform. Choose a new output path for each build. The packager builds the web app, embeds it with the Rust server, includes license notices and writes an adjacent SHA-256 checksum.
 
 ```sh
-python3 scripts/standalone.py mac-arm64 /tmp/Logios-Mac-arm64.zip
-python3 scripts/standalone.py linux-x64 /tmp/Logios-Linux-x64.zip
-python3 scripts/standalone.py linux-arm64 /tmp/Logios-Linux-arm64.zip
+npm ci
+python3 scripts/rust_beta.py /tmp/Logios-preview.zip
 ```
 
-For the smaller download that uses an existing Node installation, use one of these commands.
+For cross-compilation, pass `--target` with a supported Rust target and configure the corresponding C toolchain for SQLite and TLS. See [the migration notes](RUST-MIGRATION.md) for the verification steps.
 
-```sh
-python3 scripts/mac_beta.py /tmp/Logios-Mac.zip
-python3 scripts/mac_beta.py --platform linux /tmp/Logios-Linux.zip
-```
-
-On a matching computer with Chrome, test an archive with `node tests/mac-beta.mjs /tmp/Logios-Mac-arm64.zip`, substituting the ZIP path. The test uses a fresh profile and a temporary loopback port. For standalone launches it restricts the child process's PATH to shell utilities. To check Linux terminal sign-in, run `sh start.sh` in a private terminal, open the link, pin a note and restart offline. Confirm that the note remains and that a second launch provides a fresh link.
+On a matching computer with Chrome, test an archive with `node tests/mac-beta.mjs /tmp/Logios-preview.zip`, substituting the ZIP path. The test uses a fresh profile and a temporary loopback port. For standalone launches it restricts the child process's PATH to shell utilities. To check Linux terminal sign-in, run `sh start.sh` in a private terminal, open the link, pin a note and restart offline. Confirm that the note remains and that a second launch provides a fresh link.
 
 ### Source checks
 
-Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
+Build the normal web app and Rust server following [the migration notes](RUST-MIGRATION.md). Set `LOGIOS_RUST_BINARY` to the absolute path of the optimized executable when running `npm test` so the native contract tests run. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 
 ## License and credits
 

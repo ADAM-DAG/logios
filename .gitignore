@@ -52,3 +52,4 @@ threads.json
 *.dmg
 *.app/
 web-push.json*
+/backend/target/
