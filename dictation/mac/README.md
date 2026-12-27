@@ -5,16 +5,18 @@ Click in a text field, hold **Fn / Globe** while speaking, then release to trans
 ## First use
 
 1. Open the waveform menu and choose **Start Dictation** to grant microphone access.
-2. Choose **Allow Auto-Paste…** and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. If **Allow Fn Shortcut…** appears, use it to grant Input Monitoring. Reopen the app if macOS asks.
+2. For automatic paste, choose **Allow Auto-Paste…** and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. You can also paste manually with ⌘V. Fn works without Input Monitoring or Accessibility.
 3. Quit Wispr Flow to free Fn. If Flow already uses another shortcut, enable **Shortcuts → Use Fn While Flow Is Open**. If the Globe key opens emoji or switches input sources, use **Shortcuts → Keyboard Settings…** and set the Globe key action to **Do Nothing**.
 
-**Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. The Fn listener neither blocks other shortcuts nor stores keystrokes.
+**Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. Logios checks modifier state and the total key-down count to detect combinations. It does not read or store the keys you type for Fn.
 
 **Paste Automatically** is on by default. When possible, Logios checks for a change of editor or field and falls back to copying for manual paste. It restores the previous clipboard after sending ⌘V unless another copy has taken place. For marked concealed items and promised files it tries direct insertion instead. **Copy Last Transcript** recovers the last result until quit. Some apps expose only limited focus information or ignore simulated paste.
 
 ## Input and accuracy
 
 Choose a microphone in **Mic**. Automatic follows the system input except when a Bluetooth mic is selected and the laptop is open with a built-in microphone available. In that case it prefers the Mac mic. Choose **System Default** to follow macOS exactly. Switching inputs affects only Logios. Wait for the timer before speaking. If a microphone disconnects, check **Recent** for a partial transcription. The app avoids auto-pasting a known partial result.
+
+The Mac app uses a bundled helper for the private HTTPS connection. It checks the exact certificate saved during pairing and rejects redirects. It reads audio from a pipe and passes the transcript back to the app. No system trust changes are needed.
 
 The Mac client requests **Cohere Transcribe 2 (2B)** by default. Choose **Nano** for lower latency. **Language → English** sets an English hint for both the server and offline Whisper. Choose **Automatic** to switch languages. **Recent** lists the engine, input, captured duration and language setting for each result.
 

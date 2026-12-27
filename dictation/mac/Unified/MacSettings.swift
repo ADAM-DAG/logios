@@ -208,22 +208,7 @@ struct MacSettings: View {
       )
     }
     Section {
-      Toggle("Hold Fn to dictate", isOn: binding(app.fnEnabled, "disableFn", inverted: true))
-        .disabled(app.busy)
-      if app.fnEnabled {
-        if app.flowRunning || prefs.bool(forKey: "shareFn") {
-          Toggle(
-            "Use Fn while Wispr Flow is open",
-            isOn: binding(prefs.bool(forKey: "shareFn"), "shareFn"))
-        }
-        if app.pausedForFlow {
-          Text("Fn is paused while Wispr Flow is open.").foregroundStyle(.secondary)
-        } else if !app.functionMonitor.installed && keys.recording == nil {
-          LabeledContent("Fn needs keyboard access") {
-            Button("Permissions…") { hub.open(.permissions) }
-          }
-        }
-      }
+      fnControls
     } footer: {
       Text(
         "Fn records only while held. Release to finish. If the globe opens emoji, set its action to Do Nothing in Keyboard settings."
@@ -245,12 +230,45 @@ struct MacSettings: View {
     }
   }
 
+  @ViewBuilder private var fnControls: some View {
+    Toggle("Hold Fn to dictate", isOn: binding(app.fnEnabled, "disableFn", inverted: true))
+      .disabled(app.busy || keys.recording != nil)
+    if app.fnEnabled {
+      if app.flowRunning || prefs.bool(forKey: "shareFn") {
+        Toggle(
+          "Use Fn while Wispr Flow is open",
+          isOn: binding(prefs.bool(forKey: "shareFn"), "shareFn"))
+          .disabled(app.busy)
+      }
+      if app.pausedForFlow {
+        Text("Fn is paused while Wispr Flow is open.").foregroundStyle(.secondary)
+      } else if keys.recording == nil {
+        FunctionCheck(monitor: app.functionMonitor, busy: app.busy)
+      }
+    }
+  }
+
+  private var engineDetail: String {
+    switch app.route {
+    case .auto: "Tries Cohere on your paired server first. If it fails, Whisper retries on this Mac."
+    case .server: "Sends audio to the paired Cohere service. This uses a separate connection from dashboard Whisper."
+    case .mac: "Whisper transcribes audio on this Mac, even offline."
+    case .dashboard: "Sends audio to the provider configured in this Mac’s dashboard. It may run elsewhere."
+    case .connected: "Sends audio to Whisper over the private dashboard connection. Keep that server connected."
+    }
+  }
+
   @ViewBuilder private var dictation: some View {
     Section {
       shortcut(.dictate, label: "Shortcut").disabled(app.busy)
       if let error = keys.error, keys.recording == nil {
         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
       }
+      fnControls
+    } footer: {
+      Text("Hold Fn while speaking and release to finish. Or tap the shortcut to start and again to stop. Escape cancels.")
+    }
+    Section {
       LabeledContent("Transcribe with") {
         Menu(app.engineName(app.route, current: true)) {
           ForEach(Transcriber.Route.allCases, id: \.self) { route in
@@ -260,11 +278,7 @@ struct MacSettings: View {
           }
         }.disabled(app.busy)
       }
-    } footer: {
-      Text("Hold to speak, or press once to start and again to stop. Escape cancels.")
-    }
-    SpeechStatus(dashboard: dashboard, hub: hub).id(dashboard.speechHost)
-    Section {
+      Text(engineDetail).foregroundStyle(.secondary)
       if app.route == .mac || app.route == .auto {
         DisclosureGroup {
           if !Transcriber.offlineReady {
@@ -317,12 +331,7 @@ struct MacSettings: View {
         }
       }
       if app.route.usesPair {
-        let paired = (try? Connection.load()) != nil
-        Label(
-          paired
-            ? "Recordings go to your paired dictation server."
-            : "No paired dictation server. Pair from the Dictation source with Scripts/pair, or choose another engine.",
-          systemImage: paired ? "server.rack" : "exclamationmark.triangle")
+        PairedSpeechStatus(fallback: app.route == .auto && Transcriber.offlineReady)
         Picker(
           "Server model",
           selection: binding(prefs.object(forKey: "accurate") as? Bool ?? true, "accurate")
@@ -347,7 +356,14 @@ struct MacSettings: View {
       if app.route == .dashboard {
         Button("Configure on This Mac…") { dashboard.openLocal(.speech) }
       }
+      let accurate = prefs.object(forKey: "accurate") as? Bool ?? true
+      EngineSample(app: app, route: app.route, accurate: accurate)
+        .id([
+          app.route.rawValue, String(accurate), Transcriber.model.path,
+          prefs.string(forKey: "dictationHost") ?? "", prefs.string(forKey: "speechProvider") ?? "",
+        ])
     }
+    SpeechStatus(dashboard: dashboard, hub: hub).id(dashboard.speechHost)
     Section("Recording") {
       Picker("Microphone", selection: binding(app.inputSelection, "microphone")) {
         Text("Automatic").tag("auto")
@@ -433,13 +449,12 @@ struct MacSettings: View {
       }
       permission(
         "Accessibility", "accessibility",
-        "Reads selected text for proofreading and pastes transcripts.", app.canPaste
+        "Optional. Allows automatic paste and reading selected text for proofreading. Leave it off to paste with ⌘V.",
+        app.canPaste
       ) { app.showAccessibility() }
-      permission(
-        "Input Monitoring", "keyboard",
-        "Only needed for Fn if Accessibility doesn’t already enable it. Other shortcuts work without it.",
-        CGPreflightListenEventAccess()
-      ) { app.authorizeFn() }
+      LabeledContent("Fn works without Input Monitoring") {
+        Button("Shortcuts…") { hub.open(.shortcuts) }
+      }
     } footer: {
       Text(
         "After enabling Logios in Privacy & Security, quit and reopen it if asked. Check that you enabled the copy in Applications."
@@ -494,6 +509,33 @@ struct MacSettings: View {
       Button("Set Up Logios…") { hub.setup() }
       Button("Sign In to Dashboard") { hub.signIn() }
       Button("Logios Guide") { hub.guide() }
+    }
+  }
+}
+
+private struct FunctionCheck: View {
+  @ObservedObject var monitor: FunctionMonitor
+  let busy: Bool
+
+  var body: some View {
+    HStack {
+      Group {
+        switch monitor.test {
+        case .idle: Text("Check Fn without recording.")
+        case .waiting: Text("Hold Fn alone. The microphone stays off.")
+        case .held: Text("Fn detected. Release it now.")
+        case .passed:
+          Label("Fn pressed and released.", systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.green)
+        case .chord: Text("Release all keys and try Fn alone.")
+        }
+      }.foregroundStyle(.secondary)
+      Spacer()
+      if monitor.test == .idle {
+        Button("Test Fn") { monitor.startTest() }.disabled(busy || !monitor.installed)
+      } else {
+        Button("End Test") { monitor.endTest() }
+      }
     }
   }
 }

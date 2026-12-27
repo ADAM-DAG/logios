@@ -62,7 +62,6 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var original: Insertion.Target?
   let functionMonitor = FunctionMonitor()
   private var fnSession = false
-  private var observedFnFlag = false
   var fnEnabled: Bool { !prefs.bool(forKey: "disableFn") }
   var flowRunning: Bool {
     !NSRunningApplication.runningApplications(withBundleIdentifier: "com.electron.wispr-flow")
@@ -156,12 +155,12 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.delegate = self
     registerShortcuts()
     functionMonitor.action = { [weak self] action in
-      DispatchQueue.main.async { self?.functionKey(action) }
+      self?.functionKey(action)
     }
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
-      NSWorkspace.didWakeNotification,
+      NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification,
     ] {
       center.addObserver(self, selector: #selector(workspaceChanged(_:)), name: name, object: nil)
     }
@@ -170,13 +169,6 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       center.addObserver(self, selector: #selector(suspend(_:)), name: name, object: nil)
     }
     refreshShortcuts()
-    Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-      Task { @MainActor in
-        if let self, self.fnEnabled && !self.functionMonitor.installed && !self.pausedForFlow {
-          self.refreshShortcuts()
-        }
-      }
-    }
     appearance()
     #if LOGIOS_UNIFIED
     if bindings.assigned.count != bindings.live.count {
@@ -188,10 +180,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
     if CommandLine.arguments.contains("--diagnostics") {
-      functionMonitor.enable(AXIsProcessTrusted() || CGPreflightListenEventAccess())
       let mic = Microphone.selected(inputSelection, devices: inputs)?.name ?? "unavailable"
       let state =
-        "context=\(contextual) nearby=\(nearby) editor=\(EditingEngine.select(server: pairedEditor, localTranscript: route == .mac).location ?? "rules") autoEdit=\(modelEnabled) punctuation=\(punctuate) rewrite=\(rewrite) samples=\(samples.enabled) live=\(liveEnabled) input=\(mic) model=\(accurate ? "2B":"Nano") language=\(language.isEmpty ? "auto":language) shortcut=\(shortcutOK) mic=\(AVCaptureDevice.authorizationStatus(for:.audio).rawValue) paste=\(canPaste) fn=\(functionMonitor.installed) flow=\(flowRunning) listen=\(CGPreflightListenEventAccess()) offline=\(Transcriber.offlineReady) paired=\((try? Connection.load()) != nil)"
+        "context=\(contextual) nearby=\(nearby) editor=\(EditingEngine.select(server: pairedEditor, localTranscript: route == .mac).location ?? "rules") autoEdit=\(modelEnabled) punctuation=\(punctuate) rewrite=\(rewrite) samples=\(samples.enabled) live=\(liveEnabled) input=\(mic) model=\(accurate ? "2B":"Nano") language=\(language.isEmpty ? "auto":language) shortcut=\(shortcutOK) mic=\(AVCaptureDevice.authorizationStatus(for:.audio).rawValue) paste=\(canPaste) fn=\(functionMonitor.installed) flow=\(flowRunning) offline=\(Transcriber.offlineReady) paired=\((try? Connection.load()) != nil)"
       Task {
         var reportState = state
         if CommandLine.arguments.contains("--check-editor"), route.usesPair,
@@ -279,12 +270,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return
     }
     #endif
-    functionMonitor.enable(
-      fnEnabled && !pausedForFlow && (AXIsProcessTrusted() || CGPreflightListenEventAccess()))
+    functionMonitor.enable(fnEnabled && !pausedForFlow)
     appearance()
   }
   @objc private func suspend(_ notification: Notification) {
-    functionMonitor.interrupt()
+    functionMonitor.enable(false)
     gesture = Gesture()
     if recorder != nil || task != nil { cancel() }
   }
@@ -302,7 +292,6 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
       toggle()
       fnSession = recorder != nil
-      observedFnFlag = false
     case .finish:
       guard fnSession, let recorder else { return }
       if recorder.elapsed < 0.18 { discard(silent: true) } else { finish() }
@@ -370,8 +359,6 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if pasteEnabled && !canPaste { row("Allow Auto-Paste…", #selector(authorizePaste)) }
     if fnEnabled && pausedForFlow {
       row("Fn paused while Wispr Flow is open")
-    } else if fnEnabled && !functionMonitor.installed && (canPaste || !pasteEnabled) {
-      row("Allow Fn Shortcut…", #selector(authorizeFn))
     }
     if task == nil {
       row(recorder == nil ? "Start Dictation" : "Finish Dictation", #selector(toggle))
@@ -652,18 +639,10 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func toggleFn() {
     prefs.set(fnEnabled, forKey: "disableFn")
     refreshShortcuts()
-    if fnEnabled && !pausedForFlow && !functionMonitor.installed {
-      if pasteEnabled && !canPaste { authorizePaste() } else { authorizeFn() }
-    }
   }
   @objc func toggleSharing() {
     prefs.set(!prefs.bool(forKey: "shareFn"), forKey: "shareFn")
     refreshShortcuts()
-  }
-  @objc func authorizeFn() {
-    if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
-    NSWorkspace.shared.open(
-      URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
   }
   @objc func keyboardSettings() {
     NSWorkspace.shared.open(
@@ -764,7 +743,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     case .notDetermined:
       AVCaptureDevice.requestAccess(for: .audio) { granted in
         DispatchQueue.main.async {
+          #if !LOGIOS_UNIFIED
           if granted { self.offerPasteAccess() }
+          #endif
           self.hud.show(
             granted
               ? "Ready • \(self.keyHint)"
@@ -807,7 +788,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       hud.show("Starting…", "mic.fill", recording: true)
       appearance()
       let meterTimer = Timer(timeInterval: 0.065, repeats: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.tick() }
+        MainActor.assumeIsolated { self?.meter() }
       }
       timer = meterTimer
       RunLoop.main.add(meterTimer, forMode: .common)
@@ -816,20 +797,6 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  private func tick() {
-    // Secure input and device disconnects can hide the key-up from a tap.
-    // Only fall back to polling if this keyboard actually reports the flag.
-    if fnSession {
-      if CGEventSource.flagsState(.combinedSessionState).contains(.maskSecondaryFn) {
-        observedFnFlag = true
-      } else if observedFnFlag {
-        functionMonitor.interrupt()
-        functionKey(.finish)
-        return
-      }
-    }
-    meter()
-  }
   private func meter() {
     guard let rec = recorder else { return }
     let stats = rec.meter
@@ -897,6 +864,20 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     _ = stop()
   }
 
+  // Generated test audio and microphone recordings must use the same destination.
+  func transcribe(
+    _ wav: Data, file: URL, language: String, clean: Bool, route: Transcriber.Route, accurate: Bool
+  ) async throws -> ResultText {
+    #if LOGIOS_UNIFIED
+    if route == .connected {
+      return try await hub.dashboard.dictate(
+        wav, language: language, host: prefs.string(forKey: "dictationHost"))
+    }
+    #endif
+    return try await Transcriber.transcribe(
+      file, recording: wav, language: language, clean: clean, route: route, accurate: accurate)
+  }
+
   private func finish(interrupted: Bool = false) {
     guard let rec = recorder else { return }
     let microphone = rec.microphone.name
@@ -926,20 +907,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }
       do {
-        let r: ResultText
-        #if LOGIOS_UNIFIED
-        if route == .connected {
-          r = try await hub.dashboard.dictate(wav, language: language, host: prefs.string(forKey: "dictationHost"))
-        } else {
-          r = try await Transcriber.transcribe(
-            url, recording: wav, language: language, clean: style.serverCleanup(language: language), route: route,
-            accurate: accurate)
-        }
-        #else
-        r = try await Transcriber.transcribe(
-          url, recording: wav, language: language, clean: style.serverCleanup(language: language), route: route,
-          accurate: accurate)
-        #endif
+        let r = try await self.transcribe(
+          wav, file: url, language: language, clean: style.serverCleanup(language: language),
+          route: route, accurate: accurate)
         guard !Task.isCancelled else { return }
         let recognized = ProcessInfo.processInfo.systemUptime
         let engine = EditingEngine.select(server: pairedEditor, localTranscript: r.local)
@@ -997,10 +967,15 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
           duration: success ? 0.7 : 2.4)
       } catch {
         guard !Task.isCancelled else { return }
-        sample.status = (error as? DictationError)?.rawValue ?? "Could not transcribe"
-        self.hud.show(
-          (error as? DictationError)?.rawValue ?? "Could not transcribe",
-          "exclamationmark.triangle", duration: 3)
+        let failure = error as? DictationError ?? .failed
+        sample.status = failure.rawValue
+        var message = failure.rawValue
+        #if LOGIOS_UNIFIED
+        if route.usesPair && failure == .unreachable {
+          message = "Cohere unavailable • Check Dictation"
+        }
+        #endif
+        self.hud.show(message, "exclamationmark.triangle", duration: 3)
       }
       self.task = nil
       self.appearance()

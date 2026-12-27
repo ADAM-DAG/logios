@@ -74,14 +74,14 @@ struct SpeechStatus: View {
         .help("Check again").accessibilityLabel("Check again").disabled(checking || testing)
       }
       if !checking {
-        if service?.running == true {
+        if service?.running == true && !selected {
           VStack(alignment: .leading, spacing: 9) {
             ViewThatFits(in: .horizontal) {
               HStack {
-                actions(selected)
+                actions
                 Spacer()
               }
-              VStack(alignment: .leading, spacing: 8) { actions(selected) }
+              VStack(alignment: .leading, spacing: 8) { actions }
             }
             if !transcript.isEmpty {
               let matched = SpeechSample.matches(transcript)
@@ -111,7 +111,7 @@ struct SpeechStatus: View {
         }
       }
     } header: {
-      Text(remote ? "Speech on " + host : "Dashboard speech service")
+      Text(remote ? "Dashboard speech on " + host : "Mac dashboard provider")
     }
     .task(id: retry) {
       checking = true
@@ -124,8 +124,8 @@ struct SpeechStatus: View {
     }
   }
 
-  @ViewBuilder private func actions(_ selected: Bool) -> some View {
-    Button(testing ? "Transcribing…" : "Test dictation") {
+  @ViewBuilder private var actions: some View {
+    Button(testing ? "Transcribing…" : "Test dashboard") {
       let host = dashboard.speechHost
       testing = true
       transcript = ""
@@ -140,14 +140,103 @@ struct SpeechStatus: View {
             "The test didn’t return a transcript. Check the speech service and try again."
         }
       }
-    }.buttonStyle(.borderedProminent).disabled(testing)
-    if selected && dashboard.remoteVisible && service?.supportsShortcut == true {
-      Text("Used by the Mac shortcut").foregroundStyle(.secondary)
-    } else if !selected && (!dashboard.remoteVisible || service?.supportsShortcut == true) {
+    }.disabled(testing)
+    if !dashboard.remoteVisible || service?.supportsShortcut == true {
       Button("Use for Mac dictation…") {
         hub.owner.selectEngine(dashboard.remoteVisible ? .connected : .dashboard)
       }
       .disabled(hub.owner.busy || testing)
     }
+  }
+}
+
+/// A saved pairing alone doesn't mean the separate dictation server is running.
+struct PairedSpeechStatus: View {
+  let fallback: Bool
+  @State private var retry = 0
+  @State private var state: Reachability = .checking
+  private enum Reachability { case checking, unpaired, unavailable, online }
+
+  var body: some View {
+    HStack {
+      VStack(alignment: .leading, spacing: 5) {
+        switch state {
+        case .checking: Text("Checking paired server…")
+        case .online:
+          Label("Paired server connected", systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.green)
+        case .unpaired, .unavailable:
+          Label(
+            state == .unpaired ? "No paired server" : "Paired server unavailable",
+            systemImage: "exclamationmark.triangle"
+          ).foregroundStyle(.orange)
+          Text(fallback ? "Whisper on this Mac can take over." : "Choose another engine or check your pairing.")
+            .foregroundStyle(.secondary)
+        }
+      }
+      Spacer()
+      Button("Check Again") { retry += 1 }.disabled(state == .checking)
+    }
+    .task(id: retry) {
+      state = .checking
+      guard (try? Connection.load()) != nil else { state = .unpaired; return }
+      let online = (try? await PairedSpeech.run(.health)) == "ok"
+      guard !Task.isCancelled else { return }
+      state = online ? .online : .unavailable
+    }
+  }
+}
+
+struct EngineSample: View {
+  let app: Dictation
+  let route: Transcriber.Route
+  let accurate: Bool
+  @State private var testing = false
+  @State private var result: ResultText?
+  @State private var error = ""
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Use a generated clip. Your microphone stays off.").foregroundStyle(.secondary)
+        Spacer()
+        Button(testing ? "Transcribing…" : "Test dictation") {
+          testing = true
+          result = nil
+          error = ""
+        }.buttonStyle(.borderedProminent)
+          .disabled(testing || app.busy || (route == .mac && !Transcriber.offlineReady))
+      }
+      if let result {
+        let engine = name(result)
+        let matched = SpeechSample.matches(result.text)
+        Label(
+          engine + (matched ? " · Sample matched" : " · Different transcript"),
+          systemImage: matched ? "checkmark.circle.fill" : "exclamationmark.triangle"
+        ).foregroundStyle(matched ? Color.green : .orange)
+        Text("“" + result.text + "”").textSelection(.enabled).lineLimit(4)
+      }
+      if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+    }
+    .task(id: testing) {
+      guard testing else { return }
+      defer { testing = false }
+      do {
+        let sample = try await Task.detached { try SpeechSample.make() }.value
+        try Task.checkCancellation()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        guard app.route == route else { return }
+        result = try await app.transcribe(
+          sample, file: file, language: "en", clean: false, route: route, accurate: accurate)
+      } catch {
+        self.error = (error as? DictationError)?.rawValue ?? "Couldn’t test this engine."
+      }
+    }
+  }
+
+  private func name(_ result: ResultText) -> String {
+    if result.local && route == .auto { return "Whisper on Mac (fallback)" }
+    if route.usesPair { return accurate ? "Cohere 2B" : "Cohere Nano" }
+    return app.engineName(route, current: true)
   }
 }

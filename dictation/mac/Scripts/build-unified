@@ -29,7 +29,7 @@ with zipfile.ZipFile(src) as z:
         (dst / part / name).write_bytes(z.read("Logios/Logios Files/" + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="43", LSUIElement=False, LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="45", LSUIElement=False, LSMinimumSystemVersion="27.0",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -63,9 +63,12 @@ iconutil -c icns "$work/Logios.iconset" -o "$contents/Resources/Logios.icns"
 args=(-swift-version 6 -target arm64-apple-macosx27.0 -Osize -whole-module-optimization)
 xcrun swiftc "${args[@]}" -emit-module -module-name BouncerCore -emit-library -static \
   -emit-module-path "$work/BouncerCore.swiftmodule" "$core"/*.swift -o "$work/libBouncerCore.a"
-xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED \
+xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED -D BUNDLED_SPEECH \
   Sources/*.swift Unified/*.swift "$vendor"/App/*.swift "$vendor"/App/*/*.swift \
   -o "$contents/MacOS/Logios"
+xcrun swiftc "${args[@]}" -D SPEECH_CLIENT Sources/{Transcription,PairedSpeech}.swift \
+  -o "$contents/Helpers/logios-speech"
+codesign --force --sign - --timestamp=none "$contents/Helpers/logios-speech"
 codesign --force --sign - --timestamp=none "$contents/Helpers/logios"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"

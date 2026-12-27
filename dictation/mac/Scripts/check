@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
-swiftc -swift-version 6 -warnings-as-errors -typecheck Sources/*.swift
+swiftc -swift-version 6 -warnings-as-errors -D BUNDLED_SPEECH -typecheck Sources/*.swift
 swiftc -swift-version 6 Sources/{TestSamples,Rewrite,Context,Corrections,ServerEditor,Punctuation,Capture,LiveDraft,Controls,FunctionKey,Vocabulary,Library,Formatting,Insertion,Transcription}.swift Tests/ControlsTest.swift -o .build/tests
 .build/tests "$@"
 swiftc -swift-version 6 Sources/{Rewrite,Context,Corrections,ServerEditor,Punctuation,Transcription,Vocabulary,Formatting}.swift Tests/Probe.swift -o .build/probe
