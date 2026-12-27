@@ -680,7 +680,11 @@ final class AppStore {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !images.isEmpty else { return }
         Haptics.tap()
-        let message = ChatMessage(role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb), queued: hermesStreaming ? true : nil, queuedModel: hermesStreaming ? (chatModel ?? "") : nil)
+        let message = ChatMessage(
+            role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb),
+            queued: hermesStreaming ? true : nil,
+            queuedModel: hermesStreaming ? (chatModel ?? "") : nil
+        )
         chat.append(message)
         if hermesStreaming {
             queuedImages[message.id] = images.map(\.dataURL)
@@ -693,7 +697,8 @@ final class AppStore {
     /// Photos of queued messages, kept until they go out.
     @ObservationIgnored private var queuedImages: [String: [String]] = [:]
 
-    /// Merge only adjacent messages queued for the same model.
+    /// Merge adjacent text for the same model. Keep each photo request separate
+    /// so unrelated text never goes to the photo model.
     private func sendQueued() {
         guard !hermesStreaming else { return }
         let waiting = chat.indices.filter { chat[$0].queued == true }
@@ -701,7 +706,10 @@ final class AppStore {
         let choice = chat[first].queuedModel
         var texts: [String] = []
         var images: [String] = []
-        for i in waiting.prefix(while: { chat[$0].queuedModel == choice }) {
+        for i in waiting {
+            if i != first && (chat[i].queuedModel != choice || chat[i].images != nil || chat[first].images != nil) {
+                break
+            }
             chat[i].queued = nil
             chat[i].queuedModel = nil
             if !chat[i].text.isEmpty { texts.append(chat[i].text) }
@@ -714,7 +722,7 @@ final class AppStore {
         let last = chat.last { $0.role == .hermes && $0.runId != nil }
         let previous = approval ?? (last?.error == false ? last?.runId : nil)
         let pick = queuedModel ?? chatModel
-        let model = images.isEmpty || chatModels?.routes == nil ? (pick == "" ? nil : pick) : chatModels?.routes?.vision
+        let model = images.isEmpty ? (pick == "" ? nil : pick) : chatModels?.routes?.vision
         let runId = UUID().uuidString.lowercased()
         let selected = chatModels?.models.first { $0.id == (model ?? chatModels?.current) }
         let label = selected.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
