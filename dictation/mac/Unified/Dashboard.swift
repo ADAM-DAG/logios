@@ -282,8 +282,10 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
     hub?.owner.functionMonitor.endTest()
   }
 
+  func windowWillMiniaturize(_ notification: Notification) { active?.voice.cancel() }
+
   func windowWillClose(_ notification: Notification) {
-    active?.chat.cancelRecording()
+    active?.voice.cancel()
     hub?.owner.bindings.cancel()
     hub?.owner.functionMonitor.endTest()
     setup.stopLogin()
@@ -333,7 +335,7 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
   func displaySettings(_ pane: MacPane) {
     guard let content, let hub else { return }
     if settingsVisible && hub.pane == pane { return }
-    active?.chat.cancelRecording()
+    active?.voice.cancel()
     hub.pane = pane
     let opening = settingsView == nil
     if opening {
@@ -651,7 +653,7 @@ extension Dashboard {
       if !remote, connecting != nil { disconnectStack() }
       return
     }
-    if remote != remoteVisible { active?.chat.cancelRecording() }
+    if remote != remoteVisible { active?.voice.cancel() }
     remoteVisible = remote
     updateVisibility()
     window?.title = remote ? "Logios · " + stackName : "Logios · This Mac"

@@ -122,7 +122,9 @@ Choose **Review Docker installation** or select a machine under **Review setup**
 
 Press **⌘1** for Home, **⌘2** for Mail, **⌘3** for Code and **⌘4** for Machines. **⌘K** finds actions. **⌘J** opens Ask next to your work in a wide window. **⌘R** refreshes the active dashboard.
 
-**Edit Home** lets you hide, restore and reorder cards separately on each computer. Use **New widget** to create a widget. Click a pinned widget to edit or resize it. Removing it from Home keeps it in the gallery. Deleting it also removes the saved widget from the dashboard. Widgets are shared with other clients on this dashboard.
+**Edit Home** lets you hide, restore and reorder cards separately on each computer. Drag the handles or use the up and down buttons. Use **New widget** to create a widget. Click a pinned widget to edit or resize it. Removing it from Home keeps it in the gallery. Deleting it also removes the saved widget from the dashboard. Widgets are shared with other clients on this dashboard.
+
+In **Quick note**, type text, choose **Record**, or use the waveform button to transcribe a file up to 15 MB. Recordings go to the selected dashboard’s speech service when you choose **Transcribe**. Cancel discards the recording. Pin up to 300 characters or use the note menu to copy, clear or undo a clear.
 
 Use **Settings → Preferences** to schedule briefings and enable Mac notifications while Logios runs. Mac alerts use system notification permissions. The browser dashboard and iPhone have their own notification settings.
 

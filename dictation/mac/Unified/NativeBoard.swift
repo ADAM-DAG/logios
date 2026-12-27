@@ -37,11 +37,13 @@ final class NativeBoard {
   @ObservationIgnored private var updates: Task<Void, Never>?
   let inbox: MailStore
   let chat: AskStore
+  let voice = DashboardVoice()
   let planner = SetupPlan()
   var snapshot: Payload = .null
   var catalog: Payload = .null
   var catalogRevision = 0
-  var widgets: Payload = .null
+  @ObservationIgnored private var widgetRevision = 0
+  var widgets: Payload = .null { didSet { widgetRevision += 1 } }
   var serviceID: String?
   var page: BoardPage = .home
   var thread: Payload?
@@ -112,6 +114,7 @@ final class NativeBoard {
 
   func stop() {
     updates?.cancel()
+    voice.cancel()
     chat.cancel()
     api.close()
     view.removeFromSuperview()
@@ -123,6 +126,7 @@ final class NativeBoard {
       try await self.api.call("logout", "POST")
       self.signedOut = true
       self.updates?.cancel()
+      self.voice.cancel()
       self.chat.cancel()
       self.api.close()
       guard let dashboard = self.dashboard else { return }
@@ -135,6 +139,7 @@ final class NativeBoard {
     if issue is CancellationError || (issue as? URLError)?.code == .cancelled { return }
     if (issue as? BoardError)?.code == 401 {
       signedOut = true
+      voice.cancel()
       chat.cancel()
       updates?.cancel()
       if dashboard?.active === self { dashboard?.finishSettings() }
@@ -158,12 +163,14 @@ final class NativeBoard {
     loading = true
     defer { loading = false }
     do {
+      let requestedWidgets = widgetRevision
       async let cards = api.call("widgets")
       let next = try await api.call(fresh ? "snapshot?fresh=1" : "snapshot")
       try Task.checkCancellation()
       if notifications && snapshot != .null { checkAlerts(next) }
       snapshot = next
-      widgets = try await cards
+      let layout = try await cards
+      if requestedWidgets == widgetRevision { widgets = layout }
       if page == .mail { await inbox.load(fresh: fresh) }
     } catch { report(error) }
   }
@@ -182,7 +189,7 @@ final class NativeBoard {
   }
   func showSetup(_ goal: String = "") {
     dashboard?.finishSettings()
-    chat.cancelRecording()
+    voice.cancel()
     asking = false
     if !goal.isEmpty {
       planner.goal = goal
@@ -198,7 +205,7 @@ final class NativeBoard {
   }
   func go(_ destination: BoardPage) {
     page = destination
-    chat.cancelRecording()
+    voice.cancel()
     asking = false
     palette = false
   }

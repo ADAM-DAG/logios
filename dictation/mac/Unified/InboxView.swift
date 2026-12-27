@@ -327,7 +327,10 @@ struct InboxView: View {
           .labelStyle(.iconOnly)
         Menu {
           Picker("Filter", selection: $store.filter) {
-            ForEach(["All", "Unread", "Attachments", "With draft"], id: \.self) { Text($0) }
+            ForEach(
+              ["All", "Unread", "Attachments", "With draft"]
+                + (store.folder == "Done" ? ["Waiting", "Completed"] : []), id: \.self
+            ) { Text($0) }
           }
         } label: {
           Image(

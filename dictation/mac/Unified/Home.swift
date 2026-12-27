@@ -20,6 +20,15 @@ extension NativeBoard {
   func arrangeWidgets(_ slots: [Payload]) async throws {
     widgets = try await api.call("home/widgets", "PUT", ["items": .array(slots)])
   }
+  func moveWidget(_ id: String, to target: String) async throws {
+    var items = widgets["home"].list
+    guard let from = items.firstIndex(where: { $0.id == id }),
+      let to = items.firstIndex(where: { $0.id == target }), from != to
+    else { return }
+    let moving = items.remove(at: from)
+    items.insert(moving, at: to)
+    try await arrangeWidgets(items)
+  }
   func widgetAI(_ prompt: String, id: String, size: String) async throws {
     let run = newID()
     try await api.call(
@@ -41,6 +50,9 @@ struct HomeView: View {
   private var snap: Payload { board.snapshot }
   private var overview: Payload { board.overview }
   private var mail: Bool { overview["services"].list.contains { $0.id == "mail" } }
+  @State private var dragScope = newID()
+  @State private var savingLayout = false
+  @State private var cleared = ""
   @State private var pinning = false
   @State private var briefing = false
 
@@ -61,7 +73,12 @@ struct HomeView: View {
               board.editHome.toggle()
             }
           }
-          if board.editHome { widgetGallery } else if !slots.isEmpty { widgets }
+          if board.editHome {
+            widgetGallery
+          } else {
+            if mail || overview["reports"].flag { HomeSummary(board: board) }
+            if !slots.isEmpty { widgets }
+          }
           let layout =
             wide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
@@ -88,6 +105,8 @@ struct HomeView: View {
         let hidden = layout.hidden.contains(title)
         if board.editHome {
           HStack {
+            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+              .draggable(dragScope + name + title).help("Drag to reorder")
             Text(title).foregroundStyle(hidden ? .secondary : .primary)
             Spacer()
             ArrangeButtons(index: index, count: layout.order.count) { i in
@@ -99,6 +118,18 @@ struct HomeView: View {
               }
             }.help(hidden ? "Show on Home" : "Remove from Home")
           }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .dropDestination(for: String.self) { values, _ in
+              guard
+                let from = layout.order.firstIndex(where: { dragScope + name + $0 == values.first }
+                ),
+                from != index
+              else { return false }
+              board.arrange(name) {
+                let item = $0.order.remove(at: from)
+                $0.order.insert(item, at: index)
+              }
+              return true
+            }
         } else if !hidden {
           card(title)
         }
@@ -222,24 +253,48 @@ struct HomeView: View {
     case "Quick note":
       BoardCard(title, "square.and.pencil") {
         TextField("Write a note", text: $board.note, axis: .vertical).lineLimit(2...8)
-          .textFieldStyle(.plain)
+          .textFieldStyle(.plain).disabled(pinning)
+        if board.note.count > 300 {
+          Text("Pin up to 300 characters. Shorten this note or copy the full text.")
+            .foregroundStyle(.secondary)
+        }
         HStack {
+          VoiceControls(board: board, target: .note).disabled(pinning)
           Spacer()
-          Button("Pin to Home", systemImage: "pin") {
-            let text = board.note.boardTrim
-            pinning = true
-            board.execute {
-              defer { pinning = false }
-              let source = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(
-                of: "<", with: "&lt;"
-              ).replacingOccurrences(of: ">", with: "&gt;")
-              try await board.saveWidget(
-                id: newID(), title: String(text.prefix(40)),
-                source: "<p>" + source.replacingOccurrences(of: "\n", with: "</p><p>") + "</p>",
-                size: text.count > 130 ? "large" : "medium")
-              if board.note.boardTrim == text { board.note = "" }
+          if board.voice.destination != .note {
+            Menu {
+              Button("Copy note", systemImage: "doc.on.doc") { copyText(board.note) }.disabled(
+                board.note.isEmpty)
+              Button("Clear note", systemImage: "xmark.circle") {
+                cleared = board.note
+                board.note = ""
+              }.disabled(board.note.isEmpty)
+              if !cleared.isEmpty {
+                Button("Undo clear", systemImage: "arrow.uturn.backward") {
+                  board.note = cleared + (board.note.isEmpty ? "" : "\n" + board.note)
+                  cleared = ""
+                }
+              }
+            } label: {
+              Label("Note actions", systemImage: "ellipsis.circle")
             }
-          }.disabled(board.note.boardTrim.isEmpty || pinning)
+            .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize().disabled(pinning)
+            Button("Pin to Home", systemImage: "pin") {
+              let text = board.note.boardTrim
+              pinning = true
+              board.execute {
+                defer { pinning = false }
+                let source = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(
+                  of: "<", with: "&lt;"
+                ).replacingOccurrences(of: ">", with: "&gt;")
+                try await board.saveWidget(
+                  id: newID(), title: String(text.prefix(40)),
+                  source: "<p>" + source.replacingOccurrences(of: "\n", with: "</p><p>") + "</p>",
+                  size: text.count > 130 ? "large" : "medium")
+                if board.note.boardTrim == text { board.note = "" }
+              }
+            }.disabled(board.note.boardTrim.isEmpty || board.note.count > 300 || pinning)
+          }
         }
       }
     case "Machines":
@@ -263,9 +318,8 @@ struct HomeView: View {
       }
     case "Shortcuts":
       BoardCard(title, "command") {
-        BoardRow(title: "Open inbox", symbol: "tray") {
-          board.inbox.folder = "Inbox"
-          board.go(.mail)
+        if mail {
+          BoardRow(title: "Open inbox", symbol: "tray") { board.inbox.showFolder("Inbox") }
         }
         BoardRow(
           title: mail ? "Compose email" : "Add an inbox",
@@ -277,6 +331,22 @@ struct HomeView: View {
           }
           board.go(.mail)
           board.inbox.compose()
+        }
+        if mail {
+          BoardRow(title: "Saved drafts", symbol: "doc.text") { board.inbox.showFolder("Drafts") }
+          BoardRow(title: "Inbox automation", symbol: "slider.horizontal.3") {
+            board.inbox.showFolder("Inbox")
+            board.execute {
+              await board.inbox.load()
+              guard board.page == .mail, board.dashboard?.canInteract(board) == true else { return }
+              if !board.inbox.boxes.isEmpty { board.inbox.automation = true }
+            }
+          }
+        }
+        if overview["schedule"]["times"].list.isEmpty {
+          BoardRow(title: "Schedule a briefing", symbol: "calendar.badge.clock") {
+            board.settings(.preferences)
+          }
         }
         BoardRow(title: "Ask Logios", value: "⌘J", symbol: "bubble.left") { board.ask() }
         BoardRow(title: "New widget", symbol: "plus") { board.widgetEditor = [:] }
@@ -298,9 +368,12 @@ struct HomeView: View {
           BoardRow(
             title: key == "needs" ? "Needs you" : "FYI", value: "\(snap["mailCounts"][key].int)"
           ) {
-            board.inbox.folder = "Inbox"
-            board.inbox.bucket = key
-            board.go(.mail)
+            board.inbox.showFolder("Inbox", bucket: key)
+          }
+        }
+        ForEach(snap["handled"].list, id: \.id) { group in
+          BoardRow(title: group.title, value: "\(group["count"].int)") {
+            board.inbox.showFolder("Done", filter: group.id == "waiting" ? "Waiting" : "Completed")
           }
         }
       }
@@ -331,21 +404,26 @@ struct HomeView: View {
       ) { index, slot in
         if let widget = library.first(where: { $0.id == slot.id }) {
           HStack {
+            if index < slots.count {
+              Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                .draggable(dragScope + slot.id).help("Drag to reorder")
+              WidgetImage(api: board.api, item: widget, size: slot["size"].text)
+                .frame(width: 50, height: 45).accessibilityHidden(true)
+            }
             Button(widget.title) { board.widgetEditor = widget.with(["size": slot["size"]]) }
               .lineLimit(1)
             Spacer()
             if index < slots.count {
               ArrangeButtons(index: index, count: slots.count) { i in
-                var items = slots
-                items.swapAt(index, i)
-                board.execute { try await board.arrangeWidgets(items) }
+                let target = slots[i].id
+                saveLayout { try await board.moveWidget(slot.id, to: target) }
               }
               Button("Remove", systemImage: "minus.circle") {
-                board.execute { try await board.arrangeWidgets(slots.filter { $0.id != slot.id }) }
+                saveLayout { try await board.arrangeWidgets(slots.filter { $0.id != slot.id }) }
               }.labelStyle(.iconOnly).help("Remove from Home")
             } else {
               Button("Add") {
-                board.execute {
+                saveLayout {
                   try await board.arrangeWidgets(slots + [slot.picking(["id", "size"])])
                 }
               }
@@ -355,14 +433,77 @@ struct HomeView: View {
                 confirmAction(
                   "Delete \(widget.title)?", "Remove this widget from all devices.", "Delete")
               else { return }
-              board.execute {
+              saveLayout {
                 board.widgets = try await board.api.call("widgets/" + widget.id.segment, "DELETE")
               }
-            }.labelStyle(.iconOnly)
+            }.labelStyle(.iconOnly).help("Delete widget")
+          }.contentShape(Rectangle()).dropDestination(for: String.self) { values, _ in
+            guard index < slots.count, !savingLayout,
+              let source = slots.first(where: { dragScope + $0.id == values.first }),
+              source.id != slot.id
+            else { return false }
+            saveLayout { try await board.moveWidget(source.id, to: slot.id) }
+            return true
           }
         }
       }
-      Button("New widget", systemImage: "plus") { board.widgetEditor = [:] }
+      HStack {
+        Button("New widget", systemImage: "plus") { board.widgetEditor = [:] }
+        if savingLayout { ProgressView().controlSize(.small) }
+      }
+    }.disabled(savingLayout)
+  }
+  private func saveLayout(_ work: @escaping @MainActor () async throws -> Void) {
+    guard !savingLayout else { return }
+    savingLayout = true
+    board.execute {
+      defer { savingLayout = false }
+      try await work()
+    }
+  }
+}
+
+private struct HomeSummary: View {
+  let board: NativeBoard
+  private var snap: Payload { board.snapshot }
+  private var maxUsage: (String, Payload)? {
+    snap["subscriptions"].list.filter { !$0["paused"].flag && $0["connected"] != .bool(false) }
+      .flatMap { plan in plan["windows"].list.map { (plan.title, $0) } }
+      .max { $0.1["used"].value < $1.1["used"].value }
+  }
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 20) { summary }.fixedSize()
+      VStack(alignment: .leading, spacing: 9) { summary }
+    }
+    .font(.callout).monospacedDigit().foregroundStyle(.secondary).buttonStyle(.plain)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+  @ViewBuilder private var summary: some View {
+    let count = snap["mailCounts"]["needs"].int
+    if count > 0 {
+      Button("\(count) need attention", systemImage: "tray") { board.inbox.showFolder("Inbox") }
+    }
+    if board.overview["reports"].flag {
+      let running = snap["threads"].list.filter { $0["status"] == "running" }.count
+      Button("\(running) running", systemImage: "play.circle") { board.go(.code) }
+      if let day = snap["usage"].list.first(where: {
+        Calendar.current.isDateInToday($0["date"].date)
+      }) {
+        let tokens = day["tokens"].fields.values.reduce(0.0) { $0 + $1.value }
+        Button(
+          tokens.formatted(.number.notation(.compactName)) + " tokens today",
+          systemImage: "chart.bar"
+        ) { board.go(.code) }
+      }
+    }
+    if let (plan, window) = maxUsage {
+      Button(
+        "\(window["used"].value.formatted(.percent)) · \(plan) \(window["label"].text)",
+        systemImage: "gauge"
+      ) {
+        board.plans = true
+      }.help("Resets " + window["resetsAt"].when)
     }
   }
 }

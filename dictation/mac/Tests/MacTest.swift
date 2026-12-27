@@ -375,7 +375,7 @@ extension MacTest {
     try await capture(window, "mail-selection")
     await store.change(store.rows.filter { store.selection.contains($0.id) }, to: "done")
     precondition(store.rows.count == 282)
-    store.folder = "Done"
+    store.showFolder("Done", filter: "Completed")
     try await UnifiedTest.wait { store.rows.count == 6 }
     await store.change(store.rows, to: "open")
     precondition(store.rows.isEmpty)

@@ -207,7 +207,7 @@ final class DashboardAPI: Sendable {
   {
     let bytes = try await data(
       path, method: method, body: body.map { try JSONEncoder().encode($0) },
-      timeout: method == "POST" ? 300 : 60)
+      timeout: path == "models/download" ? 3610 : method == "POST" ? 300 : 60)
     return try JSONDecoder().decode(Payload.self, from: bytes)
   }
 

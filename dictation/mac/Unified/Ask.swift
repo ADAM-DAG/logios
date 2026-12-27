@@ -1,12 +1,18 @@
-import AVFoundation
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
+
+struct AskPhoto: Identifiable, Sendable {
+  let id = newID()
+  let content: String
+  let preview: CGImage
+}
 
 struct AskTurn: Identifiable {
   let id = newID()
   let text: String
   let model: String
-  var photos: [String] = []
+  var photos: [AskPhoto] = []
   var confirm = false
   var answer = ""
   var info: Payload = .null
@@ -21,16 +27,15 @@ final class AskStore {
   var draft = ""
   var focus = 0
   var model = ""
-  var photoModel = ""
+  var photoModel: Payload? {
+    choices["models"].list.first { $0.id == choices["routes"]["vision"].text }
+  }
   var choices: Payload = .null
-  var photos = [String]()
+  var photos = [AskPhoto]()
   var queue = [AskTurn]()
   var turns = [AskTurn]()
   var activity = ""
   var busy = false
-  var recorder: Capture?
-  var converting = false
-  @ObservationIgnored private var limit: Task<Void, Never>?
   @ObservationIgnored private var current: Task<Void, Never>?
   init(api: DashboardAPI) { self.api = api }
 
@@ -43,7 +48,14 @@ final class AskStore {
       board?.showSetup(String(text.dropFirst(6)).boardTrim)
     } else {
       guard !text.isEmpty || !photos.isEmpty else { return }
-      enqueue(AskTurn(text: text, model: photos.isEmpty ? model : photoModel, photos: photos))
+      guard photos.isEmpty || photoModel != nil else {
+        board?.error = "Choose a photo model in AI defaults before sending."
+        return
+      }
+      // Pin the approved destination at queue time. Rust rejects a photo if
+      // the dashboard's vision route changes before the request starts.
+      enqueue(
+        AskTurn(text: text, model: photos.isEmpty ? model : (photoModel?.id ?? ""), photos: photos))
     }
     draft = ""
     photos.removeAll()
@@ -65,7 +77,7 @@ final class AskStore {
     activity = "Waiting for reply…"
     var body: Payload = [
       "id": .string(turn.id), "text": .string(turn.text), "quiet": .bool(true),
-      "confirm": .bool(turn.confirm), "images": .strings(turn.photos),
+      "confirm": .bool(turn.confirm), "images": .strings(turn.photos.map(\.content)),
     ]
     if let previous { body["previous"] = .string(previous) }
     if !turn.model.isEmpty { body["model"] = .string(turn.model) }
@@ -118,14 +130,7 @@ final class AskStore {
       }
     }
   }
-  func cancelRecording() {
-    limit?.cancel()
-    limit = nil
-    _ = recorder?.stop()
-    recorder = nil
-  }
   func cancel() {
-    cancelRecording()
     queue.removeAll()
     current?.cancel()
   }
@@ -138,45 +143,6 @@ final class AskStore {
     }
     try await api.call("chat/reset", "POST", [:])
     turns.removeAll()
-  }
-  func record() {
-    guard let board else { return }
-    if let recorder {
-      limit?.cancel()
-      self.recorder = nil
-      let buffer = recorder.stop()
-      converting = true
-      board.execute {
-        defer { self.converting = false }
-        let audio = await Task.detached { buffer.wav() }.value
-        guard board.dashboard?.canInteract(board) == true else { throw CancellationError() }
-        let text = try await board.dashboard?.speechTest(
-          audio, host: board.host == nil ? "" : board.name)
-        self.draft += (self.draft.isEmpty ? "" : " ") + (text ?? "")
-      }
-    } else {
-      guard
-        confirmAction(
-          "Dictate into Ask?",
-          "Stop to send this recording to the speech service on \(board.name).", "Record")
-      else { return }
-      board.execute { [self, board] in
-        guard await AVCaptureDevice.requestAccess(for: .audio),
-          board.dashboard?.canInteract(board) == true,
-          board.asking, board.dashboard?.settingsVisible == false, self.recorder == nil,
-          let mic = Microphone.selected("auto", devices: Microphone.list())
-        else { throw BoardError("Check microphone access in Settings.") }
-        let capture = try Capture(mic)
-        try capture.start()
-        self.recorder = capture
-        self.limit = Task { [weak self, weak capture, weak board] in
-          do { try await Task.sleep(for: .seconds(290)) } catch { return }
-          guard let capture, self?.recorder === capture else { return }
-          self?.cancelRecording()
-          board?.error = "Recording limit reached. Try a shorter message."
-        }
-      }
-    }
   }
   func add(_ urls: [URL]) {
     board?.execute {
@@ -193,7 +159,17 @@ final class AskStore {
             let data = NSBitmapImageRep(cgImage: image).representation(
               using: .jpeg, properties: [.compressionFactor: 0.8])
           else { throw BoardError("Choose a supported image.") }
-          return "data:image/jpeg;base64," + data.base64EncodedString()
+          guard data.count < 4_499_970,
+            let thumb = CGImageSourceCreateThumbnailAtIndex(
+              src, 0,
+              [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 160,
+              ] as CFDictionary)
+          else { throw BoardError("This image is too large. Try a smaller one.") }
+          return AskPhoto(
+            content: "data:image/jpeg;base64," + data.base64EncodedString(), preview: thumb)
         }
       }.value
       guard urls.count + self.photos.count <= 4 else {
@@ -252,9 +228,11 @@ struct AskView: View {
             }
             ForEach(store.turns) { turn in
               VStack(alignment: .trailing) {
-                if !turn.photos.isEmpty { Text("\(turn.photos.count) images").font(.caption) }
-                Text(turn.text).textSelection(.enabled).padding(12).background(
-                  .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                if !turn.photos.isEmpty { thumbnails(turn.photos, editing: false) }
+                if !turn.text.isEmpty {
+                  Text(turn.text).textSelection(.enabled).padding(12).background(
+                    .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                }
               }.frame(maxWidth: .infinity, alignment: .trailing)
               if !turn.answer.isEmpty {
                 AnswerView(
@@ -289,7 +267,7 @@ struct AskView: View {
       }
       ForEach(store.queue) { turn in
         HStack {
-          Text(turn.text).lineLimit(1)
+          Text(turn.text.or("Photo")).lineLimit(1)
           Spacer()
           Button("Remove from queue", systemImage: "xmark.circle") {
             store.queue.removeAll { $0.id == turn.id }
@@ -303,34 +281,64 @@ struct AskView: View {
         await store.load()
       }
       .onChange(of: store.focus) { typing = true }
-      .onDisappear { store.cancelRecording() }
       .dropDestination(for: URL.self) { urls, _ in
         store.add(urls)
         return true
       }
   }
+  private func thumbnails(_ photos: [AskPhoto], editing: Bool) -> some View {
+    HStack(spacing: 10) {
+      ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+        Image(decorative: photo.preview, scale: 2)
+          .resizable().scaledToFill().frame(width: 50, height: 50)
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .accessibilityLabel("Image \(index + 1)")
+          .overlay(alignment: .topTrailing) {
+            if editing {
+              Button("Remove image \(index + 1)", systemImage: "xmark.circle.fill") {
+                store.photos.removeAll { $0.id == photo.id }
+              }.labelStyle(.iconOnly).buttonStyle(.plain).symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black).offset(x: 4, y: -4)
+            }
+          }
+      }
+    }
+  }
   private var composer: some View {
     VStack(spacing: 12) {
       let photo = !store.photos.isEmpty
       HStack {
-        Picker(photo ? "Photo" : "Model", selection: photo ? $store.photoModel : $store.model) {
-          Text("Default").tag("")
-          ForEach(store.choices["models"].list, id: \.id) { Text($0["label"].text).tag($0.id) }
+        if photo {
+          Label(store.photoModel?["label"].text ?? "No photo model", systemImage: "photo")
+            .lineLimit(1)
+          Spacer()
+        } else {
+          Picker("Model", selection: $store.model) {
+            Text("Default").tag("")
+            ForEach(store.choices["models"].list, id: \.id) { Text($0["label"].text).tag($0.id) }
+          }
         }
         Button("AI defaults", systemImage: "gearshape") { board.settings(.models) }.labelStyle(
           .iconOnly)
       }
-      if photo {
+      let choice = photo ? (store.photoModel?.id ?? "off") : store.model
+      let route = choice.or(store.choices["routes"][photo ? "vision" : "chat"].text)
+      if route.hasPrefix("chatgpt:") {
         HStack {
-          ForEach(store.photos.indices, id: \.self) { i in
-            Button("Image \(i+1)", systemImage: "xmark.circle") { store.photos.remove(at: i) }
-          }
-        }
+          Text("Using ChatGPT plan")
+          Link("Manage usage", destination: URL(string: "https://chatgpt.com/settings/usage")!)
+        }.font(.caption)
+      } else if route == "off" {
+        Button(photo ? "Choose a photo model…" : "Set up chat…") { board.settings(.models) }
+          .buttonStyle(.borderless)
       }
+      if photo { thumbnails(store.photos, editing: true) }
       TextField("Ask Logios", text: $store.draft, axis: .vertical).focused($typing).lineLimit(2...7)
         .textFieldStyle(.plain)
         .onKeyPress(keys: [.return]) { key in
-          guard !key.modifiers.contains(.shift) else { return .ignored }
+          guard board.voice.destination != .ask, !key.modifiers.contains(.shift) else {
+            return .ignored
+          }
           store.send()
           return .handled
         }
@@ -341,19 +349,14 @@ struct AskView: View {
           panel.allowsMultipleSelection = true
           if panel.runModal() == .OK { store.add(panel.urls) }
         }.labelStyle(.iconOnly)
-        if board.overview["services"].list.contains(where: {
-          $0.id == "speech" && $0["status"] == "up"
-        }) {
-          Button(
-            store.recorder == nil ? "Dictate" : "Transcribe",
-            systemImage: store.recorder == nil ? "mic" : "stop.fill"
-          ) { store.record() }.disabled(store.converting)
-          if store.recorder != nil { Button("Cancel") { store.cancelRecording() } }
-        }
+        VoiceControls(board: board, target: .ask)
         Spacer()
         if store.busy { Button("Stop") { store.stop() } }
-        Button(store.busy ? "Queue" : "Send", systemImage: "arrow.up") { store.send() }
-          .disabled(store.draft.boardTrim.isEmpty && !photo).buttonStyle(.borderedProminent)
+        if board.voice.destination != .ask {
+          Button(store.busy ? "Queue" : "Send", systemImage: "arrow.up") { store.send() }
+            .disabled(photo ? store.photoModel == nil : store.draft.boardTrim.isEmpty).buttonStyle(
+              .borderedProminent)
+        }
       }
     }.padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)).padding(
       12)

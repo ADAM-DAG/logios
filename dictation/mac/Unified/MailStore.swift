@@ -103,6 +103,8 @@ private struct MailQuery: Sendable {
         }
       }
       switch filter {
+      case "Waiting" where row["state"] != "waiting": continue
+      case "Completed" where row["state"] != "done": continue
       case "Unread" where !row["unread"].flag: continue
       case "Attachments" where row["files"].list.isEmpty: continue
       case "With draft" where !ids.contains(row.id): continue
@@ -281,6 +283,14 @@ final class MailStore {
       extra += page["rows"].list
       await rebuild()
     } catch { board?.report(error) }
+  }
+  func showFolder(_ name: String, bucket: String = "needs", filter: String = "All") {
+    folder = name
+    account = ""
+    reset()
+    self.bucket = bucket
+    self.filter = filter
+    board?.go(.mail)
   }
   func open(_ id: String) {
     board?.go(.mail)

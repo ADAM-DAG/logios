@@ -87,7 +87,10 @@ const server = createServer(async (req, res) => {
     case "/v1/chat/completions": {
       const {messages, model, stream} = JSON.parse(body);
       assert.equal(model, "fixture-editor");
-      if (messages.length === 1 && messages[0].content.startsWith("Create a compact static widget")) {
+      if (Array.isArray(messages[0].content)) {
+        assert.equal(messages[0].content[0].text, "Describe this widget");
+        assert.match(messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+      } else if (messages.length === 1 && messages[0].content.startsWith("Create a compact static widget")) {
         return res.end(JSON.stringify({choices:[{message:{content:"<h1>Studio</h1><p>Meet on Monday</p>"}}]}));
       }
       if (stream) {
@@ -115,7 +118,8 @@ const server = createServer(async (req, res) => {
       return res.end("{}");
     case "/v1/audio/transcriptions":
       if (body.includes("RIFF")) {
-        assert.match(body, /speech.wav/);
+        assert.match(body, /speech\.wav/);
+        assert.doesNotMatch(body, /private-name/);
         return res.end(JSON.stringify({text:"Hello! This is a dictation test."}));
       }
       assert.match(body, /placeholder/);

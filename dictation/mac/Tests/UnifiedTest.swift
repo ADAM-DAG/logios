@@ -134,7 +134,17 @@ struct UnifiedTest {
     try await local.widgetAI("Plan for the studio", id: widget, size: "small")
     precondition(
       local.widgets["widgets"].list.contains(where: { $0.id == widget && $0.title == "Studio" }))
+    let secondWidget = newID()
+    try await local.saveWidget(
+      id: secondWidget, title: "Agenda", source: "Meet Alex at 10", size: "medium")
+    try await local.moveWidget(secondWidget, to: widget)
+    let reordered = try await local.api.call("widgets")["home"].list
+    precondition(reordered.map(\.id) == [secondWidget, widget])
+    local.editHome = true
+    try await MacTest.capture(window, "reorder-widgets")
+    local.editHome = false
     try await local.arrangeWidgets([])
+    local.widgets = try await local.api.call("widgets/" + secondWidget, "DELETE")
     local.widgets = try await local.api.call("widgets/" + widget, "DELETE")
     precondition(local.widgets["home"].list.isEmpty)
     local.arrange("Side") {
@@ -167,6 +177,34 @@ struct UnifiedTest {
       throw BoardError("Stream or queued reply failed")
     }
     try await MacTest.capture(window, "ask")
+    let png = helper.home.appendingPathComponent("widget.png")
+    try await Task.detached { try image.write(to: png, options: .withoutOverwriting) }.value
+    local.chat.add([png])
+    try await wait { local.chat.photos.count == 1 }
+    precondition(local.chat.photoModel == nil)
+    local.chat.draft = "Describe this widget"
+    local.chat.send()
+    precondition(local.chat.photos.count == 1 && !local.error.isEmpty && !local.chat.busy)
+    local.error = ""
+    let routes: Payload = [
+      "chat": .string(model), "vision": .string(model), "mail": "off", "widgets": .string(model),
+    ]
+    try await local.api.call("models", "PUT", routes)
+    await local.chat.load()
+    precondition(local.chat.photoModel?.id == model)
+    try await MacTest.capture(window, "photo")
+    local.chat.send()
+    local.chat.reply("Next question")
+    try await wait { !local.chat.busy }
+    precondition(local.chat.turns.count == 4 && local.chat.turns[2].model == model)
+    precondition(!local.chat.turns[2].failed && local.chat.turns[3].photos.isEmpty)
+    try await local.api.call("models", "PUT", routes.with(["vision": "off"]))
+    local.chat.add([png])
+    try await wait { local.chat.photos.count == 1 }
+    local.chat.send()
+    try await wait { !local.chat.busy }
+    precondition(local.chat.turns.last?.failed == true)
+    print("Photo preview, explicit photo route, queued text and changed route rejection passed.")
     let text = "# Status\n|Name|State|\n|---|---|\n|Studio|Ready|\n```swift\nlet value = 5\n```"
     let blocks = await AnswerBlock.blocks(text)
     precondition(blocks.count == 3)
@@ -196,7 +234,26 @@ struct UnifiedTest {
       !SpeechSample.matches("Unexpected words"),
       (try? await dashboard.dictate(sample, language: "en", host: "other")) == nil
     else { throw AppFailure.generationFailed }
-    print("Generated spoken WAV, authenticated sample transcript and host mismatch passed.")
+    let recording = helper.home.appendingPathComponent("private-name.wav")
+    try await Task.detached { try sample.write(to: recording, options: .withoutOverwriting) }.value
+    local.go(.home)
+    local.note = "Friday"
+    local.voice.transcribe(.file(recording), into: .note, on: local)
+    try await wait { local.voice.destination == nil }
+    guard local.note.hasPrefix("Friday Hello"), local.chat.draft.isEmpty else {
+      throw BoardError("Quick note transcript missing")
+    }
+    local.ask()
+    local.voice.transcribe(.file(recording), into: .ask, on: local)
+    try await wait { local.voice.destination == nil }
+    precondition(SpeechSample.matches(local.chat.draft))
+    local.voice.transcribe(.file(recording), into: .ask, on: local)
+    local.go(.home)
+    precondition(local.voice.destination == nil)
+    local.chat.draft = ""
+    local.arrange("Main") { $0.order = ["Quick note"] + $0.order.filter { $0 != "Quick note" } }
+    try await MacTest.capture(window, "quick-note")
+    print("Generated WAV, Quick note and Ask transcripts, cancellation and host mismatch passed.")
     dashboard.showSetup()
     precondition(local.setupVisible)
     try await MacTest.installer(local, dashboard: dashboard, window: window)
