@@ -143,9 +143,9 @@ export function tools(items: IntegrationItem[]) {
     },
     {
       id: "email",
-      name: "Email AI",
+      name: "Mail in chat",
       card: false,
-      detail: "Summarize mail and draft replies.",
+      detail: "Ask about inboxes and review reply drafts in chat.",
     },
     {
       id: "writing",
@@ -424,7 +424,7 @@ export function instructions(
     has("models") &&
       "Use AI defaults and verify one real chat reply with my approval.",
     has("email") &&
-      "In AI defaults, set Mail summaries and drafts independently from chat. Confirm the exact model and destination with me before enabling it. Never fall back to another provider. Use only a synthetic message for testing.",
+      "In AI defaults, use the same model for chat and mail unless I choose separate providers. Confirm the exact model and destination with me before enabling it. Never fall back to another provider. Use only a synthetic message for testing.",
     plan.choices.email === "hermes" &&
       "For mail, use only a trusted Hermes profile with tools disabled.",
     has("mail") &&

@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
 import { useStore } from "@/lib/store";
 import { setupWithAI } from "@/lib/services";
-import { livePrompts, prompts } from "./bus";
+import { inboxPrompts, livePrompts, prompts } from "./bus";
 import { send as sendOrQueue } from "./send";
 
 interface SlashCommand {
@@ -36,7 +36,7 @@ const COMMANDS: SlashCommand[] = [
 /** Live mode: real prompts for the real agent instead of the canned commands. */
 const LIVE_COMMANDS: SlashCommand[] = [
   { name: "setup", label: "Set up Logios with AI", text: "/setup" },
-  ...livePrompts.map((p) => ({ name: p.name, label: p.text, text: p.text })),
+  ...[...inboxPrompts, ...livePrompts].map((p) => ({ name: p.name, label: p.text, text: p.text })),
 ];
 
 const LINE = 20;

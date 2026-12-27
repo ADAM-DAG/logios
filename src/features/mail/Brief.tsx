@@ -59,7 +59,7 @@ export function LiveBrief({ mail }: { mail: Mail }) {
         ) : state === "error" ? (
           <Card className="flex items-center gap-3.5 py-3 pr-3 max-sm:pl-4" data-brief="error">
             <Mark size={16} className="shrink-0 opacity-40" />
-            <span className="min-w-0 flex-1 text-sm text-t2">Check your mail model in AI defaults.</span>
+            <span className="min-w-0 flex-1 text-sm text-t2">Check mail access in AI defaults.</span>
             <Button variant="soft" data-action="brief-retry" onClick={() => askHermes(mail.id)}>
               Try again
             </Button>

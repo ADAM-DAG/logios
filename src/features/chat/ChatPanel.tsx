@@ -1,3 +1,4 @@
+import { MailResult } from "./MailResult";
 import { PlanUsage } from "@/app/ChatGPTPlan";
 import { settings } from "@/lib/services";
 import { Square } from "lucide-react";
@@ -12,7 +13,7 @@ import { easeOut, spring } from "@/lib/motion";
 import { useStore } from "@/lib/store";
 import type { ChatMessage, ChatPart } from "@/lib/types";
 import { IconButton, Mark, Spinner } from "@/ui";
-import { livePrompts, onComposerRequest, prompts } from "./bus";
+import { inboxPrompts, livePrompts, onComposerRequest, prompts } from "./bus";
 import { LimitCard, MailsCard, ThreadsCard } from "./cards";
 import { Composer, type ComposerHandle } from "./Composer";
 import { Markdown } from "./markdown";
@@ -268,7 +269,9 @@ const Message = memo(function Message({ message, fresh }: { message: ChatMessage
       ) : (
         !message.streaming && <Time at={message.at} className="absolute -top-5 left-0" />
       )}
-      {message.error ? (
+      {message.mail && !message.error ? (
+        <MailResult message={message} />
+      ) : message.error ? (
         <Failed message={message} />
       ) : (
         message.parts.map((part, i) => <Part key={i} part={part} message={message} last={i === lastText} />)
@@ -365,8 +368,15 @@ const SAMPLE: Suggestion[] = [
 const LIVE_ICONS = [Inbox, Mail, Terminal, PenLine];
 const LIVE: Suggestion[] = livePrompts.map((p, i) => ({ label: p.label, text: p.text, icon: LIVE_ICONS[i] }));
 
+const WITH_MAIL: Suggestion[] = [
+  ...inboxPrompts.map((p, i) => ({...p, icon:[Inbox,Mail,PenLine][i]})),
+  ...LIVE,
+];
+
 function useSuggestions() {
-  return useStore((s) => s.live) ? LIVE : SAMPLE;
+  const live = useStore((s) => s.live);
+  const connected = useStore((s) => !!s.overview?.inboxCount);
+  return live ? connected ? WITH_MAIL : LIVE : SAMPLE;
 }
 
 function Chips({ onFill }: { onFill: (text: string) => void }) {

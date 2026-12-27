@@ -461,7 +461,13 @@ async fn message(a: &App, t: &str, gid: &str) -> Result<V> {
     ensure!(m["id"] == gid);
     Ok(m)
 }
-pub(super) async fn list(a: &App, acc: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
+pub(super) async fn list(
+    a: &App,
+    acc: &V,
+    offset: u32,
+    sent: bool,
+    search: Option<&super::conversation::Search>,
+) -> Result<Vec<V>> {
     let token = token(a, acc).await?;
     let mut skip = offset;
     let mut page = String::new();
@@ -469,6 +475,10 @@ pub(super) async fn list(a: &App, acc: &V, offset: u32, sent: bool) -> Result<Ve
     loop {
         let size = if skip == 0 { 25 } else { skip.min(500) };
         let mut query = vec![("labelIds", if sent { "SENT" } else { "INBOX" })];
+        let filter = search.map(|s| s.gmail(sent));
+        if let Some(q) = &filter {
+            query.push(("q", q));
+        }
         let count = size.to_string();
         query.push(("maxResults", &count));
         if !page.is_empty() {

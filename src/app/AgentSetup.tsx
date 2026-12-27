@@ -102,7 +102,7 @@ function Catalog({
                   <span className="block font-medium">{name}</span>
                   <span className="block text-sm text-t2">
                     {id === "mail" && chosen.email
-                      ? "Required for Email AI"
+                      ? "Required for Mail in chat"
                       : ready
                         ? "Already connected"
                         : detail}

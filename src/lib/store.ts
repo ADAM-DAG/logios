@@ -157,6 +157,7 @@ interface Actions {
   removeSubscription: (id: string) => void;
 
   model: string;
+  reviewDraftId?: string;
   sendChat: (text: string, images?: string[], model?: string) => void;
   clearChat: () => void;
 
@@ -385,7 +386,7 @@ export const useStore = create<Store>((set, get) => ({
     const mail = get().mails.find((m) => m.id === id);
     if (!mail || mail.drafting || !get().live) return;
     if (!get().overview?.mailModel) {
-      get().toast("Choose a mail model in AI defaults first.");
+      get().toast("Ask about your inbox in chat to allow access.");
       return;
     }
     const patch = (p: Partial<Mail>) => set((s) => ({ mails: s.mails.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
@@ -469,6 +470,7 @@ export const useStore = create<Store>((set, get) => ({
     if (!get().live) return;
     const trimmed = text.trim();
     if (!trimmed) return;
+    const previous = get().chat.at(-1)?.runId;
     const mine: ChatMessage = { id: uid(), role: "me", at: Date.now(), parts: [{ type: "text", text: trimmed }] };
     set((s) => ({ chat: [...s.chat, mine], hermesTyping: true, chatOpen: true }));
 
@@ -477,7 +479,7 @@ export const useStore = create<Store>((set, get) => ({
     const runId = `web-${uid()}${uid()}`;
     set((s) => ({ chat: s.chat.map((m) => (m.id === mine.id ? { ...m, runId } : m)) }));
     write(CHAT_KEY, get().chat.slice(-80));
-    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model));
+    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model, previous));
   },
   clearChat: () => {
     chatEpoch += 1;
@@ -616,6 +618,7 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
       patch((m) => ({
         ...withText(m, e.text || (e.done && !e.failed ? "No reply received." : text(m))),
         activity: e.activity ?? undefined,
+        mail: e.mail,
         error: !!e.failed,
       }));
     }

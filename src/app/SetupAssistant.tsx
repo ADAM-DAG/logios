@@ -274,7 +274,7 @@ export function SetupAssistant({
                                 <span className="block text-t2">
                                   Shares message text with this model. Turn on
                                   automatic sorting and drafts separately in
-                                  Mail → Mail AI.
+                                  Mail → Inbox automation.
                                 </span>
                               </span>
                             </label>
@@ -402,9 +402,8 @@ export function SetupAssistant({
                       )}
                       {provider === "hermes" && !externalHermes && (
                         <p className="text-sm text-t2">
-                          Logios handles approved actions. In Mail → Mail AI,
-                          let Hermes sort messages and save drafts. Sending and
-                          deleting always need your approval.
+                          Ask Hermes about your inboxes in chat. It can sort mail and save drafts.
+                          Only you can send or delete.
                         </p>
                       )}
                       {externalHermes && (

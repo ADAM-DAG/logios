@@ -4,6 +4,8 @@ import type { JSONContent } from "@tiptap/react";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ArrowLeft,
+  MessageCircle,
+  SlidersHorizontal,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -22,6 +24,7 @@ import { usePhone } from "@/lib/media";
 import { settings } from "@/lib/services";
 import { useStore } from "@/lib/store";
 import { json, post } from "@/lib/api";
+import { focusComposer } from "@/features/chat/bus";
 import { History } from "./History";
 import type { AI } from "@/app/Models";
 import type { Mailbox } from "@/app/MailboxSettings";
@@ -136,6 +139,10 @@ export function MailDesk({
   const phone = usePhone();
   const model = useStore((s) => s.overview?.mailModel);
   const target = useStore((s) => s.selectedMailId);
+  const review = useStore((s) => s.reviewDraftId);
+  const hermes = useStore(
+    (s) => s.overview?.chatRoute?.split(":")[0] === "hermes",
+  );
   const [data, set] = useState<Workspace>();
   const [filter, choose] = useState("");
   const [folder, select] = useState<Folder>("Inbox");
@@ -177,6 +184,35 @@ export function MailDesk({
       read(true);
     }
   }, [target]);
+  useEffect(() => {
+    if (!review) return;
+    let cancelled = false;
+    request()
+      .then((result) => {
+        if (cancelled) return;
+        set(result);
+        const saved = result.drafts.find((d) => d.id === review);
+        if (saved) {
+          reset("Drafts", "");
+          pick(review);
+          read(true);
+          compose({
+            ...saved,
+            subject:
+              saved.kind === "reply" ? subject(saved.subject) : saved.subject,
+          });
+        } else toast("This draft is no longer available.");
+      })
+      .catch(() => {
+        if (!cancelled) toast("Couldn’t load the draft. Try again.");
+      })
+      .finally(() => {
+        if (!cancelled) useStore.setState({ reviewDraftId: undefined });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [review]);
   function reset(f: Folder, box = filter) {
     select(f);
     choose(box);
@@ -357,13 +393,22 @@ export function MailDesk({
           />
         </label>
         <div className="flex gap-1 items-center ml-auto">
-          <Button size="md" onClick={() => assistant(true)}>
-            <Sparkles size={15} />
-            Mail AI
-            {boxes.some((b) => b.auto) && (
-              <span className="size-1.5 bg-ok rounded-full" />
-            )}
+          <Button
+            size="md"
+            onClick={() => {
+              useStore.setState({ chatOpen: true, model: "" });
+              requestAnimationFrame(() => focusComposer());
+            }}
+          >
+            <MessageCircle size={15} />
+            {hermes ? "Ask Hermes" : "Ask about mail"}
           </Button>
+          <IconButton label="Inbox automation" onClick={() => assistant(true)}>
+            <SlidersHorizontal
+              size={15}
+              className={boxes.some((b) => b.auto) ? "text-ok" : undefined}
+            />
+          </IconButton>
           <IconButton
             label="Refresh mail"
             disabled={loading}
@@ -710,7 +755,11 @@ export function MailDesk({
                                 }
                               >
                                 <Sparkles size={15} />
-                                {loading ? "Working…" : "Draft with AI"}
+                                {loading
+                                  ? "Working…"
+                                  : model.startsWith("Hermes")
+                                    ? "Draft with Hermes"
+                                    : "Draft reply"}
                               </Button>
                             )}
                         </>
@@ -1037,7 +1086,7 @@ function Actions({
   return (
     <Sheet
       open
-      title="Mail AI"
+      title="Inbox automation"
       width={475}
       onOpenChange={(v) => {
         if (!v) close();
@@ -1081,7 +1130,9 @@ function Actions({
                 <ShieldCheck size={16} />
               )}
               <span className="flex-1">{item}</span>
-              <span className="text-t2">{i < 2 ? "Mail AI" : "Only you"}</span>
+              <span className="text-t2">
+                {i < 2 ? "Automatic" : "Only you"}
+              </span>
             </div>
           ))}
         </Card>
@@ -1095,7 +1146,8 @@ function Actions({
           onClick={() => settings("models")}
         >
           <Sparkles size={16} />
-          {model || (chat ? "Choose another model" : "Choose a mail model")}
+          {model ||
+            (chat ? "Choose another model" : "Choose a model for automation")}
           <ArrowUpRight size={15} />
         </button>
         <p className="text-sm text-t2">
@@ -1117,7 +1169,7 @@ function Actions({
             className="text-sm text-warn text-left"
             onClick={() => settings("mail")}
           >
-            Mail AI is off for this Gmail account. Edit inbox permissions ↗
+            Chat access is off for this Gmail account. Edit inbox permissions ↗
           </button>
         )}
         <div className="border-t border-line pt-4 flex gap-4 items-center">

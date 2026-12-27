@@ -221,11 +221,23 @@ struct Progress {
     done: bool,
     failed: bool,
     stopped: bool,
+    #[serde(skip_serializing_if = "V::is_null")]
+    mail: V,
+    #[serde(skip)]
+    context: V,
 }
 pub struct Run {
     events: watch::Sender<Progress>,
     stop: Notify,
     device: Mutex<V>,
+}
+impl Run {
+    pub(crate) fn mail(&self, info: V, context: V) {
+        self.events.send_modify(|progress| {
+            progress.mail = info;
+            progress.context = context;
+        });
+    }
 }
 fn frame(line: &[u8], sse: bool, acc: &mut String, publish: Option<&Run>) -> Result<bool> {
     let line = std::str::from_utf8(line)?.trim();
@@ -422,6 +434,7 @@ async fn generate(
 }
 pub async fn mail_run(a: &App, d: &V, text: &str) -> Result<String> {
     let model = select(a, d, "mail", None).await?;
+    ensure!(mail::accounts(&a.data()) == mail::accounts(d));
     generate(a, &model, text, Some(&format!("mail-{}", uid())), &[], None).await
 }
 pub async fn complete(
@@ -874,12 +887,40 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 .unwrap_or_else(|| a.session.lock().unwrap().clone());
             let images = images.to_vec();
             let choice = v["model"].as_str().map(str::to_owned);
+            let previous = a
+                .runs
+                .lock()
+                .unwrap()
+                .get(st(&v["previous"]))
+                .map(|job| {
+                    let last = job.events.borrow();
+                    if last.done && !last.failed && !last.stopped {
+                        last.context.clone()
+                    } else {
+                        V::Null
+                    }
+                })
+                .unwrap_or_default();
             let app = a.clone();
             follow(run(
                 a,
                 st(&v["id"]),
                 !images.is_empty(),
                 move |job| async move {
+                    if images.is_empty() {
+                        let data = app.data();
+                        let route = choice
+                            .as_deref()
+                            .filter(|x| !x.is_empty())
+                            .unwrap_or(st(&data["routes"]["chat"]));
+                        if let Some(answer) = mail::conversation::ask(
+                            &app, &data, route, &text, &session, previous, &job,
+                        )
+                        .await?
+                        {
+                            return Ok(answer);
+                        }
+                    }
                     complete(
                         &app,
                         &text,

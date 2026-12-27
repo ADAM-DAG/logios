@@ -164,6 +164,8 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
         "chatStatus": models["chatStatus"],
         "history": history,
         "mailDesk": true,
+        "chatRoute":models["routes"]["chat"],
+        "inboxCount":mail::accounts(&d).len(),
         "mailModel": arr(&models["models"]).iter().find(|m|m["id"]==models["routes"]["mail"]).map(|m|&m["label"]),
     });
     if managed("n8n").is_object() && config(&d, "n8n")["url"] == managed("n8n")["url"] {
