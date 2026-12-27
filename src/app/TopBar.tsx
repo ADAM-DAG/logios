@@ -1,5 +1,5 @@
 import { MessageCircle, Search, Settings } from "lucide-react";
-import { settings } from "@/lib/services";
+import { macSettings, settings } from "@/lib/services";
 import { useStore, mailCount, threadsBy } from "@/lib/store";
 import type { Route } from "@/lib/types";
 import { Button, IconButton, Kbd, Mark, Segmented, Wordmark, type SegmentedItem } from "@/ui";
@@ -32,9 +32,9 @@ export function TopBar({ preload }: { preload: (route: Route) => void }) {
       </nav>
 
       <div className="ml-auto flex items-center gap-1.5">
-        <IconButton label="Services" onClick={() => settings()}>
+        {!macSettings && <IconButton label="Services" onClick={() => settings()}>
           <Settings size={16} strokeWidth={1.5} />
-        </IconButton>
+        </IconButton>}
         <IconButton label="Search and commands" shortcut="⌘K" onClick={() => setPaletteOpen(true)}>
           <Search size={16} strokeWidth={1.5} />
         </IconButton>

@@ -14,6 +14,12 @@ import {
   MessageCircle,
   Network,
 } from "lucide-react";
+// Only current Mac shells supply the shared sidebar. The server document
+// can ask to reveal an editor, never read or write device preferences.
+export const macSettings = navigator.userAgent.includes("LogiosSettings/1");
+export function revealSettings(section: "dictation" | "machines" | "services" | "models" | "access" | "preferences" | "closed") {
+  if (macSettings) window.prompt("Logios Settings", section);
+}
 export const macApp = import.meta.env.MODE === "mac-beta" && navigator.userAgent.includes("LogiosMac/1");
 export const linuxBeta = import.meta.env.MODE === "linux-beta";
 export const dashboardBeta = linuxBeta || import.meta.env.MODE === "mac-beta";

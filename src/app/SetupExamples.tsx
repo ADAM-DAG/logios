@@ -72,7 +72,7 @@ const samples = {
   speech: {
     title: "Dictation",
     icon: Mic,
-    text: "Choose your dictation shortcut in Mac Settings.",
+    text: "Test speech and choose a shortcut in Settings → Dictation.",
     content: (
       <>
         <div

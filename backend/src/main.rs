@@ -301,11 +301,12 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     } else if !login && !a.disk.authorized(&h)? {
         return fail(401, "Sign in");
     }
+    let audio = speech || matches!(path, "/api/transcribe" | "/api/transcribe/whisper");
     let limit = if login {
         4096
     } else if path == "/api/mail/compose" {
         26 * 1024 * 1024
-    } else if speech || matches!(path, "/api/transcribe" | "/api/chat") {
+    } else if audio || path == "/api/chat" {
         18 * 1024 * 1024
     } else {
         1024 * 1024
@@ -313,7 +314,7 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     let body = tokio::time::timeout(Duration::from_secs(30), to_bytes(body, limit))
         .await?
         .map_err(|_| Problem(413, "Request too large".into()))?;
-    let data = if body.is_empty() || speech || path == "/api/transcribe" {
+    let data = if body.is_empty() || audio {
         V::Null
     } else {
         serde_json::from_slice(&body)?
@@ -394,7 +395,11 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
         (_, ["schedule" | "service-alerts" | "digest"]) => overview::api(a, i).await,
         (
             _,
-            ["services", ..] | ["reports", "restic"] | ["home", "connections", _] | ["transcribe"],
+            ["services", ..]
+            | ["reports", "restic"]
+            | ["home", "connections", _]
+            | ["transcribe"]
+            | ["transcribe", "whisper"],
         ) => services::api(a, i, p).await,
         (_, ["widgets", ..] | ["home", "widgets"]) => widgets::api(a, i, p).await,
         (_, ["chatgpt", action]) if chatgpt::allowed(a, header(&i.h, "host")) => {

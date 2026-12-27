@@ -90,9 +90,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       try setStartup("")
       return ["hosts": hosts(), "startup": ""]
     case "forgetStack":
-      guard StackInstall.validHost(value) else { throw AppFailure.generationFailed }
-      if preferred == value { try setStartup("") }
-      try saveHosts(hosts().filter { $0 != value })
+      try dashboard.forgetMachine(value)
       return ["hosts": hosts(), "startup": preferred == value ? "" : preferred]
     case "hermesStart":
       guard let provider = request["provider"], HermesLogin.domains[provider] != nil,

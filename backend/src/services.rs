@@ -542,6 +542,11 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     let d = a.data();
     match (i.method.as_str(), p) {
+        ("GET", ["services", "speech"]) => {
+            // Checking dictation must not probe unrelated inboxes or providers.
+            let service = inspect(a, &d, "speech", &config(&d, "speech"), true).await;
+            reply(public(&service))
+        }
         ("GET", ["services"]) => {
             if d["ready"] == true && i.q("startup") == "1" {
                 return reply(json!({"ready":true}));
@@ -624,7 +629,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             })?;
             ok()
         }
-        ("POST", ["transcribe"]) => {
+        ("POST", ["transcribe"] | ["transcribe", "whisper"]) => {
+            // Mac shortcuts opted into this host's Whisper. A replacement
+            // provider must never receive those recordings.
+            if p.len() == 2 && !d["plugins"]["speech"].is_null() {
+                return fail(409, "The dashboard speech provider changed.");
+            }
             let s = config(&d, "speech");
             if s.is_null() {
                 return fail(409, "Connect dictation first");

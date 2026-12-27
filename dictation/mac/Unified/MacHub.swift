@@ -8,8 +8,7 @@ import SwiftUI
 final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
   unowned let owner: Dictation
   let dashboard: Dashboard
-  private(set) var settingsWindow: NSWindow?
-  @Published var pane: MacPane = .shortcuts {
+  @Published var pane: MacPane = .dictation {
     didSet { if pane != oldValue { owner.bindings.cancel() } }
   }
 
@@ -21,43 +20,19 @@ final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
   }
 
   func open(_ section: MacPane) {
-    pane = section
-    settings()
+    dashboard.show()
+    dashboard.displaySettings(section)
+    if let destination = section.destination {
+      dashboard.openDashboardSettings(destination)
+    }
   }
 
   @objc func shortcuts() { open(.shortcuts) }
   @objc func machines() { open(.machines) }
   @objc func settings() {
-    if settingsWindow == nil {
-      let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 635),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-      panel.title = "Logios Settings"
-      panel.appearance = NSAppearance(named: .darkAqua)
-      panel.backgroundColor = .black
-      panel.isReleasedWhenClosed = false
-      panel.isRestorable = false
-      let host = NSHostingView(rootView: MacSettings(hub: self, keys: owner.bindings))
-      host.sizingOptions = []
-      panel.contentView = host
-      panel.contentMinSize = NSSize(width: 396, height: 400)
-      panel.delegate = self
-      panel.center()
-      #if !LOGIOS_TEST
-      panel.setFrameAutosaveName("MacSettings")
-      #endif
-      settingsWindow = panel
-    }
-    guard let settingsWindow else { return }
-    Dashboard.present(settingsWindow)
+    if dashboard.settingsVisible { dashboard.show() }
+    else { open(.dictation) }
   }
-
-  func windowDidBecomeKey(_ notification: Notification) {
-    owner.refreshShortcuts()
-    objectWillChange.send()
-  }
-
-  func windowDidResignKey(_ notification: Notification) { owner.bindings.cancel() }
-  func windowWillClose(_ notification: Notification) { owner.bindings.cancel() }
 
   @objc func guide() {
     if let url = Bundle.main.url(forResource: "Logios guide", withExtension: "md") {
@@ -82,7 +57,7 @@ final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
     dashboard.stop()
   }
 
-  @objc func show() { dashboard.show() }
+  @objc func show() { dashboard.finishSettings(); dashboard.show() }
   @objc func setup() { dashboard.showSetup() }
   @objc func signIn() { dashboard.signIn() }
 

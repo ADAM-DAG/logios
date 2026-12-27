@@ -24,6 +24,7 @@ import {
   dashboardBeta,
   linuxBeta,
   macApp,
+  macSettings,
   selectedSection,
 } from "@/lib/services";
 import { createContext, useContext, useState, type ReactNode } from "react";
@@ -70,7 +71,9 @@ function Section({
   children: ReactNode;
 }) {
   const focus = useContext(FocusedSection);
-  if (focus) {
+  if (focus === "preferences") {
+    if (["models", "access", "writing"].includes(id)) return null;
+  } else if (focus) {
     if (focus !== id && !(focus === "notifications" && id === "alerts"))
       return null;
     return (
@@ -134,7 +137,7 @@ export function Preferences({
   const [savingAlerts, setSavingAlerts] = useState(false);
   const [alertError, setAlertError] = useState("");
   const browserNeeded =
-    macApp &&
+    (macApp || macSettings) &&
     !(
       "PushManager" in window &&
       "Notification" in window &&
@@ -152,9 +155,17 @@ export function Preferences({
   const field = "bg-bg w-full border border-line rounded-md p-2 mt-1 text-base";
   return (
     <FocusedSection.Provider value={focus}>
-      {!focus && (
+      {(!focus ||
+        (macSettings &&
+          ["models", "access", "preferences"].includes(focus))) && (
         <h2 className="mb-4 text-xl font-medium tracking-tight">
-          Personalize Logios
+          {focus === "preferences"
+            ? "Preferences"
+            : focus === "models"
+              ? "AI defaults"
+              : focus === "access"
+                ? "Chat access"
+                : "Personalize Logios"}
         </h2>
       )}
       <Card flush className="divide-y divide-line overflow-hidden">
@@ -179,9 +190,19 @@ export function Preferences({
             openService={openService}
           />
         </Section>
-        <Section id="access" title="Chat access" detail="Mail, machines and actions"><Access /></Section>
+        <Section
+          id="access"
+          title="Chat access"
+          detail="Mail, machines and actions"
+        >
+          <Access />
+        </Section>
         {macApp && (
-          <Section id="writing" title="Dictation & Typo Bouncer" detail="Mac shortcuts and speech">
+          <Section
+            id="writing"
+            title="Dictation & Typo Bouncer"
+            detail="Mac shortcuts and speech"
+          >
             <div className="grid gap-2">
               <strong>Dictate on this Mac</strong>
               <p className="text-t2">
@@ -194,7 +215,9 @@ export function Preferences({
               >
                 Dictation settings
               </Button>
-              <div><MacSettingsLink /></div>
+              <div>
+                <MacSettingsLink />
+              </div>
               <details>
                 <summary className="text-t2 cursor-pointer">
                   Install local Whisper

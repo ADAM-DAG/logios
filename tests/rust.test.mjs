@@ -244,6 +244,11 @@ native("Owner-selected proofreading, dictation and n8n use the configured provid
     await run("proofread", {...input, id:"hermes"}, false);
     await run("proofread", {...input, command:"unknown"}, false);
   }
+  const speech = await (await api("services/speech")).json();
+  assert.equal(speech.status, "up");
+  assert.equal(speech.managed, false);
+  assert(!JSON.stringify(speech).includes("speech-test"));
+  assert.equal((await api("transcribe/whisper", {}, "POST")).status, 409);
   assert.deepEqual(await run("speech-provider"), {url});
   const payload = "\nmultipart/form-data; boundary=example\n--example\r\nplaceholder\r\n--example--";
   await run("dictate", url + "/changed" + payload, false);

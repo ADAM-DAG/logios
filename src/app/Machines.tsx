@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { Button, Card, Sheet } from "@/ui";
+import { macSettings, revealSettings } from "@/lib/services";
 import { validHost, loginAddress } from "./agentPlan";
 import { SetupArt } from "./SetupArt";
 
@@ -440,12 +441,16 @@ export function Manager({
             className="w-full flex items-center p-4 gap-3 hover:bg-card-hover"
             onClick={settings}
           >
-            <Laptop size={20} /> Mac settings{" "}
+            <Laptop size={20} /> {macSettings ? "Services on This Mac" : "Mac settings"}{" "}
             <ChevronRight className="ml-auto text-t2" size={16} />
           </button>
         </Card>
         <div className="flex flex-wrap gap-2 justify-center">
-          <Machines />
+          {macSettings ? (
+            <Button size="md" onClick={() => revealSettings("machines")}>
+              Machines &amp; Stats
+            </Button>
+          ) : <Machines />}
           <Button variant="ghost" size="md" disabled={busy} onClick={dashboard}>
             Open Mac dashboard
           </Button>

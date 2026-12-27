@@ -29,6 +29,10 @@ const server = createServer(async (req, res) => {
     case "/health":
       return res.end("{}");
     case "/v1/audio/transcriptions":
+      if (body.includes("RIFF")) {
+        assert.match(body, /speech.wav/);
+        return res.end(JSON.stringify({text:"Hello! This is a dictation test."}));
+      }
       assert.match(body, /placeholder/);
       assert.match(body, /name="language"\r\n\r\nen/);
       return res.end(JSON.stringify({text:"Sample response."}));

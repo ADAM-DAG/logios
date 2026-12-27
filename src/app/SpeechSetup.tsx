@@ -7,7 +7,7 @@ import {
   Server,
 } from "lucide-react";
 import { Button } from "@/ui";
-import { macApp } from "@/lib/services";
+import { macApp, macSettings, revealSettings } from "@/lib/services";
 import type { IntegrationItem } from "./Integration";
 import { machineBridge, Machines } from "./Machines";
 import { validHost } from "./agentPlan";
@@ -112,6 +112,17 @@ export function SpeechSetup({
               ? "Whisper processes audio on this server."
               : "Audio goes to your connected speech service."}
           </p>
+          {macSettings && (
+            <div>
+              <Button
+                size="md"
+                variant="solid"
+                onClick={() => revealSettings("dictation")}
+              >
+                <AudioLines size={16} /> Test dictation &amp; edit shortcut
+              </Button>
+            </div>
+          )}
           <input
             hidden
             ref={audio}
@@ -130,7 +141,6 @@ export function SpeechSetup({
               disabled={busy}
               onClick={() => audio.current?.click()}
             >
-              <AudioLines size={16} />
               {working === "test" ? "Transcribing…" : "Test with audio file"}
             </Button>
             <span className="text-xs text-t2">Preview only · Under 9 MB</span>
@@ -243,6 +253,13 @@ export function SpeechSetup({
         <p className="text-t2">
           Connect a speech service to dictate in Ask and on Home.
         </p>
+      )}
+      {!active && macSettings && (
+        <div>
+          <Button size="md" onClick={() => revealSettings("dictation")}>
+            Mac shortcut &amp; microphone
+          </Button>
+        </div>
       )}
       {error && (
         <p className="text-warn" role="alert">

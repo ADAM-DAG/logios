@@ -5,12 +5,26 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MacPane: String, CaseIterable, Identifiable {
-  case shortcuts = "Shortcuts"
   case dictation = "Dictation"
+  case shortcuts = "Shortcuts"
   case writing = "Proofreading"
   case permissions = "Permissions"
-  case machines = "Machines"
+  case machines = "Machines & Stats"
   case general = "General"
+  case services = "Services"
+  case models = "AI defaults"
+  case access = "Chat access"
+  case preferences = "Preferences"
+
+  var destination: String? {
+    switch self {
+    case .services: "services"
+    case .models: "models"
+    case .access: "access"
+    case .preferences: "preferences"
+    default: nil
+    }
+  }
 
   var id: Self { self }
   var symbol: String {
@@ -21,6 +35,10 @@ enum MacPane: String, CaseIterable, Identifiable {
     case .permissions: "hand.raised"
     case .machines: "desktopcomputer"
     case .general: "gearshape"
+    case .services: "square.grid.2x2"
+    case .models: "slider.horizontal.3"
+    case .access: "checkmark.shield"
+    case .preferences: "switch.2"
     }
   }
 }
@@ -28,67 +46,93 @@ enum MacPane: String, CaseIterable, Identifiable {
 struct MacSettings: View {
   @ObservedObject var hub: MacHub
   @ObservedObject var keys: MacShortcuts
+  @ObservedObject var dashboard: Dashboard
+  static let sidebarWidth: CGFloat = 209
+  static let compactWidth: CGFloat = 680
+  static let pickerHeight: CGFloat = 54
   private var app: Dictation { hub.owner }
   private var prefs: UserDefaults { app.prefs }
 
+  private var sections: [(String, [MacPane])] {
+    let local = MacPane.allCases.filter { $0.destination == nil }
+    let board = MacPane.allCases.filter { $0.destination != nil }
+    return [("This Mac", local), ("Dashboard", dashboard.web == nil ? [] : board)]
+  }
+
+  private var selection: Binding<MacPane> {
+    Binding(get: { hub.pane }, set: { hub.open($0) })
+  }
+
   var body: some View {
     GeometryReader { geo in
-      let compact = geo.size.width < 645
+      let compact = geo.size.width < Self.compactWidth
       HStack(spacing: 0) {
         if !compact {
-          VStack(alignment: .leading, spacing: 4) {
-            ForEach(MacPane.allCases) { pane in
-              let active = hub.pane == pane
-              Button {
-                hub.open(pane)
-              } label: {
-                HStack(spacing: 10) {
-                  Image(systemName: pane.symbol).frame(width: 19)
-                  Text(pane.rawValue).fontWeight(active ? .semibold : .regular)
+          ScrollView {
+            VStack(alignment: .leading, spacing: 3) {
+              Text("Settings").font(.title2.bold()).padding(.horizontal, 12).padding(.bottom, 3)
+              ForEach(sections, id: \.0) { group, panes in
+                if !panes.isEmpty {
+                  Text(group).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.leading, 12).padding(.top, 16).padding(.bottom, 3)
+                  ForEach(panes) { pane in
+                    let active = hub.pane == pane
+                    Button {
+                      hub.open(pane)
+                    } label: {
+                      HStack(spacing: 10) {
+                        Image(systemName: pane.symbol).frame(width: 19)
+                        Text(pane.rawValue).fontWeight(active ? .semibold : .regular)
+                      }
+                      .foregroundStyle(.white.opacity(active ? 0.96 : 0.74))
+                      .padding(.horizontal, 12).frame(
+                        maxWidth: .infinity, minHeight: 34, alignment: .leading
+                      )
+                      .background(
+                        .white.opacity(active ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 10)
+                      )
+                      .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                  }
                 }
-                .foregroundStyle(.white.opacity(active ? 0.96 : 0.74))
-                .padding(.horizontal, 12).frame(
-                  maxWidth: .infinity, minHeight: 34, alignment: .leading
-                )
-                .background(
-                  .white.opacity(active ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 10)
-                )
-                .contentShape(Rectangle())
-              }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
-            }
-            Spacer()
-            Button {
-              hub.show()
-            } label: {
-              Label("Open Dashboard", systemImage: "macwindow").padding(10)
-            }.buttonStyle(.plain).foregroundStyle(.secondary)
-          }
-          .padding(12).frame(width: 190).background(Color(white: 0.065))
+              }
+            }.padding(.horizontal, 12).padding(.vertical, 22)
+          }.frame(width: Self.sidebarWidth - 1).background(Color(white: 0.065))
           Divider()
         }
         VStack(alignment: .leading, spacing: 0) {
           if compact {
-            Picker("Settings", selection: $hub.pane) {
-              ForEach(MacPane.allCases) { pane in
-                Label(pane.rawValue, systemImage: pane.symbol).tag(pane)
+            Picker("Settings", selection: selection) {
+              ForEach(sections, id: \.0) { group, panes in
+                Section(group) {
+                  ForEach(panes) { pane in
+                    Label(pane.rawValue, systemImage: pane.symbol).tag(pane)
+                  }
+                }
               }
-            }.labelsHidden().controlSize(.large).padding([.top, .horizontal], 16)
-          } else {
-            Text(hub.pane.rawValue).font(.title2.bold()).padding(.top, 21).padding(.leading, 22)
+            }.controlSize(.large).padding(.horizontal, 16).frame(height: Self.pickerHeight)
           }
-          Form {
-            switch hub.pane {
-            case .shortcuts: shortcuts
-            case .dictation: dictation
-            case .permissions: permissions
-            case .writing: writing
-            case .machines: MachineSettings(dashboard: hub.dashboard)
-            case .general: general
+          if hub.pane.destination == nil {
+            if !compact {
+              Text(hub.pane.rawValue).font(.title2.bold()).padding(.top, 22).padding(.leading, 22)
             }
-          }.formStyle(.grouped).scrollContentBackground(.hidden).id(hub.pane)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+            Form {
+              switch hub.pane {
+              case .shortcuts: shortcuts
+              case .dictation: dictation
+              case .permissions: permissions
+              case .writing: writing
+              case .machines: MachineSettings(dashboard: dashboard)
+              case .general: general
+              default: EmptyView()
+              }
+            }.formStyle(.grouped).scrollContentBackground(.hidden).id(hub.pane)
+          }
+        }.frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading)
+          .frame(maxWidth: .infinity).background(Color.black)
       }
     }
+    .background(Color.black)
     .buttonBorderShape(.capsule)
   }
 
@@ -106,48 +150,52 @@ struct MacSettings: View {
       })
   }
 
+  @ViewBuilder private func shortcut(_ action: MacAction, label: String? = nil) -> some View {
+    let editing = keys.recording == action
+    let value = keys.assigned[action]
+    let failed = value != nil && keys.live[action] == nil
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(label ?? action.rawValue)
+        Spacer()
+        Button {
+          if editing { keys.cancel() } else { keys.capture(action) }
+        } label: {
+          Text(editing ? "Press keys…" : value?.display ?? "Record…")
+            .monospacedDigit().frame(minWidth: 86)
+        }
+        .buttonStyle(.bordered).tint(editing ? Color.accentColor : nil)
+        .help(editing ? "Cancel recording" : "Record shortcut for " + action.rawValue)
+        .accessibilityLabel(
+          action.rawValue + ", "
+            + (editing ? "Press keys" : value?.display ?? "Record shortcut"))
+        Button {
+          if editing { keys.cancel() } else { keys.set(action, nil) }
+        } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .help(editing ? "Cancel" : "Clear " + action.rawValue)
+        .accessibilityLabel(editing ? "Cancel recording" : "Clear " + action.rawValue)
+        .disabled(!editing && value == nil).opacity(editing || value != nil ? 1 : 0)
+      }
+      if editing {
+        Text(keys.error ?? "Include ⌃, ⌥ or ⌘. Escape cancels. Delete clears.")
+          .font(.callout).foregroundStyle(keys.error == nil ? Color.secondary : .orange)
+      } else if failed {
+        Label(
+          "Unavailable. Quit the other app or choose new keys.",
+          systemImage: "exclamationmark.triangle"
+        )
+        .font(.callout).foregroundStyle(.orange)
+      }
+    }
+  }
+
   @ViewBuilder private var shortcuts: some View {
     Section {
       ForEach(MacAction.allCases) { action in
-        let editing = keys.recording == action
-        let value = keys.assigned[action]
-        let failed = value != nil && keys.live[action] == nil
-        VStack(alignment: .leading, spacing: 6) {
-          HStack {
-            Text(action.rawValue)
-            Spacer()
-            Button {
-              if editing { keys.cancel() } else { keys.capture(action) }
-            } label: {
-              Text(editing ? "Press keys…" : value?.display ?? "Record…")
-                .monospacedDigit().frame(minWidth: 86)
-            }
-            .buttonStyle(.bordered).tint(editing ? Color.accentColor : nil)
-            .help(editing ? "Cancel recording" : "Record shortcut for " + action.rawValue)
-            .accessibilityLabel(
-              action.rawValue + ", "
-                + (editing ? "Press keys" : value?.display ?? "Record shortcut"))
-            Button {
-              if editing { keys.cancel() } else { keys.set(action, nil) }
-            } label: {
-              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help(editing ? "Cancel" : "Clear " + action.rawValue)
-            .accessibilityLabel(editing ? "Cancel recording" : "Clear " + action.rawValue)
-            .disabled(!editing && value == nil).opacity(editing || value != nil ? 1 : 0)
-          }
-          if editing {
-            Text(keys.error ?? "Include ⌃, ⌥ or ⌘. Escape cancels. Delete clears.")
-              .font(.callout).foregroundStyle(keys.error == nil ? Color.secondary : .orange)
-          } else if failed {
-            Label(
-              "Unavailable. Quit the other app or choose new keys.",
-              systemImage: "exclamationmark.triangle"
-            )
-            .font(.callout).foregroundStyle(.orange)
-          }
-        }
+        shortcut(action)
       }
       .disabled(app.busy)
     } header: {
@@ -198,58 +246,75 @@ struct MacSettings: View {
   }
 
   @ViewBuilder private var dictation: some View {
-    Section("Speech recognition") {
-      LabeledContent("Engine") {
-        Menu(app.route.rawValue) {
-          ForEach(Transcriber.Route.allCases, id: \.self) { route in
-            Button(route.rawValue) { app.selectEngine(route) }
-          }
-        }.fixedSize().disabled(app.busy)
+    Section {
+      shortcut(.dictate, label: "Shortcut").disabled(app.busy)
+      if let error = keys.error, keys.recording == nil {
+        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
       }
-      if app.route == .mac || app.route == .auto {
-        if Transcriber.offlineReady {
-          Label("Whisper is installed", systemImage: "checkmark.circle")
-        } else {
-          VStack(alignment: .leading, spacing: 7) {
-            Label(
-              app.route == .mac ? "Set up local Whisper" : "Mac fallback is unavailable",
-              systemImage: "exclamationmark.triangle"
-            ).fontWeight(.medium)
-            if Transcriber.whisper == nil {
-              Text("Install whisper-cli with Homebrew in Terminal.").foregroundStyle(.secondary)
-              Text("brew install whisper-cpp").font(.body.monospaced()).textSelection(.enabled)
-            }
-            if !FileManager.default.isReadableFile(atPath: Transcriber.model.path) {
-              Link(
-                "Get ggml-small.bin (about 466 MB) ↗",
-                destination: URL(
-                  string: "https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin")!)
-              Text("Download a model, then choose the file below.")
-            }
-            Button("Check Again") { hub.objectWillChange.send() }
-          }
-        }
-        HStack {
-          Text(Transcriber.model.lastPathComponent).lineLimit(1).truncationMode(.middle)
-            .help(Transcriber.model.path)
-          Spacer()
-          if prefs.url(forKey: "whisperModel") != nil {
-            Button("Reset") {
-              prefs.removeObject(forKey: "whisperModel")
-              hub.objectWillChange.send()
-            }
-          }
-          Button("Choose Model…") {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
-            panel.prompt = "Choose Model"
-            panel.message = "Select a trusted Whisper model in .bin format."
-            if panel.runModal() == .OK, let url = panel.url, !app.busy {
-              prefs.set(url, forKey: "whisperModel")
-              hub.objectWillChange.send()
+      LabeledContent("Transcribe with") {
+        Menu(app.engineName(app.route, current: true)) {
+          ForEach(Transcriber.Route.allCases, id: \.self) { route in
+            if route != .connected || dashboard.remoteVisible {
+              Button(app.engineName(route)) { app.selectEngine(route) }
             }
           }
         }.disabled(app.busy)
+      }
+    } footer: {
+      Text("Hold to speak, or press once to start and again to stop. Escape cancels.")
+    }
+    SpeechStatus(dashboard: dashboard, hub: hub).id(dashboard.speechHost)
+    Section {
+      if app.route == .mac || app.route == .auto {
+        DisclosureGroup {
+          if !Transcriber.offlineReady {
+            VStack(alignment: .leading, spacing: 7) {
+              if Transcriber.whisper == nil {
+                Text("Install whisper-cli with Homebrew in Terminal.").foregroundStyle(.secondary)
+                Text("brew install whisper-cpp").font(.body.monospaced()).textSelection(.enabled)
+              }
+              if !FileManager.default.isReadableFile(atPath: Transcriber.model.path) {
+                Link(
+                  "Get ggml-small.bin (about 466 MB) ↗",
+                  destination: URL(
+                    string: "https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin")!
+                )
+                Text("Download a model, then choose the file below.")
+              }
+              Button("Check Again") { hub.objectWillChange.send() }
+            }
+          }
+          HStack {
+            Text(Transcriber.model.lastPathComponent).lineLimit(1).truncationMode(.middle)
+              .help(Transcriber.model.path)
+            Spacer()
+            if prefs.url(forKey: "whisperModel") != nil {
+              Button("Reset") {
+                prefs.removeObject(forKey: "whisperModel")
+                hub.objectWillChange.send()
+              }
+            }
+            Button("Choose Model…") {
+              let panel = NSOpenPanel()
+              panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
+              panel.prompt = "Choose Model"
+              panel.message = "Select a trusted Whisper model in .bin format."
+              if panel.runModal() == .OK, let url = panel.url, !app.busy {
+                prefs.set(url, forKey: "whisperModel")
+                hub.objectWillChange.send()
+              }
+            }
+          }.disabled(app.busy)
+        } label: {
+          if Transcriber.offlineReady {
+            Label("Local Whisper is installed", systemImage: "checkmark.circle")
+          } else {
+            Label(
+              app.route == .mac ? "Set up local Whisper" : "Mac fallback is unavailable",
+              systemImage: "exclamationmark.triangle"
+            )
+          }
+        }
       }
       if app.route.usesPair {
         let paired = (try? Connection.load()) != nil
@@ -272,7 +337,16 @@ struct MacSettings: View {
             + (prefs.string(forKey: "speechProvider") ?? "an unconfigured service")
             + ". Select this engine again to confirm a new address.")
       }
-      Button("Connect a Speech Service…") { hub.dashboard.openLocal(.speech) }
+      if app.route == .connected {
+        let target = prefs.string(forKey: "dictationHost") ?? ""
+        if target != dashboard.stackName || dashboard.stackView == nil {
+          Label("Reconnect to " + target + " to dictate.", systemImage: "exclamationmark.triangle")
+          Button("Machines & Stats…") { hub.machines() }
+        }
+      }
+      if app.route == .dashboard {
+        Button("Configure on This Mac…") { dashboard.openLocal(.speech) }
+      }
     }
     Section("Recording") {
       Picker("Microphone", selection: binding(app.inputSelection, "microphone")) {

@@ -15,6 +15,9 @@ import {
   dashboardBeta,
   linuxBeta,
   macApp,
+  macSettings,
+  revealSettings,
+  settings,
   selectedSection,
   setupWithAI,
   type AssistantRequest,
@@ -220,6 +223,23 @@ export function Setup() {
   const [ai, setAi] = useState<AI>();
   const [prefs, setPrefs] = useState<Options>();
   const [items, setItems] = useState<Service[]>([]);
+  const [section, setSection] = useState(selectedSection);
+  const groupName =
+    section === "models" || section === "access"
+      ? section
+      : [
+            "preferences",
+            "migration",
+            "schedule",
+            "widgets",
+            "phone",
+            "notifications",
+            "alerts",
+            "reports",
+            "about",
+          ].includes(section ?? "")
+        ? "preferences"
+        : "services";
   const [filter, setFilter] = useState("");
   const [category, setCategory] = useState("All");
   const [adding, setAdding] = useState(0);
@@ -255,6 +275,7 @@ export function Setup() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const wasEditing = useRef(false);
   const initialLaunch = useRef(true);
   async function load(force = false, fresh = false) {
     pending.current?.abort();
@@ -297,6 +318,7 @@ export function Setup() {
         return;
       }
       if (!force) {
+        setSection(selectedSection());
         setTour(macApp && !settings && !data.ready ? "welcome" : null);
       }
       setFirst(!data.ready);
@@ -327,6 +349,16 @@ export function Setup() {
           .then(() => load(!!ticket[2]))
           .catch(() => setScreen("login"));
         return;
+      }
+      if (macSettings && (location.hash === "#services" || selectedSection())) {
+        if (wasEditing.current) {
+          // Keep the loaded forms, edits and service checks when switching panes.
+          const next = selectedSection();
+          setSection(next);
+          if (next === "speech") showSetting(next);
+          return;
+        }
+        setScreen("loading");
       }
       // Re-evaluate the current route on Back and Forward, including a hashless Home.
       void load();
@@ -380,15 +412,56 @@ export function Setup() {
       setBusy(false);
     }
   }
+  const inSettings = screen === "services" && !tour;
   useEffect(() => {
-    const section = selectedSection();
-    if (screen === "services" && section) {
+    if (wasEditing.current && !inSettings) revealSettings("closed");
+    wasEditing.current = inSettings;
+  }, [inSettings]);
+  useEffect(() => {
+    if (macSettings && inSettings) revealSettings(groupName);
+  }, [inSettings, groupName]);
+
+  useEffect(() => {
+    if (!macSettings) return;
+    function done() {
+      pending.current?.abort();
+      // Done can arrive before the first settings response. Only complete
+      // onboarding if the setup choices were actually displayed.
+      if (inSettings && first) {
+        void leave();
+        return;
+      }
+      history.replaceState(null, "", "/");
+      if (!inSettings) {
+        void load();
+        return;
+      }
+      setScreen("app");
+      setBusy(false);
+      startLiveSync();
+    }
+    window.addEventListener("logios:done", done);
+    return () => window.removeEventListener("logios:done", done);
+  }, [inSettings, first]);
+
+  useEffect(() => {
+    if (inSettings && macSettings) {
+      document.querySelector("main[data-settings]")?.scrollTo(0, 0);
+      if (section && section !== groupName) {
+        if (section === "writing") revealSettings("dictation");
+        else showSetting(section);
+      }
+    } else if (inSettings && section) {
       document
         .getElementById("setting-" + section)
         ?.scrollIntoView({ block: "start" });
     }
-  }, [screen]);
+  }, [inSettings, section]);
   function showSetting(id: string) {
+    if (macSettings && id !== selectedSection()) {
+      settings(id);
+      return;
+    }
     setFilter("");
     setCategory("All");
     setAdding(0);
@@ -436,7 +509,8 @@ export function Setup() {
         host={managed}
         settings={() => {
           setTour(null);
-          void load(true);
+          if (macSettings) settings();
+          else void load(true);
         }}
         dashboard={() => void leave()}
         error={error}
@@ -454,7 +528,7 @@ export function Setup() {
         }}
       />
     );
-  if (macApp && screen === "loading") {
+  if ((macApp || macSettings) && screen === "loading") {
     return (
       <div
         role="status"
@@ -597,35 +671,43 @@ export function Setup() {
     );
   }
   const settingsPage = (
-    <main hidden={!!setup} className="h-full overflow-y-auto px-5">
+    <main
+      data-settings=""
+      hidden={!!setup}
+      className="h-full overflow-y-auto px-5"
+    >
       <div
         className={
           "mx-auto " +
           (screen === "services"
-            ? "max-w-[1120px] py-6 max-sm:py-5"
+            ? macSettings
+              ? "max-w-[716px] py-5"
+              : "max-w-[1120px] py-6 max-sm:py-5"
             : "max-w-sm py-[max(40px,10vh)]")
         }
       >
-        <div className="mb-5 flex items-center gap-2.5 font-semibold text-lg">
-          <Mark size={22} />
-          <Wordmark />
-          {screen === "services" && (
-            <>
-              <span className="font-mono text-xs font-normal text-t2 max-[360px]:hidden">
-                / settings
-              </span>
-              <Button
-                size="md"
-                className="ml-auto h-9"
-                variant="solid"
-                disabled={busy}
-                onClick={() => void leave()}
-              >
-                Open dashboard <ChevronRight size={14} />
-              </Button>
-            </>
-          )}
-        </div>
+        {(!macSettings || screen !== "services") && (
+          <div className="mb-5 flex items-center gap-2.5 font-semibold text-lg">
+            <Mark size={22} />
+            <Wordmark />
+            {screen === "services" && (
+              <>
+                <span className="font-mono text-xs font-normal text-t2 max-[360px]:hidden">
+                  / settings
+                </span>
+                <Button
+                  size="md"
+                  className="ml-auto h-9"
+                  variant="solid"
+                  disabled={busy}
+                  onClick={() => void leave()}
+                >
+                  Open dashboard <ChevronRight size={14} />
+                </Button>
+              </>
+            )}
+          </div>
+        )}
         {screen === "loading" && <p role="status">Connecting…</p>}
         {screen === "retry" && (
           <Button onClick={() => load()}>Retry connection</Button>
@@ -678,27 +760,38 @@ export function Setup() {
         )}
         {screen === "services" && (
           <>
-            {ai && (
-              <SetupGuide
-                items={items}
-                assist={() => setupWithAI()}
-                ai={ai}
-                first={first}
-                resume={
-                  !!agentPlan && Object.keys(agentPlan.choices).length > 0
-                }
-                open={showSetting}
-                startTour={(start) => {
-                  setError("");
-                  setTour(start === "start" ? "welcome" : start);
-                }}
-              />
-            )}
-            <div className="grid gap-7 lg:gap-10 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] items-start">
-              <section className="min-w-0">
+            <div hidden={macSettings && groupName !== "services"}>
+              {ai && (
+                <SetupGuide
+                  items={items}
+                  assist={() => setupWithAI()}
+                  ai={ai}
+                  first={first}
+                  resume={
+                    !!agentPlan && Object.keys(agentPlan.choices).length > 0
+                  }
+                  open={showSetting}
+                  startTour={(start) => {
+                    setError("");
+                    setTour(start === "start" ? "welcome" : start);
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className={
+                macSettings
+                  ? ""
+                  : "grid gap-7 lg:gap-10 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] items-start"
+              }
+            >
+              <section
+                hidden={macSettings && groupName !== "services"}
+                className="min-w-0"
+              >
                 <div className="flex items-center justify-between mb-4">
                   <h1 className="text-xl font-medium tracking-tight">
-                    Your services
+                    {macSettings ? "Services" : "Your services"}
                   </h1>
                   <Button
                     variant="ghost"
@@ -828,7 +921,7 @@ export function Setup() {
                     </Fragment>
                   ))}
                 </div>
-                {items.some(configured) && (
+                {!macSettings && items.some(configured) && (
                   <p className="my-4 text-xs text-t2">
                     {
                       items.filter(
@@ -863,8 +956,9 @@ export function Setup() {
                   )}
               </section>
               <section className="min-w-0">
-                {prefs && ai && (
+                {prefs && ai && (!macSettings || groupName !== "services") && (
                   <Preferences
+                    focus={macSettings ? groupName : undefined}
                     ai={ai}
                     openService={showSetting}
                     options={prefs}
@@ -874,23 +968,25 @@ export function Setup() {
                 )}
               </section>
             </div>
-            <footer className="flex items-center gap-3 mt-6 border-t border-line pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {error && (
-                <p role="alert" className="text-warn">
-                  {error}
-                </p>
-              )}
-              <Button
-                className="ml-auto"
-                variant="ghost"
-                size="md"
-                disabled={busy}
-                onClick={() => void leave(true)}
-              >
-                <LogOut size={14} />
-                Sign out
-              </Button>
-            </footer>
+            {(!macSettings || groupName === "preferences" || error) && (
+              <footer className="flex items-center gap-3 mt-6 border-t border-line pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                {error && (
+                  <p role="alert" className="text-warn">
+                    {error}
+                  </p>
+                )}
+                <Button
+                  className="ml-auto"
+                  variant="ghost"
+                  size="md"
+                  disabled={busy}
+                  onClick={() => void leave(true)}
+                >
+                  <LogOut size={14} />
+                  Sign out
+                </Button>
+              </footer>
+            )}
           </>
         )}
       </div>

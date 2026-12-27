@@ -196,27 +196,42 @@ struct UnifiedTest {
     guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
     try await checkMailApproval(server)
     try await MacTest.server(controller, server: server)
-    guard let share = server.superview?.superview?.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton })
-      .first(where: { $0.title == "Share Mac stats" }) else { throw AppFailure.generationFailed }
     func readings(_ view: WKWebView) async throws -> Bool {
       try await view.callAsyncJavaScript(
         "return (await (await fetch('/api/snapshot')).json()).machines.some(m=>m.id==='connected-mac' && m.stats.memTotal>0 && m.stats.diskTotal>0 && m.stats.cores>0)",
         arguments: [:], in: nil, contentWorld: .page) as? Bool == true
     }
     guard try await !readings(server) else { throw AppFailure.generationFailed }
-    share.performClick(nil)
+    dashboard.setSharing(true, with: "lab")
     for _ in 0..<60 {
-      if share.title == "Stop sharing" { break }
+      if dashboard.sharing == .active { break }
       try await Task.sleep(for:.milliseconds(100))
     }
-    guard try await readings(server) else { throw AppFailure.generationFailed }
-    share.performClick(nil)
+    guard try await readings(server), MachineStore(home: helper.home).sharing == ["lab"] else {
+      throw AppFailure.generationFailed
+    }
+    hub.machines()
+    try await MacTest.capture(window, "sharing")
+    dashboard.finishSettings()
+    dashboard.disconnectStack()
+    let lab = try StackInstall(request: ["target":"ssh", "starter":"no"], value:"lab")
+    try await dashboard.openStack(lab, archive: dashboard.archive)
     for _ in 0..<60 {
-      if share.isEnabled { break }
+      if dashboard.sharing == .active && dashboard.stackView?.isLoading == false { break }
       try await Task.sleep(for:.milliseconds(100))
     }
-    guard try await !readings(server) else { throw AppFailure.generationFailed }
-    print("Session-only Mac vitals sharing and revocation passed.")
+    guard let resumed = dashboard.stackView, try await readings(resumed) else {
+      throw AppFailure.generationFailed
+    }
+    dashboard.setSharing(false, with: "lab")
+    for _ in 0..<60 {
+      if dashboard.sharing == .off { break }
+      try await Task.sleep(for:.milliseconds(100))
+    }
+    guard try await !readings(resumed), MachineStore(home: helper.home).sharing.isEmpty else {
+      throw AppFailure.generationFailed
+    }
+    print("Opt-in stats, reconnect, persisted host scope and revocation passed.")
     dashboard.disconnectStack()
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
@@ -337,11 +352,12 @@ struct UnifiedTest {
     guard try await other.evaluateJavaScript("window.voiceResult === 'ready'") as? Bool == true
       else { throw AppFailure.generationFailed }
     dashboard.selectStack(false)
-    precondition(!web.isHidden && other.isHidden)
+    precondition(!web.isHidden && other.isHidden && dashboard.speechHost.isEmpty)
+    if (try? await dashboard.speechTest(Data(), host: "lab")) != nil { throw AppFailure.generationFailed }
     try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Connected')")
     try await snapshot("manager")
     dashboard.selectStack(true)
-    precondition(web.isHidden && !other.isHidden)
+    precondition(web.isHidden && !other.isHidden && dashboard.speechHost == "lab")
     dashboard.disconnectStack()
     precondition(!web.isHidden && dashboard.stackView == nil)
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
@@ -366,11 +382,16 @@ struct UnifiedTest {
     try await click("Open existing dashboard")
     try await wait(dashboard, for: "document.querySelector('[role=dialog]')?.innerText.includes('lab')")
     try await snapshot("machines")
+    try dashboard.machines.setSharing(true, with: "lab")
+    controller.prefs.set("lab", forKey: "dictationHost")
+    controller.prefs.set(Transcriber.Route.connected.rawValue, forKey: "route")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[aria-label=\"Forget lab\"]').click()")
     try await wait(dashboard, for: "!document.querySelector('[aria-label=\"Forget lab\"]')")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     precondition(ServerSetup.startupHost(helper.home).isEmpty)
+    precondition(dashboard.machines.sharing.isEmpty && controller.route == .mac)
+    precondition(controller.prefs.string(forKey: "dictationHost") == nil)
     try await click("Change machine")
     try await click("This Mac")
     try await click("Set up manually")
@@ -458,16 +479,28 @@ struct UnifiedTest {
     print("First launch, tutorial and direct menu re-entry passed.")
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
-    try await wait(dashboard, for: "document.body.innerText.includes('Your services')")
-    try await wait(dashboard, for: "document.body.innerText.includes('Dictation & Typo Bouncer')")
-    try await snapshot("settings")
+    try await wait(dashboard, for: "!!document.querySelector('#setting-speech')")
+    precondition(dashboard.settingsVisible && hub.pane == .services)
+    dashboard.configureSpeech()
+    try await wait(dashboard, for: "document.querySelector('#setting-speech button')?.ariaExpanded === 'true'")
+    try await MacTest.capture(window, "speech-service", web: dashboard.web)
     _ = try await dashboard.web?.evaluateJavaScript(
-      "document.querySelector('#setting-writing summary').click()")
-    try await wait(dashboard, for: "document.body.innerText.includes('Dictation settings')")
-    _ = try await dashboard.web?.evaluateJavaScript(
-      "document.querySelector('#setting-writing button').click()")
-    try await wait(
-      dashboard, for: "document.querySelector('#setting-speech button')?.ariaExpanded === 'true'")
+      "Array.from(document.querySelectorAll('#setting-speech button')).find(b => b.innerText.includes('edit shortcut')).click()")
+    precondition(hub.pane == .dictation && dashboard.settingsVisible)
+    try await MacTest.capture(window, "sample-ready")
+    let sample = try SpeechSample.make()
+    guard sample.starts(with: Data("RIFF".utf8)), sample.count > 16000,
+      SpeechSample.matches(try await dashboard.speechTest(sample, host: "")),
+      !SpeechSample.matches("Unexpected words"),
+      (try? await dashboard.dictate(sample, language: "en", host: "other")) == nil
+    else { throw AppFailure.generationFailed }
+    print("Generated spoken WAV, authenticated sample transcript and host mismatch passed.")
+    hub.open(.access)
+    try await wait(dashboard, for: "document.body.innerText.includes('Chat access')")
+    try await MacTest.capture(window, "chat-access", web: dashboard.web)
+    hub.open(.preferences)
+    try await wait(dashboard, for: "document.body.innerText.includes('Sign out')")
+    try await MacTest.capture(window, "dashboard-preferences", web: dashboard.web)
     _ = try await dashboard.web?.evaluateJavaScript(
       "Array.from(document.querySelectorAll('button')).find(b => b.innerText.trim() === 'Sign out').click()"
     )

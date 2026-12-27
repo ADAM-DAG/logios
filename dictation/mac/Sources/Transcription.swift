@@ -140,6 +140,17 @@ enum Transcriber {
     case mac = "Mac only"
     #if LOGIOS_UNIFIED
     case dashboard = "Dashboard dictation service"
+    case connected = "Connected dashboard"
+
+    var title: String {
+      switch self {
+      case .dashboard: "Service on This Mac"
+      case .connected: "Server Whisper"
+      case .server: "Paired server"
+      case .auto: "Paired server + Mac fallback"
+      case .mac: "Whisper on This Mac"
+      }
+    }
     #endif
 
     var usesPair: Bool { self == .server || self == .auto }
@@ -202,6 +213,7 @@ enum Transcriber {
     _ file: URL, recording: Data? = nil, language: String, clean: Bool, route: Route, accurate: Bool = false
   ) async throws -> ResultText {
     #if LOGIOS_UNIFIED
+    if route == .connected { throw DictationError.unreachable }
     if route == .dashboard {
       guard let url = UserDefaults.standard.string(forKey: "speechProvider") else {
         throw DictationError.setup

@@ -43,7 +43,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   #else
   private var keyHint: String { functionMonitor.installed ? "Hold Fn" : "⌃⇧Space" }
   #endif
+  #if LOGIOS_TEST && LOGIOS_UNIFIED
+  let prefs = UserDefaults(suiteName: "app.logios.mac.test." + UUID().uuidString)!
+  #else
   let prefs = UserDefaults.standard
+  #endif
   private let shortcut = Shortcut()
   private let hud = Indicator()
   private let menu = NSMenu()
@@ -176,7 +180,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     appearance()
     #if LOGIOS_UNIFIED
     if bindings.assigned.count != bindings.live.count {
-      hud.show("Shortcut busy • Check Mac Settings", "exclamationmark.triangle", duration: 4)
+      hud.show("Shortcut busy • Settings → Shortcuts", "exclamationmark.triangle", duration: 4)
     }
     #else
     if !shortcutOK {
@@ -460,7 +464,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     microphones.addItem(.separator())
     row("Automatic prefers the built-in mic over Bluetooth", in: microphones)
     let engines = NSMenu()
-    row(route.rawValue, in: options).submenu = engines
+    row(engineName(route, current: true), in: options).submenu = engines
     #if LOGIOS_UNIFIED
     if route == .mac && !Transcriber.offlineReady {
       row("Set Up Whisper…", #selector(openDictation), in: engines)
@@ -468,7 +472,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if route == .dashboard { row(prefs.string(forKey: "speechProvider") ?? "", in: engines) }
     #endif
     for option in Transcriber.Route.allCases {
-      let choice = row(option.rawValue, #selector(changeRoute(_:)), in: engines)
+      #if LOGIOS_UNIFIED
+      if option == .connected && !hub.dashboard.remoteVisible { continue }
+      #endif
+      let choice = row(engineName(option), #selector(changeRoute(_:)), in: engines)
+      choice.representedObject = option.rawValue
       choice.state = route == option ? .on : .off
     }
     if route.usesPair {
@@ -563,12 +571,51 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   #if LOGIOS_UNIFIED
   @objc private func openDictation() { hub.open(.dictation) }
   #endif
+  func engineName(_ engine: Transcriber.Route, current: Bool = false) -> String {
+    #if LOGIOS_UNIFIED
+    if engine == .connected {
+      let host = current ? prefs.string(forKey: "dictationHost") ?? "" : hub.dashboard.speechHost
+      if !host.isEmpty { return "Whisper on " + host }
+    }
+    return engine.title
+    #else
+    return engine.rawValue
+    #endif
+  }
   @objc private func changeRoute(_ item: NSMenuItem) {
-    if let route = Transcriber.Route(rawValue: item.title) { selectEngine(route) }
+    if let value = item.representedObject as? String, let route = Transcriber.Route(rawValue: value) { selectEngine(route) }
   }
   func selectEngine(_ engine: Transcriber.Route) {
     guard recorder == nil, task == nil else { return }
     #if LOGIOS_UNIFIED
+    if engine == .connected {
+      let dashboard = hub.dashboard
+      let host = dashboard.speechHost
+      guard !host.isEmpty else { hub.open(.dictation); return }
+      Task {
+        guard let service = try? await dashboard.speechStatus(), service.running, service.supportsShortcut,
+          dashboard.speechHost == host else {
+          guard dashboard.speechHost == host else { return }
+          hub.open(.dictation)
+          let alert = NSAlert()
+          alert.messageText = "Whisper is unavailable on " + host
+          alert.informativeText = "Check that the dashboard is up to date and its built-in Whisper service is running."
+          alert.runModal()
+          return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Use Whisper on " + host + "?"
+        alert.informativeText = "Logios will send Mac dictation recordings to this server through its private connection. Dictation stops when the server disconnects."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Use Server")
+        if alert.runModal() == .alertSecondButtonReturn, !busy, dashboard.speechHost == host {
+          prefs.set(host, forKey: "dictationHost")
+          prefs.set(engine.rawValue, forKey: "route")
+          hub.objectWillChange.send()
+        }
+      }
+      return
+    }
     if engine == .dashboard {
       Task {
         guard let url = try? await Companion.bundled.speechProvider() else {
@@ -707,6 +754,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard bindings.recording == nil else { return }
     if (route == .mac && !Transcriber.offlineReady)
       || (route.usesPair && (route == .server || !Transcriber.offlineReady) && (try? Connection.load()) == nil)
+      || (route == .connected && (hub.dashboard.stackView == nil || prefs.string(forKey: "dictationHost") != hub.dashboard.stackName))
       || (route == .dashboard && prefs.string(forKey: "speechProvider") == nil) {
       hub.open(.dictation)
       return
@@ -878,9 +926,20 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
       }
       do {
-        let r = try await Transcriber.transcribe(
+        let r: ResultText
+        #if LOGIOS_UNIFIED
+        if route == .connected {
+          r = try await hub.dashboard.dictate(wav, language: language, host: prefs.string(forKey: "dictationHost"))
+        } else {
+          r = try await Transcriber.transcribe(
+            url, recording: wav, language: language, clean: style.serverCleanup(language: language), route: route,
+            accurate: accurate)
+        }
+        #else
+        r = try await Transcriber.transcribe(
           url, recording: wav, language: language, clean: style.serverCleanup(language: language), route: route,
           accurate: accurate)
+        #endif
         guard !Task.isCancelled else { return }
         let recognized = ProcessInfo.processInfo.systemUptime
         let engine = EditingEngine.select(server: pairedEditor, localTranscript: r.local)
@@ -900,7 +959,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let edited = review.text
         let text = library.vocabulary.apply(edited, style: style)
         #if LOGIOS_UNIFIED
-        let recognizer = r.local ? "Whisper · Mac" : route == .dashboard ? "Dashboard service" : (accurate ? "Cohere 2B" : "Cohere Nano")
+        let recognizer = r.local ? "Whisper · Mac" : route == .dashboard ? "Dashboard service" : route == .connected ? "Server Whisper" : (accurate ? "Cohere 2B" : "Cohere Nano")
         #else
         let recognizer = r.local ? "Whisper · Mac" : (accurate ? "Cohere 2B" : "Cohere Nano")
         #endif
