@@ -197,18 +197,27 @@ async fn imap(
                         .unwrap_or("No plain text available."),
                     32000,
                 );
-                let bucket = if item.flags().any(|f| f == async_imap::types::Flag::Seen) {
-                    "fyi"
-                } else {
-                    "needs"
-                };
+                let unread = !item.flags().any(|f| f == async_imap::types::Flag::Seen);
+                let bulk = msg.headers().get("list-unsubscribe").is_some()
+                    || msg.headers().get("list-id").is_some()
+                    || msg.headers().get("precedence").is_some_and(|h| {
+                        matches!(
+                            String::from_utf8_lossy(h.raw_value())
+                                .trim()
+                                .to_ascii_lowercase()
+                                .as_str(),
+                            "bulk" | "list"
+                        )
+                    });
+                let bucket =
+                    inbox_view::priority(address, msg.subject().unwrap_or_default(), &body, bulk);
                 let n = item.body().map_or(0, |b| b.len());
                 let partial = msg.body_text(0).is_some_and(|s| s.len() > 32000)
                     || item.size.map_or(n >= 262144, |len| len as usize > n);
                 let mut row = json!({
                     "id": row_key(acc,name,sent,validity,uid),
                     "uid":uid,"validity":folder.uid_validity,
-                    "unread":bucket=="needs",
+                    "unread":unread,"bulk":bulk,
                     "from": from,
                     "address": address,
                     "messageId": msg.message_id().map(|m|format!("<{m}>")),

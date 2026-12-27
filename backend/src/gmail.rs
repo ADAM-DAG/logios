@@ -381,7 +381,14 @@ fn row(acc: &V, m: &V, sent: bool, preview: bool) -> Result<V> {
         let key = st(&h["name"]).to_ascii_lowercase();
         if matches!(
             key.as_str(),
-            "from" | "to" | "cc" | "reply-to" | "message-id" | "subject"
+            "from"
+                | "to"
+                | "cc"
+                | "reply-to"
+                | "message-id"
+                | "subject"
+                | "list-unsubscribe"
+                | "list-id"
         ) {
             head.push_str(&format!(
                 "{key}: {}\r\n",
@@ -439,8 +446,14 @@ fn row(acc: &V, m: &V, sent: bool, preview: bool) -> Result<V> {
     } else {
         text.len() > 512000
     };
+    let bulk = msg.headers().get("list-unsubscribe").is_some()
+        || msg.headers().get("list-id").is_some()
+        || arr(&m["labelIds"])
+            .iter()
+            .any(|v| matches!(st(v), "CATEGORY_PROMOTIONS" | "CATEGORY_SOCIAL"));
+    let bucket = inbox_view::priority(address, msg.subject().unwrap_or_default(), &text, bulk);
     let mut result = json!({"id":message_id(acc,gid,sent),"gmailId":gid,"threadId":m["threadId"],"sent":sent,"uid":at,"validity":1,
-        "messageId":msg.message_id().map(|x|format!("<{x}>")),"unread":unread,"bucket":if unread{"needs"}else{"fyi"},
+        "messageId":msg.message_id().map(|x|format!("<{x}>")),"unread":unread,"bucket":bucket,"bulk":bulk,
         "state":"open","address":address,"from":from,"receivedAt":at,"subject":msg.subject().unwrap_or("(no subject)"),
         "mailbox":acc["user"],"project":acc["label"],"summary":cut(&text,180),"brief":[],
         "body":cut(&text,if preview{32000}else{512000}),"partial":partial,"files":files,

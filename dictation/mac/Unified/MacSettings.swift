@@ -13,6 +13,7 @@ enum MacPane: String, CaseIterable, Identifiable {
   case general = "General"
   case services = "Services"
   case models = "AI defaults"
+  case hermes = "Hermes model"
   case access = "Chat access"
   case preferences = "Preferences"
 
@@ -37,6 +38,7 @@ enum MacPane: String, CaseIterable, Identifiable {
     case .general: "gearshape"
     case .services: "square.grid.2x2"
     case .models: "slider.horizontal.3"
+    case .hermes: "cpu"
     case .access: "checkmark.shield"
     case .preferences: "switch.2"
     }
@@ -54,8 +56,10 @@ struct MacSettings: View {
   private var prefs: UserDefaults { app.prefs }
 
   private var sections: [(String, [MacPane])] {
-    let local = MacPane.allCases.filter { $0.destination == nil }
-    let board = MacPane.allCases.filter { $0.destination != nil }
+    let local = MacPane.allCases.filter { $0.destination == nil && $0 != .hermes }
+    let board = MacPane.allCases.filter {
+      $0.destination != nil || ($0 == .hermes && dashboard.remoteVisible && !dashboard.connectedHost.isEmpty)
+    }
     return [("This Mac", local), ("Dashboard", dashboard.web == nil ? [] : board)]
   }
 
@@ -124,6 +128,11 @@ struct MacSettings: View {
               case .writing: writing
               case .machines: MachineSettings(dashboard: dashboard)
               case .general: general
+              case .hermes:
+                if dashboard.remoteVisible, !dashboard.connectedHost.isEmpty {
+                  HermesModels(host: dashboard.connectedHost, archive: dashboard.archive, home: dashboard.companion.home)
+                    .id(dashboard.connectedHost)
+                }
               default: EmptyView()
               }
             }.formStyle(.grouped).scrollContentBackground(.hidden).id(hub.pane)
