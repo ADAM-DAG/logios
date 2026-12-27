@@ -338,7 +338,9 @@ pub(super) fn detail(m: &mail_parser::Message<'_>, partial: bool, preview: bool)
         "partial":partial || (preview && html.as_ref().is_some_and(|s|s.len()>limit)),
         "html":html.as_ref().filter(|s|s.len()<=limit)});
     if !preview {
-        result["body"] = json!(cut(&m.body_text(0).unwrap_or_default(), 512000));
+        let text = m.body_text(0).unwrap_or_default();
+        result["partial"] = json!(text.chars().count() > 512000);
+        result["body"] = json!(cut(&text, 512000));
     }
     result
 }
@@ -352,18 +354,41 @@ pub(super) async fn incoming(a: &App, i: &Input, account_id: &str, id: &str) -> 
     let sent = i.q("folder") == "sent";
     let uid = i.q("uid").parse::<u32>()?;
     let validity = i.q("validity").parse::<u32>()?;
-    let key = hash(json!([acc["host"], acc["user"], validity.to_string(), uid]).to_string());
-    ensure!(
-        uid > 0
-            && validity > 0
-            && id.strip_prefix(if sent { "sent-" } else { "" }) == Some(&key[..32])
-    );
     let mut session = login(a, &acc).await?;
-    let folder = if sent {
+    let folder = if !i.q("nameSpace").is_empty() {
+        i.q("nameSpace").to_owned()
+    } else if sent {
         folder_name(&mut session, true).await?
     } else {
         "INBOX".to_string()
     };
+    ensure!(
+        uid > 0
+            && validity > 0
+            && !folder.chars().any(char::is_control)
+            && pages::row_key(&acc, &folder, sent, validity, uid) == id
+    );
+    let raw = raw_message(&mut session, &folder, validity, uid).await?;
+    let m = mail_parser::MessageParser::default()
+        .parse(&raw)
+        .context("invalid message")?;
+    if i.q("file").is_empty() {
+        return reply(detail(&m, false, false));
+    }
+    let part = m
+        .attachments()
+        .nth(i.q("file").parse::<usize>()?)
+        .context("missing file")?;
+    let name = filename(part.attachment_name().unwrap_or("attachment.bin"));
+    ensure!(i.q("name") == name);
+    download(&name, part.decoded().into_owned())
+}
+pub(super) async fn raw_message(
+    session: &mut Imap,
+    folder: &str,
+    validity: u32,
+    uid: u32,
+) -> Result<Vec<u8>> {
     ensure!(session.examine(folder).await?.uid_validity == Some(validity));
     let mut stream = session
         .uid_fetch(
@@ -381,19 +406,7 @@ pub(super) async fn incoming(a: &App, i: &Input, account_id: &str, id: &str) -> 
             "Couldn’t load the full message. Open messages over 36 MB with your provider.",
         );
     }
-    let m = mail_parser::MessageParser::default()
-        .parse(raw)
-        .context("invalid message")?;
-    if i.q("file").is_empty() {
-        return reply(detail(&m, false, false));
-    }
-    let part = m
-        .attachments()
-        .nth(i.q("file").parse::<usize>()?)
-        .context("missing file")?;
-    let name = filename(part.attachment_name().unwrap_or("attachment.bin"));
-    ensure!(i.q("name") == name);
-    download(&name, part.decoded().into_owned())
+    Ok(raw.to_vec())
 }
 
 #[cfg(test)]

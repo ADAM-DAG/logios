@@ -28,6 +28,7 @@ mod cards;
 mod chat;
 mod chatgpt;
 mod cli;
+mod control;
 mod history;
 mod import;
 mod mail;
@@ -54,6 +55,7 @@ struct Board {
     origin: Option<String>,
     runs: Mutex<HashMap<String, Arc<chat::Run>>>,
     session: Mutex<String>,
+    mac_readings: Mutex<HashMap<String, V>>,
     mail_keys: Mutex<HashMap<String, (i64, Vec<u8>)>>,
     mail_work: tokio::sync::Mutex<()>,
     cache: tokio::sync::Mutex<HashMap<String, (i64, V)>>,
@@ -348,6 +350,10 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
     let p = parts.as_slice();
     match (i.method.as_str(), p) {
         ("POST", ["logout"]) => {
+            a.mac_readings
+                .lock()
+                .unwrap()
+                .remove(cookie(&i.h, "logios"));
             a.mail_keys.lock().unwrap().remove(cookie(&i.h, "logios"));
             let mut r = push::forget(a, &i.h)?;
             set_cookie(&mut r, a, "logios", "", 0)?;
@@ -360,7 +366,14 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
             })?;
             ok()
         }
-        ("GET", ["snapshot"]) => reply(overview::snapshot(a, i.q("fresh") == "1").await?),
+        ("GET", ["snapshot"]) => {
+            let mut snap = overview::snapshot(a, i.q("fresh") == "1").await?;
+            control::append_mac(a, i, &mut snap);
+            reply(snap)
+        }
+        ("GET", ["host-stats"]) => reply(overview::stats(a)?),
+        ("POST" | "DELETE", ["mac-stats"]) => control::mac_report(a, i),
+        (_, ["chat", "access"]) => control::access(a, i),
         ("PUT", ["subscriptions"]) => {
             let list = v.as_array().context("list")?;
             ensure!(
@@ -548,11 +561,16 @@ async fn execute(cmd: String) -> Result<()> {
         settings: Mutex::new(data),
         session: Mutex::new(uid()),
         runs: Default::default(),
+        mac_readings: Default::default(),
         mail_keys: Default::default(),
         mail_work: Default::default(),
         cache: Default::default(),
         samples: Default::default(),
-        stats: Mutex::new(sysinfo::System::new()?),
+        stats: Mutex::new({
+            let mut sys = sysinfo::System::new()?;
+            sys.refresh_cpu_usage();
+            sys
+        }),
         pull: Default::default(),
         images: tokio::sync::Semaphore::new(2),
     });

@@ -31,7 +31,7 @@ export default function MachinesView() {
   const live = useStore((s) => s.live);
   const feed = useStore((s) => s.sources.tailscale);
   const macFeed = useStore((s) => s.sources.mac);
-  const now = useNow(30e3);
+  const now = useNow(10e3);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const { primary, others } = useMemo(() => {
@@ -40,7 +40,8 @@ export default function MachinesView() {
   }, [machines]);
 
   const feedDown = live && feed?.ok === false ? feed : undefined;
-  const state = tailnetState(machines, primary, feedDown);
+  const stale = primary.some(m => m.online && (m.self || m.id === "connected-mac") && m.stats && now - m.stats.reportedAt > 45000);
+  const state = stale ? {tone:"warn" as const,text:"Readings out of date", detail:"Refresh the dashboard to reconnect"} : tailnetState(machines, primary, feedDown);
   const online = machines.filter((m) => m.online).length;
   const tailnet = tailnetOf(machines);
   const single = primary.length === 1;
@@ -66,9 +67,15 @@ export default function MachinesView() {
           {tailnet && <span className="ml-auto text-t3 max-sm:hidden">{tailnet}</span>}
         </motion.div>
 
+        {navigator.userAgent.includes("LogiosServer/1") && !machines.some(m=>m.id==="connected-mac") && (
+          <motion.div variants={rise} className="mb-4 border border-line rounded-xl p-4 text-sm bg-card">
+            <h2 className="font-medium">Mac stats aren’t shared</h2>
+            <p className="mt-1 text-t2">Choose Share Mac stats in the window bar to see this Mac alongside the server.</p>
+          </motion.div>
+        )}
         {primary.length > 0 && (
           <div className="@container">
-            <div className="grid grid-cols-1 gap-x-4 @min-[860px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-x-4 @min-[720px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               {primary.map((m, i) => (
                 <MachineCard
                   key={m.id}
@@ -76,7 +83,7 @@ export default function MachinesView() {
                   now={now}
                   source={live && !m.self ? macFeed : undefined}
                   onOpen={() => setOpenId(m.id)}
-                  className={cn(single && "col-span-full", i > 0 && "@max-[859px]:mt-4")}
+                  className={cn(single && "col-span-full", i > 0 && "@max-[719px]:mt-4")}
                 />
               ))}
             </div>

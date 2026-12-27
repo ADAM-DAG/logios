@@ -59,8 +59,21 @@ const provider = createServer(async (req, res) => {
   }
   assert.equal(req.headers.authorization, "Bearer fixture-access");
   if (path.endsWith("/profile")) return reply({ emailAddress: user });
-  if (path.endsWith("/messages"))
+  if (path.endsWith("/messages")) {
+    const query=new URL(req.url,"http://fixture").searchParams;
+    if (query.get("includeSpamTrash")==="true") {
+      assert(!query.has("labelIds"));
+      if (query.get("q")==='"Ancient"') return reply({messages:[{id:"old1"}]});
+      if (query.get("pageToken")==="next-token") return reply({messages:[{id:"old1"}]});
+      return reply({messages:Array.from({length:32},(_,i)=>({id:"old"+(i+2)})),nextPageToken:"next-token"});
+    }
     return reply({ messages: [{ id: "abc123" }] });
+  }
+  if (/messages\/old\d+$/.test(path)) {
+    const id=path.split("/").at(-1);
+    return reply({id,threadId:"xyz",internalDate:"1760000000000",labelIds:[],snippet:id,
+      payload:{headers:[{name:"Subject",value:id==="old1"?"Ancient":"Archive"}]}});
+  }
   if (path.endsWith("/messages/abc123"))
     return reply({
       id: "abc123",
@@ -206,6 +219,18 @@ try {
     row = ws.rows[0];
   assert(box.gmail && box.sending && !box.aiAllowed);
   assert.equal(row.body, "Hello");
+  const history=async args=>(await post("mail/search",{account:box.id,folder:"all",...args})).json();
+  const first=await history({});
+  assert.equal(first.rows.length,32);
+  assert.equal(first.cursors[box.id].token,"next-token");
+  const older=await history({cursors:first.cursors});
+  assert.equal(older.rows[0].subject,"Ancient");
+  assert.deepEqual(older.cursors,{});
+  assert.equal((await history({term:"Ancient"})).rows[0].gmailId,"old1");
+  const policy=await get("chat/access");
+  const locked=policy.entries.find(e=>e.key==="account-"+box.id);
+  assert(locked.locked && locked.mode==="block");
+  assert(!(await page.request.put(base+"chat/access",{data:{key:locked.key,mode:"allow",revision:policy.revision}})).ok());
   const file = await page.request.get(
     base +
       "mail/content/" +

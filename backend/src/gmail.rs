@@ -434,8 +434,12 @@ fn row(acc: &V, m: &V, sent: bool, preview: bool) -> Result<V> {
     if text.is_empty() {
         text = html_escape::decode_html_entities(st(&m["snippet"])).into_owned();
     }
-    let partial = preview && (html.len() > 32768 || text.len() > 32000);
-    let mut result = json!({"id":message_id(acc,gid,sent),"gmailId":gid,"uid":at,"validity":1,
+    let partial = if preview {
+        html.len() > 32768 || text.len() > 32000
+    } else {
+        text.len() > 512000
+    };
+    let mut result = json!({"id":message_id(acc,gid,sent),"gmailId":gid,"threadId":m["threadId"],"sent":sent,"uid":at,"validity":1,
         "messageId":msg.message_id().map(|x|format!("<{x}>")),"unread":unread,"bucket":if unread{"needs"}else{"fyi"},
         "state":"open","address":address,"from":from,"receivedAt":at,"subject":msg.subject().unwrap_or("(no subject)"),
         "mailbox":acc["user"],"project":acc["label"],"summary":cut(&text,180),"brief":[],
@@ -461,51 +465,114 @@ async fn message(a: &App, t: &str, gid: &str) -> Result<V> {
     ensure!(m["id"] == gid);
     Ok(m)
 }
-pub(super) async fn list(
+pub(super) async fn page(
     a: &App,
     acc: &V,
-    offset: u32,
-    sent: bool,
-    search: Option<&super::conversation::Search>,
-) -> Result<Vec<V>> {
-    let token = token(a, acc).await?;
-    let mut skip = offset;
-    let mut page = String::new();
-    ensure!(offset <= 50000);
-    loop {
-        let size = if skip == 0 { 25 } else { skip.min(500) };
-        let mut query = vec![("labelIds", if sent { "SENT" } else { "INBOX" })];
-        let filter = search.map(|s| s.gmail(sent));
-        if let Some(q) = &filter {
-            query.push(("q", q));
-        }
-        let count = size.to_string();
-        query.push(("maxResults", &count));
-        if !page.is_empty() {
-            query.push(("pageToken", &page));
-        }
-        let result = get(a, &token, "messages", &query, 1024 * 1024).await?;
-        let ids = arr(&result["messages"]);
-        if skip == 0 {
-            let mut rows = Vec::new();
-            for batch in ids.chunks(4) {
-                let mut tasks = Vec::new();
-                for item in batch {
-                    tasks.push(message(a, &token, st(&item["id"])));
-                }
-                for m in join_all(tasks).await {
-                    rows.push(row(acc, &m?, sent, true)?);
-                }
+    scope: &str,
+    search: &conversation::Search,
+    cursor: &V,
+    size: usize,
+) -> Result<pages::Page> {
+    let t = token(a, acc).await?;
+    let mut query = vec![];
+    let count = size.to_string();
+    let mut filter = search.gmail(scope == "sent");
+    let label;
+    let thread;
+    let (ids, next) = if !search.thread.is_empty() {
+        ensure!(ident(&search.thread));
+        thread = get(
+            a,
+            &t,
+            &format!("threads/{}", search.thread),
+            &[("format", "minimal"), ("fields", "messages/id")],
+            1024 * 1024,
+        )
+        .await?;
+        let offset = usize::try_from(cursor["index"].as_u64().unwrap_or_default())?;
+        let all = arr(&thread["messages"]);
+        ensure!(offset <= all.len());
+        let end = (offset + size).min(all.len());
+        (
+            &all[offset..end],
+            if end < all.len() {
+                json!({"index":end})
+            } else {
+                V::Null
+            },
+        )
+    } else {
+        match scope {
+            "all" => query.push(("includeSpamTrash", "true")),
+            "archive" => filter.push_str(" -in:inbox -in:sent -in:drafts -in:trash -in:spam"),
+            "inbox" => query.push(("labelIds", "INBOX")),
+            "sent" => query.push(("labelIds", "SENT")),
+            _ => {
+                let labels = get(a, &t, "labels", &[], 1024 * 1024).await?;
+                label = arr(&labels["labels"])
+                    .iter()
+                    .find(|l| st(&l["name"]).eq_ignore_ascii_case(scope))
+                    .and_then(|l| l["id"].as_str())
+                    .context("Unknown label")?
+                    .to_owned();
+                query.push(("labelIds", &label));
             }
-            rows.sort_by_key(|r| std::cmp::Reverse(r["receivedAt"].as_u64()));
-            return Ok(rows);
         }
-        page = st(&result["nextPageToken"]).to_owned();
-        if page.is_empty() || ids.is_empty() {
-            return Ok(vec![]);
+        if !filter.is_empty() {
+            query.push(("q", filter.trim()))
         }
-        skip = skip.saturating_sub(ids.len() as u32);
+        query.push(("maxResults", &count));
+        if let Some(page) = cursor["token"].as_str() {
+            ensure!(page.len() <= 4096);
+            query.push(("pageToken", page))
+        }
+        thread = get(a, &t, "messages", &query, 1024 * 1024).await?;
+        let next = st(&thread["nextPageToken"]);
+        ensure!(next.is_empty() || cursor["token"] != next);
+        (
+            arr(&thread["messages"]),
+            if next.is_empty() {
+                V::Null
+            } else {
+                json!({"token":next})
+            },
+        )
+    };
+    ensure!(ids.len() <= size);
+    let mut page = pages::Page {
+        rows: vec![],
+        next,
+        gaps: vec![],
+    };
+    for batch in ids.chunks(4) {
+        for result in join_all(batch.iter().map(|item| message(a, &t, st(&item["id"])))).await {
+            let parsed = result.and_then(|m| {
+                let labels = arr(&m["labelIds"]);
+                let sent = scope == "sent" || (scope != "inbox" && labels.contains(&json!("SENT")));
+                let mut r = row(acc, &m, sent, true)?;
+                r["folder"] = json!(if sent {
+                    "Sent"
+                } else if labels.contains(&json!("INBOX")) {
+                    "INBOX"
+                } else {
+                    scope
+                });
+                Ok(r)
+            });
+            match parsed {
+                Ok(m) => page.rows.push(m),
+                Err(_) => page.gaps.push("unavailable message".into()),
+            }
+        }
     }
+    page.rows
+        .sort_by_key(|r| std::cmp::Reverse(r["receivedAt"].as_u64()));
+    Ok(page)
+}
+pub(super) async fn full(a: &App, acc: &V, gid: &str, sent: bool, id: &str) -> Result<V> {
+    ensure!(message_id(acc, gid, sent) == id);
+    let t = token(a, acc).await?;
+    row(acc, &message(a, &t, gid).await?, sent, false)
 }
 pub(super) async fn incoming(a: &App, acc: &V, i: &Input, id: &str) -> Result<Response> {
     let gid = i.q("gmailId");

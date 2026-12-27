@@ -35,6 +35,9 @@ export const inboxPrompts = [
 ] as const;
 
 export const livePrompts = [
+  { name: "machines", label: "Machine stats", text: "Check live stats for my Mac and Linux server." },
+  { name: "tasks", label: "Open tasks", text: "Show my open tasks." },
+  { name: "services", label: "Service health", text: "Check my connected services." },
   { name: "plan", label: "Plan my day", text: "Help me plan my day. Start by asking about my priorities." },
   { name: "summarize", label: "Summarize text", text: "I will paste text next. Summarize it in three bullets." },
   { name: "server", label: "Server checklist", text: "Give me a checklist for maintaining a home server." },

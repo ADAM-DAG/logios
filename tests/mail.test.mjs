@@ -95,10 +95,35 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
           });
           return;
         }
+        let archive = false;
+        let unavailable = false;
         send("* OK IMAP4rev1 ready");
         lines.on("line", (line) => {
           const [tag, cmd] = line.split(" ");
           commands.push(cmd);
+          if (process.env.LOGIOS_ASK_MAIL) {
+            if (cmd==="LOGIN") unavailable=line.includes("b@example.org");
+            if (cmd==="LIST") send('* LIST (\\Archive) "/" "Archive"');
+            if (cmd==="EXAMINE") {
+              if (unavailable && line.includes("Archive") && commands.includes("simulateOffline"))
+                return send(tag+" NO unavailable");
+              archive=line.includes("Archive");
+            }
+            if (archive && cmd==="SEARCH") {
+              const [,first,last]=line.match(/SEARCH (\d+):(\d+)/);
+              const ids=Array.from({length:Number(last)-Number(first)+1},(_,i)=>Number(first)+i);
+              send("* SEARCH "+ids.filter(id=>!line.includes("Ancient")||id===2).join(" "));
+              return send(tag+" OK SEARCH done");
+            }
+            if (archive && (cmd==="FETCH"||cmd==="UID" && line.includes("FETCH"))) {
+              const list=line.split("FETCH ")[1].split(" ")[0].split(",");
+              for (const n of list) {
+                const mail="Subject: "+(n==="2"?"Ancient invoice":"Archive item "+n)+"\r\nFrom: Alex <alex@example.org>\r\nMessage-ID: <a"+n+"@example.org>\r\nContent-Type: text/plain\r\n\r\nReference "+n+"\r\n";
+                send("* "+n+" FETCH (UID "+n+" FLAGS () RFC822.SIZE "+mail.length+" BODY[]<0> {"+mail.length+"}\r\n"+mail+")");
+              }
+              return send(tag+" OK FETCH done");
+            }
+          }
           if (cmd === "LOGIN" && rejectFirstLogin) {
             rejectFirstLogin = false;
             return send(tag + " NO fixture unavailable");
@@ -119,7 +144,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
           }
           if (cmd === "EXAMINE" || cmd === "SELECT") {
             send("* FLAGS (\\Seen)");
-            send("* 1 EXISTS");
+            send(archive ? "* 69 EXISTS" : "* 1 EXISTS");
             send("* OK [UIDVALIDITY 13] valid");
           }
           if (cmd === "SEARCH") send("* SEARCH 1");

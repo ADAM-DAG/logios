@@ -258,6 +258,13 @@ export type ChatPart =
 export interface ChatMessage {
   mail?: {
     coverage?: string;
+    confirm?: boolean;
+    open?: "code" | "setup" | "services" | "home" | "machines" | "access" | "mail" | "alerts" | "schedule";
+    goal?: string;
+    gaps?: string[];
+    more?: boolean;
+    readMore?: boolean;
+    results?: {sent?: boolean; subject: string; from: string; folder: string}[];
     allow?: string;
     drafts?: {id: string; to: string; subject: string; preview?: string}[];
   };

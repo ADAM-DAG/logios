@@ -158,7 +158,7 @@ interface Actions {
 
   model: string;
   reviewDraftId?: string;
-  sendChat: (text: string, images?: string[], model?: string) => void;
+  sendChat: (text: string, images?: string[], model?: string, confirm?: boolean) => void;
   clearChat: () => void;
 
   /** Refresh the briefing with current mail and service status. */
@@ -466,7 +466,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   model: "",
-  sendChat: (text, images, model) => {
+  sendChat: (text, images, model, confirm) => {
     if (!get().live) return;
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -479,7 +479,7 @@ export const useStore = create<Store>((set, get) => ({
     const runId = `web-${uid()}${uid()}`;
     set((s) => ({ chat: s.chat.map((m) => (m.id === mine.id ? { ...m, runId } : m)) }));
     write(CHAT_KEY, get().chat.slice(-80));
-    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model, previous));
+    followHermes(runId, (onEvent) => streamChat(trimmed, runId, onEvent, images, model, previous, confirm));
   },
   clearChat: () => {
     chatEpoch += 1;
@@ -612,6 +612,7 @@ function followHermes(runId: string, run: (onEvent: (e: ChatEvent) => void) => P
     else if (e.type === "activity") patch((m) => ({ ...m, activity: e.label }));
     else if (e.type === "error") patch((m) => ({ ...withText(m, e.message), error: true }));
     else if (e.type === "state" || e.type === "done") {
+      if (e.done && e.mail) void get().refresh();
       // The whole reply so far: replaces what this page had, so a reconnect never doubles text.
       // A fresh reply with nothing yet keeps showing the dots.
       if (!find() && !e.text && !e.activity && !e.done) return;

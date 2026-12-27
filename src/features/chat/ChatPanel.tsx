@@ -1,7 +1,7 @@
 import { MailResult } from "./MailResult";
 import { PlanUsage } from "@/app/ChatGPTPlan";
 import { settings } from "@/lib/services";
-import { Square } from "lucide-react";
+import { Square, ShieldCheck, Activity as Pulse, ListTodo, Plug } from "lucide-react";
 import { AlertCircle, ArrowDown, Inbox, Mail, PenLine, RotateCw, SquarePen, Terminal, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -365,12 +365,12 @@ const SAMPLE: Suggestion[] = [
   { label: "How much is left?", text: prompts.limits, icon: Mail },
   { label: "New thread", text: prompts.thread, icon: PenLine, fill: true },
 ];
-const LIVE_ICONS = [Inbox, Mail, Terminal, PenLine];
+const LIVE_ICONS = [Pulse, ListTodo, Plug, PenLine, Mail, Terminal, PenLine];
 const LIVE: Suggestion[] = livePrompts.map((p, i) => ({ label: p.label, text: p.text, icon: LIVE_ICONS[i] }));
 
 const WITH_MAIL: Suggestion[] = [
   ...inboxPrompts.map((p, i) => ({...p, icon:[Inbox,Mail,PenLine][i]})),
-  ...LIVE,
+  ...LIVE.slice(0,3),
 ];
 
 function useSuggestions() {
@@ -438,10 +438,10 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
         {offline
           ? "The assistant is offline."
           : live
-            ? "What would you like to work on?"
+            ? "What can I help with?"
             : "Ask about mail, threads or limits."}
       </p>
-      <div className="-mx-2 mt-3 flex flex-col" role="list" aria-label="Start with">
+      <div className="mt-4 grid grid-cols-2 gap-2" role="list" aria-label="Start with">
         {items.map((c) => {
           const I = c.icon;
           return (
@@ -453,7 +453,7 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
               transition={spring.snappy}
               onClick={() => (c.fill ? onFill(c.text) : send(c.text))}
               data-starter={c.label}
-              className="group/s flex h-10 items-center gap-3 rounded-lg px-2 text-left text-sm text-t2 transition-colors duration-150 hover:bg-hover hover:text-t1 max-sm:h-11"
+              className="group/s flex h-12 items-center gap-2 border border-line bg-card rounded-xl px-3 text-left text-sm text-t1 transition-colors duration-150 hover:bg-card-hover max-sm:h-11"
             >
               <I
                 size={16}
@@ -461,7 +461,7 @@ function Empty({ onFill, offline }: { onFill: (text: string) => void; offline: b
                 className="shrink-0 text-t3 transition-colors duration-150 group-hover/s:text-t2"
                 aria-hidden
               />
-              <span className="min-w-0 flex-1 truncate">{live ? c.text : c.label}</span>
+              <span className="min-w-0 flex-1 truncate">{c.label}</span>
             </motion.button>
           );
         })}
@@ -674,6 +674,7 @@ export default function ChatPanel() {
           </AnimatePresence>
         </span>
         <div className="ml-auto flex items-center gap-0.5">
+          {live && <IconButton label="Chat access" onClick={() => window.dispatchEvent(new Event("logios:access"))}><ShieldCheck size={17} /></IconButton>}
           {(typing || streaming) && lastMine?.runId ? (
             <IconButton
               label="Stop reply"
@@ -833,7 +834,7 @@ export default function ChatPanel() {
         {(activeModel ? activeModel.startsWith("chatgpt:") : planChat) && (
           <div className="px-4 pb-2"><PlanUsage /></div>
         )}
-        {!empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
+        {!live && !empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
         <Composer
           ref={composer}
           phone={phone}

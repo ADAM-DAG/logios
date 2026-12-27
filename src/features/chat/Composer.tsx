@@ -58,6 +58,7 @@ export const Composer = forwardRef<
   const commands = live ? LIVE_COMMANDS : COMMANDS;
   const photo = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState("");
+  const fresh = useStore((s) => !s.chat.length);
   const missingModel = image ? !photoModel : needsModel;
   const audio = useRef<HTMLInputElement>(null);
   const [converting, setConverting] = useState(false);
@@ -201,7 +202,7 @@ export const Composer = forwardRef<
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
-      {live && connected && !image && (
+      {live && connected && !image && (fresh || /setup|install|connect/i.test(value)) && (
         <button type="button" className="mb-2 rounded-lg bg-card border border-line px-3 py-1.5 text-sm text-t1 hover:bg-card-hover" onClick={() => setup(value)}>
           {value.trim() ? "Use this for setup" : "Set up Logios with AI"}
         </button>
