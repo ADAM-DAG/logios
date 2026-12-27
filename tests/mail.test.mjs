@@ -40,6 +40,16 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
   );
   const commands = [];
   const deliveries = [];
+  const recipients = [];
+  const richMessage = [
+    "Subject: Test","From: Alex <alex@example.org>","To: a@example.org, colleague@example.org",
+    "Cc: team@example.org","Message-ID: <original@example.org>",
+    'Content-Type: multipart/mixed; boundary="sample"',"","--sample",
+    "Content-Type: text/html; charset=utf-8","",
+    '<p>Hello <strong>inbox</strong></p><img src="https://tracker.invalid/beacon"><script>window.unwanted=true</script>',
+    "--sample","Content-Type: application/octet-stream",'Content-Disposition: attachment; filename="numbers.bin"',
+    "Content-Transfer-Encoding: base64","","AAECA/8=","--sample--",""
+  ].join("\r\n");
   let nextUid = 42;
   let rejectFirstLogin = !!process.env.LOGIOS_MAIL_UI;
   const ports = new Map();
@@ -68,6 +78,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
             }
             const cmd = line.split(" ")[0];
             commands.push(cmd);
+            if(cmd==="RCPT") recipients.push(line);
             if (cmd === "EHLO") send("250-localhost\r\n250 AUTH PLAIN");
             else if (cmd === "AUTH") send("235 authenticated");
             else if (cmd === "MAIL" || cmd === "RCPT") send("250 OK");
@@ -99,7 +110,9 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
             send('* LIST (\\Sent) "/" "Sent"');
           }
           if (cmd === "UID" && process.env.LOGIOS_MAIL_DESK) {
-            if (line.includes("FETCH 42")) {
+            if (line.includes("FETCH 42") && line.includes("BODY.PEEK[]")) {
+              send('* 1 FETCH (UID 42 RFC822.SIZE '+richMessage.length+' BODY[]<0> {'+richMessage.length+'}\r\n'+richMessage+')');
+            } else if (line.includes("FETCH 42")) {
               const header="Subject: Test\r\nFrom: Alex <alex@example.org>\r\n\r\n";
               send('* 1 FETCH (UID 42 BODY[HEADER] {'+header.length+'}\r\n'+header+')');
             } else if (line.includes('MOVE 42 "Trash"')) commands.push("MOVE");
@@ -110,11 +123,11 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
             send("* OK [UIDVALIDITY 13] valid");
           }
           if (cmd === "FETCH") {
-            const mail =
+            const mail = process.env.LOGIOS_MAIL_DESK ? richMessage :
               "Subject: Test\r\nFrom: Alex <alex@example.org>\r\nMessage-ID: <original@example.org>\r\n" +
               (messages.shift() ?? "Content-Type: text/plain\r\n\r\nUpdated inbox\r\n");
             send(
-              '* 1 FETCH (UID ' + nextUid + ' FLAGS () ENVELOPE ("Wed, 10 Jun 2026 10:00:00 +0000" "Test" (("Alex" NIL "alex" "example.org")) NIL NIL NIL NIL NIL NIL NIL) BODY[]<0> {' +
+              '* 1 FETCH (UID ' + nextUid + ' FLAGS () RFC822.SIZE '+(process.env.LOGIOS_MAIL_DESK?richMessage.length+1:mail.length)+' ENVELOPE ("Wed, 10 Jun 2026 10:00:00 +0000" "Test" (("Alex" NIL "alex" "example.org")) NIL NIL NIL NIL NIL NIL NIL) BODY[]<0> {' +
                 mail.length +
                 "}\r\n" +
                 mail +
@@ -137,7 +150,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
   }
   if (process.env.LOGIOS_RUST_BINARY) {
     const { nativeMail } = await import("./fixtures/rust-mail.mjs");
-    return nativeMail(t, { dir, cert, ports, commands, deliveries, advance: () => nextUid++ });
+    return nativeMail(t, { dir, cert, ports, commands, deliveries, recipients, advance: () => nextUid++ });
   }
   // Keep the production TLS verification and mail clients, redirect only their sockets.
   const connect = tls.connect;

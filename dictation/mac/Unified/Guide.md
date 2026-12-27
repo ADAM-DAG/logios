@@ -114,7 +114,13 @@ Choose **Add another inbox**. Pick a different provider or reuse a previous serv
 
 Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
-Choose **All inboxes** for a combined view or one account to load earlier mail and provider Sent. Search covers loaded mail. Mail supports a single recipient and plain text. Drafts and sorting stay on the dashboard. No live attachment support yet.
+Choose **All inboxes** for a combined view or one account to load earlier mail and provider Sent. Search covers loaded mail. Drafts and sorting stay on the dashboard.
+
+- Use commas between addresses. Choose **Cc** or **Bcc** beside To. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
+- Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.
+- Choose **Attach files**, paste files or drop them into the message. Attach up to 20 files totaling 18 MiB. Provider limits may be lower. **Save draft** keeps files on this dashboard. Attachment contents stay out of Mail AI.
+- The Mac review shows every recipient including Bcc, file names and sizes, and the message text with link destinations. Use the Mac to approve formatted messages, multiple recipients and files. The trusted iPhone can still approve simple plain-text replies.
+- Select an incoming file to save it. For large mail choose **Load full message and attachments** first. Messages over 36 MiB including encoding need the provider’s app. The reader omits remote images, custom styling and scripts. Use **Show plain text** if the layout looks wrong.
 
 ## Choose AI tools
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
@@ -44,7 +45,11 @@ assert.match(link.hash,/^#ticket=[a-f0-9]{64}$/);
 try {
   const url = "http://127.0.0.1:" + server.address().port;
   mkdirSync(home, {mode:0o700});
+  const file = Buffer.from("Mail download check");
+  const hash = createHash("sha256").update(file).digest("hex");
+  writeFileSync(join(home, "mail-file-"+hash), file, {mode:0o600});
   writeFileSync(join(home, "settings.json"), JSON.stringify({
+    sentMail:[{id:"fixture",files:[{hash,name:"Fixture.txt",size:file.length}]}],
     plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
   }), {mode:0o600});
   // The actual packaged CLI must target only the checked alias. No network or Docker.

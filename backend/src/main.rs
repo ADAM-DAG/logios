@@ -295,6 +295,8 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     }
     let limit = if login {
         4096
+    } else if path == "/api/mail/compose" {
+        26 * 1024 * 1024
     } else if speech || matches!(path, "/api/transcribe" | "/api/chat") {
         18 * 1024 * 1024
     } else {

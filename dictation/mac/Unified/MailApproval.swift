@@ -46,32 +46,53 @@ final class MailApproval {
     }
   }
 
+  struct FileReview: Codable {
+    let name, hash: String
+    let size: UInt64
+  }
+
   struct Review: Codable {
     let action, id, account, mailbox, to, subject: String
-    let base, text, kind: String?
+    let base, text, kind, cc, bcc, formatting: String?
+    let files: [FileReview]?
     let uid, validity: UInt32?
     var at: Int64?
   }
 
   func confirm(_ input: String, machine: String) -> String? {
-    guard input.utf8.count < 180000,
+    guard input.utf8.count < 360000,
       var review = try? JSONDecoder().decode(Review.self, from: Data(input.utf8)),
       ["send","discard","trash"].contains(review.action),
-      [review.mailbox,review.to].allSatisfy({ !$0.contains(where: { $0.isNewline }) && $0.count <= 320 })
+      [review.mailbox, review.to, review.cc ?? "", review.bcc ?? ""].allSatisfy({
+        !$0.contains(where: { $0.isNewline }) && $0.utf8.count <= 16384
+      })
     else { return nil }
     let trash = review.action == "trash"
     let send = review.action == "send"
     let verb = trash ? "Move to Trash" : send ? "Send email" : "Discard draft"
     let alert = NSAlert()
     alert.messageText = verb + "?"
-    alert.informativeText = "\(machine)  ·  \(review.mailbox)\n" + (trash ? "From" : "To") + "  " + review.to
-    let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:400,height:200))
+    let files = review.files ?? []
+    var headers = [(trash ? "From" : "To") + "  " + review.to]
+    if let cc = review.cc, !cc.isEmpty { headers.append("Cc  " + cc) }
+    if let bcc = review.bcc, !bcc.isEmpty { headers.append("Bcc  " + bcc) }
+    let count = headers.reduce(0) { $0 + $1.split(separator: "@").count - 1 }
+    alert.informativeText = "\(machine)  ·  \(review.mailbox)"
+    if !trash {
+      alert.informativeText += "\n\(count) recipient\(count == 1 ? "" : "s")  ·  \(files.count) attachment\(files.count == 1 ? "" : "s")"
+    }
+    for file in files {
+      headers.append("📎  \(file.name)  ·  \(file.size) bytes")
+    }
+    let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:420,height:280))
     let text = NSTextView(frame: scroll.bounds)
     text.isEditable = false
     text.isRichText = false
     text.font = .systemFont(ofSize: 13)
     text.textContainerInset = NSSize(width:8,height:8)
-    text.string = review.subject + "\n\n" + (trash ? "This moves the message to the provider’s Trash." : review.text ?? "")
+    text.isVerticallyResizable = true
+    text.textContainer?.widthTracksTextView = true
+    text.string = headers.joined(separator: "\n") + "\n\n" + review.subject + "\n\n" + (trash ? "This moves the message to the provider’s Trash." : review.text ?? "")
     scroll.hasVerticalScroller = true
     scroll.documentView = text
     alert.accessoryView = scroll

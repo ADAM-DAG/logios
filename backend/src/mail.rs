@@ -1,4 +1,6 @@
 use super::*;
+#[path = "mail_content.rs"]
+mod content;
 use futures_util::TryStreamExt;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -108,7 +110,7 @@ async fn fetch(v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
     let end = folder.exists - offset;
     let range = format!("{}:{}", end.saturating_sub(24).max(1), end);
     let mut stream = session
-        .fetch(range, "(UID FLAGS BODY.PEEK[]<0.262144>)")
+        .fetch(range, "(UID FLAGS RFC822.SIZE BODY.PEEK[]<0.262144>)")
         .await?;
     while let Some(item) = stream.try_next().await? {
         let Some(uid) = item.uid else { continue };
@@ -151,7 +153,9 @@ async fn fetch(v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
         } else {
             "needs"
         };
-        rows.push(json!({
+        let n = item.body().map_or(0, |b| b.len());
+        let partial = item.size.map_or(n >= 262144, |len| len as usize > n);
+        let mut row = json!({
             "id": if sent { format!("sent-{}", &id[..32]) } else { id[..32].to_owned() },
             "uid":uid,"validity":folder.uid_validity,
             "unread":bucket=="needs",
@@ -167,7 +171,9 @@ async fn fetch(v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
             "state": "open",
             "mailbox": user,
             "project": "Personal",
-        }));
+        });
+        merge(&mut row, content::detail(&msg, partial, true));
+        rows.push(row);
         if rows.len() == 25 {
             break;
         }
@@ -367,6 +373,12 @@ async fn signed(a: &App, id: &str, v: &V) -> Result<Response> {
         if a.disk.read("trusted")? != device || authorize(draft, v, &der).is_err() {
             return fail(403, "Untrusted phone or stale draft");
         }
+        if content::needs_mac(draft) {
+            return fail(
+                409,
+                "Review this formatted or multi-recipient draft on your Mac.",
+            );
+        }
         let action = st(&v["action"]);
         let text = field(v, "body", st(&draft["text"])).to_string();
         let mut smtp = V::Null;
@@ -419,30 +431,28 @@ async fn deliver(
     prefix_reply: bool,
 ) -> Result<Response> {
     let subject = st(&draft["subject"]).replace(['\r', '\n'], " ");
-    let mut mail = Message::builder()
-        .from(st(&smtp["from"]).parse()?)
-        .to(st(&draft["to"]).parse()?)
-        .subject(
-            if !prefix_reply || draft["kind"] == "new" || subject.to_lowercase().starts_with("re:")
-            {
-                subject
-            } else {
-                format!("Re: {subject}")
-            },
-        );
+    let mut mail = Message::builder().from(st(&smtp["from"]).parse()?).subject(
+        if !prefix_reply || draft["kind"] == "new" || subject.to_lowercase().starts_with("re:") {
+            subject
+        } else {
+            format!("Re: {subject}")
+        },
+    );
     if let Some(mid) = draft["inReplyTo"]
         .as_str()
         .filter(|m| matches_re(r"^<[^<>\s@]+@[^<>\s@]+>$", m))
     {
         mail = mail.in_reply_to(mid.to_owned()).references(mid.to_owned())
     }
-    transport(&smtp)?.send(mail.body(text.clone())?).await.map_err(|_| Problem(502, "Couldn’t confirm delivery. Check Sent before retrying. Reopen the saved draft to try again.".into()))?;
-    a.edit(|d| {
+    let message = content::build(a, mail, &draft, text.clone())?;
+    transport(&smtp)?.send(message).await.map_err(|_| Problem(502, "Couldn’t confirm delivery. Check Sent before retrying. Reopen the saved draft to try again.".into()))?;
+    let expired = a.edit(|d| {
         let mut sent = arr(&d["sentMail"]).to_vec();
         let mut copy = draft.clone();
         merge(&mut copy, json!({"id":uid(),"at":now(),"text":text}));
         remove(&mut copy, "base");
         sent.insert(0, copy);
+        let expired = sent.get(100).cloned().unwrap_or_default();
         sent.truncate(100);
         d["sentMail"] = json!(sent);
         if draft["historyId"].is_string() {
@@ -459,14 +469,23 @@ async fn deliver(
             }
             remove(&mut d["drafts"], id)
         }
-        Ok(())
+        Ok(expired)
     })?;
+    content::prune(a, &expired);
     ok()
 }
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     match (i.method.as_str(), p) {
         ("GET", ["mail", "workspace"]) => workspace(a, i).await,
+        ("GET", ["mail", "files", id, index]) => content::saved(a, id, index),
+        ("GET", ["mail", "content", account_id, id]) => {
+            tokio::time::timeout(
+                Duration::from_secs(60),
+                content::incoming(a, i, account_id, id),
+            )
+            .await?
+        }
         ("POST", ["mail", "compose"]) => compose(a, v),
         ("POST", ["mail", "label"]) => {
             let id = st(&v["id"]);
@@ -557,6 +576,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                     ensure!(!st(&v["body"]).trim().is_empty());
                     let draft = reply_draft(&m, st(&v["body"]), "app");
                     a.edit(|d| {
+                        if content::needs_mac(&d["drafts"][*id]) {
+                            return fail(
+                                409,
+                                "Open this draft from Drafts to keep formatting and attachments.",
+                            );
+                        }
                         d["drafts"][*id] = draft.clone();
                         Ok(())
                     })?;
@@ -667,37 +692,82 @@ fn reply_draft(m: &V, text: &str, by: &str) -> V {
     draft
 }
 fn compose(a: &App, v: &V) -> Result<Response> {
-    let to = st(&v["to"]).trim();
+    let [to, cc, bcc] = content::recipients(v)?;
     let subject = st(&v["subject"]);
-    let text = st(&v["text"]);
+    let (text, html) = content::format_body(v)?;
     ensure!(
-        to.len() <= 320
+        to.len() <= 16384
             && !to.contains(['\n', '\r'])
             && subject.len() <= 998
             && !subject.contains(['\r', '\n'])
             && text.len() <= 64000
     );
-    let draft=a.edit(|d|{
-        let account=account(d,st(&v["account"]))?;
-        let mut draft=if let Some(id)=v["id"].as_str(){
-            let old=&d["drafts"][id];
-            if !old["base"].is_string() || old["base"]!=v["base"] || old["account"]!=v["account"] || !old["historyId"].is_null(){
-                return fail(409,"Draft changed. Reopen it before saving.");
+    let (draft, old) = a.edit(|d| {
+        let account = account(d, st(&v["account"]))?;
+        let mut draft = if let Some(id) = v["id"].as_str() {
+            let old = &d["drafts"][id];
+            if !old["base"].is_string()
+                || old["base"] != v["base"]
+                || old["account"] != v["account"]
+                || !old["historyId"].is_null()
+            {
+                return fail(409, "Draft changed. Reopen it before saving.");
+            }
+            if content::needs_mac(old)
+                && (!v["files"].is_array()
+                    || ["cc", "bcc", "doc"]
+                        .iter()
+                        .any(|k| !old[*k].is_null() && v.get(*k).is_none()))
+            {
+                return fail(
+                    409,
+                    "Update Logios to edit this draft without losing files or recipients.",
+                );
             }
             old.clone()
-        }else if let Some(id)=v["replyTo"].as_str(){
-            ensure!(hex_id(id,32));
-            if !d["drafts"][id].is_null(){return fail(409,"This message already has a draft. Open it from Drafts.");}
-            let mut item=json!({"id":id,"kind":"reply","conversation":id,"account":v["account"],"mailbox":account["user"],"project":account["label"]});
-            if matches_re(r"^<[^<>\s@]+@[^<>\s@]+>$",st(&v["messageId"])) {item["inReplyTo"]=v["messageId"].clone();}
+        } else {
+            let reply = v["replyTo"].as_str();
+            let id = match reply {
+                Some(id) => {
+                    ensure!(hex_id(id, 32));
+                    if !d["drafts"][id].is_null() {
+                        return fail(
+                            409,
+                            "This message already has a draft. Open it from Drafts.",
+                        );
+                    }
+                    id.to_owned()
+                }
+                None => random()[..32].to_owned(),
+            };
+            let mut item = json!({
+                "id":id, "kind":if reply.is_some(){"reply"}else{"new"},
+                "account":v["account"], "mailbox":account["user"], "project":account["label"]
+            });
+            if reply.is_some() {
+                item["conversation"] = json!(id);
+                if matches_re(r"^<[^<>\s@]+@[^<>\s@]+>$", st(&v["messageId"])) {
+                    item["inReplyTo"] = v["messageId"].clone();
+                }
+            }
             item
-        }else{
-            json!({"id":random()[..32].to_owned(),"kind":"new","account":v["account"],"mailbox":account["user"],"project":account["label"]})
         };
-        merge(&mut draft,json!({"to":to,"subject":subject,"text":text,"base":random(),"by":"app","at":now()}));
-        d["drafts"][st(&draft["id"])]=draft.clone();
-        Ok(draft)
+        let old = draft.clone();
+        let files = content::save_files(a, v, &old)?;
+        let formatting = html.as_str().map(hash);
+        let doc = if html.is_null() { &V::Null } else { &v["doc"] };
+        merge(
+            &mut draft,
+            json!({
+                "to":to, "cc":cc, "bcc":bcc, "files":files, "doc":doc, "html":html,
+                "formatting":formatting, "subject":subject, "text":text, "base":random(),
+                "by":"app", "at":now()
+            }),
+        );
+        d["drafts"][st(&draft["id"])] = draft.clone();
+        Ok((draft, old))
     })?;
+    content::prune(a, &old);
     reply(json!({"draft":draft}))
 }
 
@@ -785,7 +855,17 @@ async fn approve(a: &App, i: &Input) -> Result<Response> {
         if !draft["base"].is_string()
             || !draft["historyId"].is_null()
             || [
-                "base", "account", "to", "subject", "text", "mailbox", "kind",
+                "base",
+                "account",
+                "to",
+                "cc",
+                "bcc",
+                "files",
+                "formatting",
+                "subject",
+                "text",
+                "mailbox",
+                "kind",
             ]
             .iter()
             .any(|k| draft[*k] != v[*k])
@@ -794,18 +874,20 @@ async fn approve(a: &App, i: &Input) -> Result<Response> {
         }
         if action == "discard" {
             remove(&mut d["drafts"], id);
+            return Ok(draft);
         } else {
             ensure!(
                 account(d, account_id)? == acc
                     && acc["smtp"].is_object()
-                    && valid(st(&draft["to"]))
-                    && !st(&draft["text"]).trim().is_empty()
+                    && content::recipients(&draft)?.iter().any(|s| !s.is_empty())
+                    && (!st(&draft["text"]).trim().is_empty() || !arr(&draft["files"]).is_empty())
             );
             d["drafts"][id]["base"] = json!(random());
         }
         Ok(d["drafts"][id].clone())
     })?;
     if action == "discard" {
+        content::prune(a, &draft);
         return ok();
     }
     deliver(

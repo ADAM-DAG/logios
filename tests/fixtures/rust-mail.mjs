@@ -7,7 +7,7 @@ import { randomUUID, generateKeyPairSync, createHash, sign, X509Certificate } fr
 import { simpleParser } from "mailparser";
 import assert from "node:assert/strict";
 
-export async function nativeMail(t, { dir, cert, ports, commands, deliveries, advance }) {
+export async function nativeMail(t, { dir, cert, ports, commands, deliveries, recipients, advance }) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const PORT = String(socket.address().port);
@@ -49,7 +49,7 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries, ad
     assert.equal(response.status, 200, "Connect both TLS services");
   }
   if (process.env.LOGIOS_MAIL_DESK) {
-    await mailDesk(base,run,call,commands,deliveries,fixture,advance);
+    await mailDesk(base,run,call,commands,deliveries,fixture,advance,recipients);
     return;
   }
   const duplicate = { host, user: "a@example.org", secret: randomUUID() };
@@ -179,7 +179,7 @@ async function inboxSetup(base, run, host, call) {
   } finally {await browser.close()}
 }
 
-async function mailDesk(base,run,call,commands,deliveries,fixture,advance){
+async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipients){
   const {chromium}=await import("playwright-core");
   const {calls,mode,gateway}=fixture;
   const browser=await chromium.launch({channel:"chrome"});
@@ -216,7 +216,17 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance){
     };
     await page.locator("[data-splash]").waitFor({state:"detached"});
     await page.locator("header nav").getByText(/^Mail/).first().click();
-    await page.getByText("Hello inbox",{exact:true}).first().waitFor();
+    await page.locator("article strong").getByText("inbox").waitFor();
+    assert.equal(await page.locator("article img, article script").count(),0);
+    await click("Load full message and attachments");
+    const received=page.getByRole("link",{name:/numbers.bin/});
+    const href=await received.getAttribute("href");
+    const incoming=await page.request.get(new URL(href,base).href);
+    assert.deepEqual(await incoming.body(),Buffer.from([0,1,2,3,255]));
+    assert.equal((await page.request.get(new URL(href.replace("validity=13","validity=14"),base).href)).ok(),false);
+    await click("Reply all");
+    assert.equal(await page.getByLabel("Cc",{exact:true}).inputValue(),"colleague@example.org, team@example.org");
+    await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
     await shot("inbox");
     await click("Mail AI");
     page.once("dialog", dialog=>dialog.accept());
@@ -263,6 +273,53 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance){
     assert.equal(deliveries.length,0);
     assert.equal(await submit(proof),409);
     await page.getByLabel("Subject",{exact:true}).fill("New reply title");
+    await page.getByLabel("To",{exact:true}).fill("alex@example.org, pat@example.org");
+    await click("Cc");
+    await page.getByLabel("Cc",{exact:true}).fill("copy@example.org");
+    await click("Bcc");
+    await page.getByLabel("Bcc",{exact:true}).fill("private@example.org");
+    const body=page.getByLabel("Message",{exact:true});
+    await body.click();
+    await body.press("Meta+a");
+    await page.keyboard.insertText("Agenda for Friday");
+    await body.selectText();
+    await click("Bold");
+    await body.locator("strong").waitFor();
+    await body.press("End");
+    await body.press("Enter");
+    await body.press("Meta+b");
+    await body.pressSequentially("Please review the attached notes.");
+    await body.press("Enter");
+    await click("Insert link");
+    await page.getByLabel("Link address").fill("https://example.org/agenda");
+    await click("Apply");
+    await body.locator("a").waitFor();
+    await page.locator('input[type=file][multiple]').last().setInputFiles([
+      {name:"Notes.txt",mimeType:"text/plain",buffer:Buffer.from("Confidential notes")},
+      {name:"data.bin",mimeType:"application/octet-stream",buffer:Buffer.from([0,255,1,2])},
+      {name:"extra.txt",mimeType:"text/plain",buffer:Buffer.from("Extra")}
+    ]);
+    await click("Remove extra.txt");
+    await shot("compose");
+    await page.setViewportSize({width:390,height:844});
+    await shot("compose-phone");
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:1100,height:760});
+    await click("Save draft");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    const edited=(await workspace()).drafts[0];
+    assert.equal(edited.files.length,2);
+    assert.equal(edited.files[0].data,undefined);
+    assert.equal((await page.request.get(base+"mail/files/"+edited.id+"/0")).status(),200);
+    assert.match(edited.html,/<strong>Agenda for Friday<\/strong>/);
+    assert(edited.html.includes('href="https://example.org/agenda"'));
+    for(const change of [{cc:""},{bcc:""},{files:[]},{formatting:"other"}]){
+      assert.equal(await submit(approval({...edited,...change,action:"send"})),409);
+    }
+    assert.equal(deliveries.length,0);
+    await click("Open draft");
+    await page.getByText("Notes.txt",{exact:true}).last().waitFor();
+    await body.locator("strong").waitFor();
     let approved;
     page.once("dialog",async dialog=>{
       approved=approval(JSON.parse(dialog.defaultValue()));
@@ -271,7 +328,20 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance){
     await click("Review & send");
     await page.getByRole("dialog").waitFor({state:"hidden"});
     assert.equal(deliveries.length,1);
-    assert.equal((await simpleParser(deliveries[0])).subject,"New reply title");
+    const sent=await simpleParser(deliveries[0]);
+    assert.equal(sent.subject,"New reply title");
+    assert.deepEqual(sent.to.value.map(m=>m.address),["alex@example.org","pat@example.org"]);
+    assert.equal(sent.cc.value[0].address,"copy@example.org");
+    assert.equal(sent.bcc,undefined);
+    assert.equal(recipients.length,4);
+    assert(recipients.some(r=>r.includes("private@example.org")));
+    assert(!deliveries[0].includes("private@example.org"));
+    assert.match(sent.html,/<strong>Agenda for Friday/);
+    assert.match(sent.text,/Please review/);
+    assert.equal(sent.attachments.length,2);
+    assert.equal(sent.attachments[0].filename,"Notes.txt");
+    assert.equal(sent.attachments[0].content.toString(),"Confidential notes");
+    assert.deepEqual(sent.attachments[1].content,Buffer.from([0,255,1,2]));
     assert.equal(await submit(approved),409);
     assert.equal((await workspace()).sent.length,1);
     await click("Compose");

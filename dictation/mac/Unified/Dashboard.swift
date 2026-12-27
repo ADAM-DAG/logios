@@ -196,6 +196,8 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
     -> WKNavigationActionPolicy
   {
     guard let url = action.request.url, child?.isRunning == true else { return .cancel }
+    if action.shouldPerformDownload, Self.isMailDownload(url), action.targetFrame?.isMainFrame == true,
+      Self.isDashboard(url, port: webView === web ? port : stackPort) { return .download }
     if webView === stackView {
       if Self.isDashboard(url, port: stackPort), action.targetFrame?.isMainFrame == true {
         return .allow
@@ -217,6 +219,42 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
       NSWorkspace.shared.open(url)
     }
     return .cancel
+  }
+
+  func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse) async
+    -> WKNavigationResponsePolicy
+  {
+    guard let url = response.response.url, response.isForMainFrame,
+      view === web || view === stackView,
+      Self.isDashboard(url, port: view === web ? port : stackPort)
+    else { return response.isForMainFrame ? .cancel : .allow }
+    if Self.isMailDownload(url) {
+      guard let http = response.response as? HTTPURLResponse, http.statusCode == 200,
+        http.value(forHTTPHeaderField: "Content-Disposition")?.hasPrefix("attachment;") == true
+      else {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t download the attachment"
+        alert.informativeText = "Refresh Mail and check that the message is still available."
+        if let window { alert.beginSheetModal(for: window, completionHandler: nil) }
+        return .cancel
+      }
+      return .download
+    }
+    return .allow
+  }
+
+  static func isMailDownload(_ url: URL) -> Bool {
+    url.path.hasPrefix("/api/mail/files/") || url.path.hasPrefix("/api/history/files/") ||
+      (url.path.hasPrefix("/api/mail/content/") &&
+       URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "file" }) == true)
+  }
+
+  func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+    download.delegate = self
+  }
+
+  func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+    download.delegate = self
   }
 
   func webView(
@@ -436,5 +474,34 @@ private final class MachineButton: NSButton {
       image.draw(in: NSRect(x: start - 21, y: 9, width: 15, height: 14))
     }
     label.draw(in: NSRect(x: start, y: 8, width: width, height: 16))
+  }
+}
+
+extension Dashboard: WKDownloadDelegate {
+  func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+    suggestedFilename: String) async -> URL?
+  {
+    guard let url = response.url, Self.isMailDownload(url),
+      Self.isDashboard(url, port: port) || Self.isDashboard(url, port: stackPort),
+      let http = response as? HTTPURLResponse, http.statusCode == 200,
+      http.value(forHTTPHeaderField: "Content-Disposition")?.hasPrefix("attachment;") == true
+    else { return nil }
+    #if LOGIOS_TEST
+    guard url.path == "/api/mail/files/fixture/0", suggestedFilename == "Fixture.txt" else { return nil }
+    return companion.home.appendingPathComponent("download-check.txt")
+    #else
+    let save = NSSavePanel()
+    save.nameFieldStringValue = (suggestedFilename as NSString).lastPathComponent
+    save.isExtensionHidden = false
+    return save.runModal() == .OK ? save.url : nil
+    #endif
+  }
+
+  func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
+    guard let window, (error as NSError).code != NSURLErrorCancelled else { return }
+    let alert = NSAlert()
+    alert.messageText = "Couldn’t save the attachment"
+    alert.informativeText = "Choose a new file name and check your connection."
+    alert.beginSheetModal(for: window)
   }
 }

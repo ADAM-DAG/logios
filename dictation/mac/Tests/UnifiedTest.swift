@@ -100,9 +100,15 @@ struct UnifiedTest {
       let result = try await dashboard.web?.callAsyncJavaScript("""
         const review = prompt("Logios Mail", JSON.stringify({
           action:"discard", id:"a".repeat(32), account:"b".repeat(20), mailbox:"fixture@example.org",
-          to:"example@example.org", subject:"Test", text:"Test", kind:"new", base:"fixture"
+          to:"example@example.org, person@example.net", cc:"copy@example.org", bcc:"hidden@example.net",
+          subject:"Test", text:"Test", kind:"new", base:"fixture", formatting:"c".repeat(64),
+          files:[{name:"notes.pdf",size:42,hash:"d".repeat(64)}]
         }));
         if (!review) return 0;
+        const chosen = JSON.parse(JSON.parse(review).payload);
+        if (chosen.bcc !== "hidden@example.net" || chosen.cc !== "copy@example.org" ||
+            chosen.files[0].name !== "notes.pdf" || chosen.files[0].size !== 42 ||
+            chosen.formatting !== "c".repeat(64)) return -1;
         return (await fetch("/api/mail/approve", {method:"POST", headers:{"Content-Type":"application/json"}, body:review})).status;
         """, arguments: [:], in: nil, contentWorld: .page)
       guard result as? Int == (cancel ? 0 : 409) else { throw AppFailure.generationFailed }
@@ -110,6 +116,23 @@ struct UnifiedTest {
     try await reviewFixture(cancel: true)
     try await reviewFixture(cancel: false)
     print("Native mail review cancelled, signed and verified against an empty fixture.")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      (() => {
+        const a = document.createElement('a');
+        a.href = '/api/mail/files/fixture/0';
+        a.download = 'Fixture.txt';
+        document.body.appendChild(a);
+        a.click(); a.remove();
+      })()
+      """)
+    let downloaded = helper.home.appendingPathComponent("download-check.txt")
+    for _ in 0..<60 {
+      if FileManager.default.fileExists(atPath: downloaded.path) { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    guard try String(contentsOf: downloaded, encoding: .utf8) == "Mail download check"
+    else { throw AppFailure.generationFailed }
+    print("WebKit attachment download matched the saved file.")
     func snapshot(_ name: String) async throws {
       guard let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
         let web = dashboard.web else { return }

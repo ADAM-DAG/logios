@@ -1,3 +1,6 @@
+import { MailEditor, Recipients, recipientsOK, upload } from "./MailEditor";
+import { Body, replyOthers, type MailContent } from "./MailContent";
+import type { JSONContent } from "@tiptap/react";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -24,7 +27,7 @@ import type { AI } from "@/app/Models";
 import type { Mailbox } from "@/app/MailboxSettings";
 
 type Box = Mailbox & { auto: boolean; last?: string };
-type Row = {
+type Row = MailContent & {
   id: string;
   account: string;
   mailbox: string;
@@ -40,7 +43,9 @@ type Row = {
   uid: number;
   validity: number;
 };
-type Draft = {
+export type Draft = MailContent & {
+  doc?: JSONContent;
+  formatting?: string;
   id?: string;
   account: string;
   mailbox?: string;
@@ -98,7 +103,21 @@ async function approve(
           uid: item.uid,
           validity: item.validity,
         }
-      : { ...item, action };
+      : {
+          action,
+          id: item.id,
+          base: item.base,
+          kind: item.kind,
+          account: item.account,
+          mailbox: item.mailbox,
+          to: item.to,
+          cc: item.cc,
+          bcc: item.bcc,
+          subject: item.subject,
+          text: item.text,
+          files: item.files,
+          formatting: item.formatting,
+        };
   const consent = window.prompt("Logios Mail", JSON.stringify(payload));
   if (!consent) return false;
   await post("/api/mail/approve", JSON.parse(consent));
@@ -228,7 +247,18 @@ export function MailDesk({
     })),
   ]
     .filter((m) =>
-      [m.title, m.from, m.address, m.body, m.account]
+      [
+        m.title,
+        m.from,
+        m.address,
+        m.body,
+        m.account,
+        m.row?.to,
+        m.draft?.cc,
+        m.draft?.bcc,
+        m.row?.cc,
+        ...((m.row ?? m.draft)?.files ?? []).map((f) => f.name),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -236,6 +266,7 @@ export function MailDesk({
     .sort((a, b) => b.at - a.at);
   const active = all.find((m) => m.id === selected) ?? all[0];
   const row = active?.row;
+  const others = row ? replyOthers(row) : "";
   const saved = showDrafts
     ? active?.draft
     : drafts.find((d) => d.id === row?.id);
@@ -568,12 +599,28 @@ export function MailDesk({
                   {active.from}
                 </p>
                 <p className="text-sm text-t2 mb-6 break-all">
-                  {active.address !== active.from && active.address + " · "}
+                  {active.address !== active.from &&
+                    active.address + (active.at ? " · " : "")}
                   {date(active.at)}
                 </p>
-                <div className="whitespace-pre-wrap break-words leading-relaxed">
-                  {active.body}
-                </div>
+                <Body
+                  item={row ?? active.draft!}
+                  plain={active.body}
+                  source={
+                    row
+                      ? "/api/mail/content/" +
+                        row.account +
+                        "/" +
+                        row.id +
+                        "?" +
+                        new URLSearchParams({
+                          uid: String(row.uid),
+                          validity: String(row.validity),
+                          folder: isSent ? "sent" : "inbox",
+                        })
+                      : undefined
+                  }
+                />
                 {!isSent && (
                   <div className="mt-8 border-t border-line pt-5 flex flex-wrap gap-2">
                     {saved ? (
@@ -603,7 +650,7 @@ export function MailDesk({
                               compose({
                                 kind: "reply",
                                 account: row.account,
-                                to: row.address,
+                                to: row.reply || row.address,
                                 subject: subject(row.subject),
                                 replyTo: row.id,
                                 messageId: row.messageId,
@@ -614,6 +661,25 @@ export function MailDesk({
                             <Reply size={15} />
                             Reply
                           </Button>
+                          {others && (
+                            <Button
+                              size="md"
+                              onClick={() =>
+                                compose({
+                                  kind: "reply",
+                                  account: row.account,
+                                  to: row.reply || row.address,
+                                  cc: others,
+                                  subject: subject(row.subject),
+                                  replyTo: row.id,
+                                  messageId: row.messageId,
+                                  text: "",
+                                })
+                              }
+                            >
+                              Reply all
+                            </Button>
+                          )}
                           {model && rows.some((r) => r.id === row.id) && (
                             <Button
                               size="md"
@@ -627,7 +693,7 @@ export function MailDesk({
                                   compose({
                                     kind: "reply",
                                     account: row.account,
-                                    to: row.address,
+                                    to: row.reply || row.address,
                                     subject: subject(row.subject),
                                     replyTo: row.id,
                                     messageId: row.messageId,
@@ -709,7 +775,20 @@ function Composer({
     try {
       let current = saved;
       if (action !== "discard" && (!saved.id || dirty || action === "send")) {
-        const result = await post<{ draft: Draft }>("/api/mail/compose", d);
+        const result = await post<{ draft: Draft }>("/api/mail/compose", {
+          id: d.id,
+          account: d.account,
+          base: d.base,
+          to: d.to,
+          cc: d.cc,
+          bcc: d.bcc,
+          replyTo: d.replyTo,
+          messageId: d.messageId,
+          subject: d.subject,
+          doc: d.doc,
+          text: d.text,
+          files: await Promise.all((d.files ?? []).map(upload)),
+        });
         current = result.draft;
         remember(current);
         edit(current);
@@ -737,74 +816,7 @@ function Composer({
       onOpenChange={(v) => {
         if (!v) dismiss();
       }}
-    >
-      <div className="p-5 grid gap-4 grid-cols-1">
-        <label className="grid gap-1 text-sm text-t2">
-          From
-          <select
-            className={field}
-            disabled={busy || !!d.id || !!d.replyTo}
-            value={d.account}
-            onChange={(e) => edit({ ...d, account: e.target.value })}
-          >
-            {data.boxes.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.user}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm text-t2">
-          To
-          <input
-            disabled={busy}
-            className={field}
-            type="email"
-            placeholder="name@example.com"
-            value={d.to}
-            onChange={(e) => edit({ ...d, to: e.target.value })}
-          />
-        </label>
-        <label className="grid gap-1 text-sm text-t2">
-          Subject
-          <input
-            disabled={busy}
-            className={field}
-            value={d.subject}
-            onChange={(e) => edit({ ...d, subject: e.target.value })}
-          />
-        </label>
-        <textarea
-          disabled={busy}
-          aria-label="Message"
-          placeholder="Write your message…"
-          rows={10}
-          className={field + " leading-relaxed"}
-          value={d.text}
-          onChange={(e) => edit({ ...d, text: e.target.value })}
-        />
-        {!box?.sending ? (
-          <button
-            className="text-sm text-left text-warn"
-            onClick={() => settings("mail")}
-          >
-            Set up outgoing mail for this inbox in Settings ↗
-          </button>
-        ) : !data.mac ? (
-          <p className="text-sm text-t2">
-            Open this dashboard in Logios for Mac to send or discard drafts.
-          </p>
-        ) : (
-          <p className="text-sm text-t2 flex gap-2">
-            <ShieldCheck size={17} />
-            Your Mac will ask for approval before sending.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-warn">
-            {error}
-          </p>
-        )}
+      footer={
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             size="md"
@@ -813,8 +825,8 @@ function Composer({
               busy ||
               !data.mac ||
               !box?.sending ||
-              !d.text.trim() ||
-              !/^\S+@\S+$/.test(d.to.trim())
+              (!d.text.trim() && !d.files?.length) ||
+              !recipientsOK(d)
             }
             onClick={() => void finish("send")}
           >
@@ -823,7 +835,15 @@ function Composer({
           </Button>
           <Button
             size="md"
-            disabled={busy || (!d.text.trim() && !d.subject && !d.to)}
+            disabled={
+              busy ||
+              (!d.text.trim() &&
+                !d.subject &&
+                !d.to &&
+                !d.files?.length &&
+                !d.cc &&
+                !d.bcc)
+            }
             onClick={() => void finish("save")}
           >
             Save draft
@@ -839,6 +859,68 @@ function Composer({
             </IconButton>
           )}
         </div>
+      }
+    >
+      <div className="px-5 pt-1 pb-5 min-w-0">
+        <label className="flex items-center gap-2 min-h-11 border-b border-line">
+          <span className="text-sm text-t2 w-11">From</span>
+          <select
+            className="min-w-0 truncate py-2 text-base"
+            disabled={busy || !!d.id || !!d.replyTo}
+            value={d.account}
+            onChange={(e) => edit({ ...d, account: e.target.value })}
+          >
+            {data.boxes.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.user}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Recipients d={d} edit={edit} disabled={busy} />
+        <input
+          aria-label="Subject"
+          placeholder="Subject"
+          className="min-w-0 w-full py-3 text-lg font-medium outline-none border-b border-line"
+          disabled={busy}
+          value={d.subject}
+          onChange={(e) => edit({ ...d, subject: e.target.value })}
+        />
+        <MailEditor
+          d={d}
+          busy={busy}
+          edit={(patch) => edit((prev) => ({ ...prev, ...patch }))}
+          warn={warn}
+        />
+        <div className="mt-4 grid gap-2">
+          {(d.to || d.cc || d.bcc) && !recipientsOK(d) && (
+            <p className="text-warn text-sm">
+              Check for invalid or duplicate addresses. Use up to 50 recipients.
+            </p>
+          )}
+          {!box?.sending ? (
+            <button
+              className="text-sm text-left text-warn"
+              onClick={() => settings("mail")}
+            >
+              Set up outgoing mail for this inbox in Settings ↗
+            </button>
+          ) : !data.mac ? (
+            <p className="text-sm text-t2">
+              Open this dashboard in Logios for Mac to send or discard drafts.
+            </p>
+          ) : (
+            <p className="text-sm text-t2 flex gap-2">
+              <ShieldCheck size={17} />
+              Your Mac will ask for approval before sending.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-warn">
+              {error}
+            </p>
+          )}
+        </div>{" "}
       </div>
     </Sheet>
   );
