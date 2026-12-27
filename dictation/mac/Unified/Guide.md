@@ -5,7 +5,7 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Open the **Mac Beta 43 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
+2. Open the **Mac Beta 44 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.
@@ -181,14 +181,20 @@ Apple Intelligence is the default. To use your own AI, connect Ollama, an OpenAI
 
 ## Dictation
 
-Open the dashboard you want to test, then choose **Settings → Dictation**. The first two rows show your shortcut and where your recordings go. Click the shortcut to change it.
+Open **Settings → Dictation** to change your shortcut and choose where recordings go. Choose **Test Fn**, hold Fn alone, then release it. Choose **End Test** to resume dictation. The microphone stays off during this test.
 
-Choose **Test dictation** to send a generated phrase to the selected dashboard and compare its transcript with the original. This leaves your microphone off. **Use for Mac dictation…** asks you to confirm the destination before sending any recordings. With server Whisper selected, keep that server connected. The shortcut stops working if the connection drops.
+- **Cohere on paired server** sends recordings to the separately paired Logios Dictation server. **Check Again** checks the connection. **Test dictation** sends a generated phrase to the selected model and shows what came back.
+- **Cohere + Mac fallback** tries the same server first. If it fails, local Whisper can transcribe the recording. The test shows which engine responded.
+- **Whisper on This Mac** keeps recordings on the Mac and works offline once installed.
+- **Mac dashboard provider** sends audio to the address you confirmed from the Mac dashboard. That provider can be remote. Select it again to confirm a new address.
+- **Whisper on [server name]** uses built-in Whisper through that server’s private dashboard connection. Keep the dashboard connected.
+
+**Test dictation** checks the engine chosen for your shortcut. When the dashboard uses a different engine, **Test dashboard** sends a generated phrase to the open dashboard’s speech service. This checks that service even if your shortcut uses a different engine. **Use for Mac dictation…** asks you to confirm the destination before sending any recordings.
 
 To transcribe on your Mac, choose **Whisper on This Mac**. Expand **Set up local Whisper**, install whisper-cli with `brew install whisper-cpp`, download a compatible Whisper model and select its .bin file with **Choose Model…**. The default location is ~/.cache/whisper/ggml-small.bin. These are separate downloads. Apple Intelligence handles writing assistance.
 
-1. Open **Settings → Permissions**. Microphone allows recording. Accessibility allows automatic paste and reading selected text for proofreading. Without automatic paste, use ⌘V. For Fn, allow Input Monitoring if Accessibility hasn’t already enabled it. Check the copy in Applications, restart if macOS asks and choose **Check Again**.
+1. Open **Settings → Permissions**. Microphone allows recording. Accessibility allows automatic paste and reading selected text for proofreading. Without automatic paste, use ⌘V. Fn works without Input Monitoring or Accessibility. Check the copy in Applications, restart if macOS asks and choose **Check Again**.
 2. Tap **Control-Shift-Space** once to start dictating and again to finish. You can also hold the combination while speaking, or choose **Start Dictation** in the menu bar. Escape cancels a recording.
 3. With **Hold Fn to dictate** on, hold Fn alone and release to finish. If it opens emoji, set the globe key action to **Do Nothing** in macOS Keyboard settings. Check the Wispr Flow option in **Shortcuts** if Fn is paused.
 
-For **Service on This Mac**, connect Dictation in dashboard settings and confirm the address in the Mac menu. Each recording goes to this provider until you change the mode. Re-select the service after changing its address. The two paired server modes use the existing Logios Dictation pairing and certificate. Choose **Whisper on This Mac** to keep recordings local. The dictionary and pairing are shared with Logios Dictation. Audio sample storage is opt-in.
+The dictionary, pairing and certificate are shared with Logios Dictation. Audio sample storage is opt-in.

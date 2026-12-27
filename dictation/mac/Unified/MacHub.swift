@@ -9,7 +9,12 @@ final class MacHub: NSObject, ObservableObject, NSWindowDelegate {
   unowned let owner: Dictation
   let dashboard: Dashboard
   @Published var pane: MacPane = .dictation {
-    didSet { if pane != oldValue { owner.bindings.cancel() } }
+    didSet {
+      if pane != oldValue {
+        owner.bindings.cancel()
+        owner.functionMonitor.endTest()
+      }
+    }
   }
 
   init(_ owner: Dictation, dashboard: Dashboard = Dashboard(.bundled)) {

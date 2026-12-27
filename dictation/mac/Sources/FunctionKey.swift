@@ -1,93 +1,102 @@
 import AppKit
-import Carbon
 
-/// Fn is a modifier on Apple keyboards. Other keys (including arrows) can also
-/// carry the fn flag, so only the dedicated modifier event may start a hold.
+/// One action per edge. A chord or interruption disarms the hold until Fn comes up.
 struct FunctionHold {
   enum Action { case begin, finish, cancel }
-  private(set) var down = false
+  private var pressed: Bool
+  private var active = false
+  private var keyCount: UInt32
 
-  mutating func modifier(key: Int64, flags: CGEventFlags) -> Action? {
-    guard key == kVK_Function else { return interrupt() }
-    let pressed = flags.contains(.maskSecondaryFn)
-    guard pressed != down else { return nil }
-    if !pressed {
-      down = false
+  init(flags: CGEventFlags = [], keyCount: UInt32 = 0) {
+    pressed = flags.contains(.maskSecondaryFn)
+    self.keyCount = keyCount
+  }
+
+  mutating func sample(flags: CGEventFlags, keyCount: UInt32) -> Action? {
+    let fn = flags.contains(.maskSecondaryFn)
+    let chord = keyCount != self.keyCount
+      || !flags.intersection([.maskShift, .maskControl, .maskCommand, .maskAlternate, .maskNumericPad]).isEmpty
+    defer {
+      pressed = fn
+      self.keyCount = keyCount
+    }
+    if chord { return interrupt() }
+    if fn && !pressed {
+      active = true
+      return .begin
+    }
+    if !fn && active {
+      active = false
       return .finish
     }
-    guard flags.intersection([.maskShift, .maskControl, .maskCommand, .maskAlternate]).isEmpty
-    else { return nil }
-    down = true
-    return .begin
+    return nil
   }
 
   mutating func interrupt() -> Action? {
-    guard down else { return nil }
-    down = false
+    guard active else { return nil }
+    active = false
     return .cancel
   }
 }
 
-/// Listen on the main run loop. No event is consumed, changed or recorded.
-@MainActor final class FunctionMonitor {
-  private var tap: CFMachPort?
-  private var source: CFRunLoopSource?
+/// Fn is a modifier. Sample its current state without installing a keyboard
+/// event tap. An aggregate key-down count detects chords without reading keys.
+@MainActor final class FunctionMonitor: ObservableObject {
+  enum Test { case idle, waiting, held, passed, chord }
+  @Published private(set) var test: Test = .idle
+  private var timer: Timer?
   private var hold = FunctionHold()
   var action: (FunctionHold.Action) -> Void = { _ in }
-  var installed: Bool { tap != nil }
+  var installed: Bool { timer?.isValid == true }
+
+  private static var flags: CGEventFlags { CGEventSource.flagsState(.combinedSessionState) }
+  private static var keyCount: UInt32 {
+    CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+  }
 
   func enable(_ enabled: Bool) {
-    if !enabled {
-      interrupt()
-      if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-      if let tap { CFMachPortInvalidate(tap) }
-      source = nil
-      tap = nil
+    guard enabled != installed else { return }
+    guard enabled else {
+      timer?.invalidate()
+      timer = nil
+      if let event = hold.interrupt() { receive(event) }
+      endTest()
       return
     }
-    guard tap == nil else { return }
-    let mask: CGEventMask =
-      (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
-    guard
-      let port = CGEvent.tapCreate(
-        tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-        eventsOfInterest: mask,
-        callback: { _, type, event, context in
-          if let context {
-            let monitor = Unmanaged<FunctionMonitor>.fromOpaque(context).takeUnretainedValue()
-            MainActor.assumeIsolated {
-              monitor.receive(type, event)
-            }
-          }
-          return Unmanaged.passUnretained(event)
-        }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
-      let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-    else { return }
-    self.tap = port
-    self.source = source
-    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-    CGEvent.tapEnable(tap: port, enable: true)
-  }
-
-  func interrupt() {
-    if let event = hold.interrupt() { action(event) }
-  }
-
-  private func receive(_ type: CGEventType, _ event: CGEvent) {
-    switch type {
-    case .tapDisabledByTimeout, .tapDisabledByUserInput:
-      interrupt()
-      if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-    case .keyDown:
-      // Only the fact that Fn became a chord matters, never the typed key.
-      interrupt()
-    case .flagsChanged:
-      if let result = hold.modifier(
-        key: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags)
-      {
-        action(result)
+    hold = FunctionHold(flags: Self.flags, keyCount: Self.keyCount)
+    let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+      guard let self else { timer.invalidate(); return }
+      MainActor.assumeIsolated {
+        self.sample(flags: Self.flags, keyCount: Self.keyCount)
       }
-    default: break
+    }
+    timer.tolerance = 0.005
+    self.timer = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  func startTest() {
+    guard installed, test == .idle else { return }
+    test = .waiting
+  }
+
+  func endTest() {
+    guard test != .idle else { return }
+    _ = hold.interrupt()
+    test = .idle
+  }
+
+  func sample(flags: CGEventFlags, keyCount: UInt32) {
+    guard installed else { return }
+    if let event = hold.sample(flags: flags, keyCount: keyCount) { receive(event) }
+  }
+
+  private func receive(_ event: FunctionHold.Action) {
+    guard test != .idle else { action(event); return }
+    switch event {
+    case .begin: test = .held
+    case .finish: test = .passed
+    case .cancel: test = .chord
     }
   }
 }

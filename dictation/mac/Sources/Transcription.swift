@@ -144,10 +144,10 @@ enum Transcriber {
 
     var title: String {
       switch self {
-      case .dashboard: "Service on This Mac"
+      case .dashboard: "Mac dashboard provider"
       case .connected: "Server Whisper"
-      case .server: "Paired server"
-      case .auto: "Paired server + Mac fallback"
+      case .server: "Cohere on paired server"
+      case .auto: "Cohere + Mac fallback"
       case .mac: "Whisper on This Mac"
       }
     }

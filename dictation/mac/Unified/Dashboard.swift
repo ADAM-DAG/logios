@@ -194,10 +194,14 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
       hub?.objectWillChange.send()
     }
   }
-  func windowDidResignKey(_ notification: Notification) { hub?.owner.bindings.cancel() }
+  func windowDidResignKey(_ notification: Notification) {
+    hub?.owner.bindings.cancel()
+    hub?.owner.functionMonitor.endTest()
+  }
   func windowDidResize(_ notification: Notification) { layoutSettings() }
   func windowWillClose(_ notification: Notification) {
     hub?.owner.bindings.cancel()
+    hub?.owner.functionMonitor.endTest()
     setup.stopLogin()
   }
 
@@ -287,6 +291,7 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
     editingDashboard = nil
     guard let settingsView else { return }
     hub?.owner.bindings.cancel()
+    hub?.owner.functionMonitor.endTest()
     settingsView.removeFromSuperview()
     self.settingsView = nil
     if let content { activeView?.frame = content.bounds }

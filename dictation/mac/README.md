@@ -5,10 +5,10 @@ Click in a text field, hold **Fn / Globe** while speaking, then release to trans
 ## First use
 
 1. Open the waveform menu and choose **Start Dictation** to grant microphone access.
-2. Choose **Allow Auto-Paste…** and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. If **Allow Fn Shortcut…** appears, use it to grant Input Monitoring. Reopen the app if macOS asks.
+2. For automatic paste, choose **Allow Auto-Paste…** and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. You can also paste manually with ⌘V. Fn works without Input Monitoring or Accessibility.
 3. Quit Wispr Flow to free Fn. If Flow already uses another shortcut, enable **Shortcuts → Use Fn While Flow Is Open**. If the Globe key opens emoji or switches input sources, use **Shortcuts → Keyboard Settings…** and set the Globe key action to **Do Nothing**.
 
-**Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. The Fn listener neither blocks other shortcuts nor stores keystrokes.
+**Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. Logios checks modifier state and the total key-down count to detect combinations. It does not read or store the keys you type for Fn.
 
 **Paste Automatically** is on by default. When possible, Logios checks for a change of editor or field and falls back to copying for manual paste. It restores the previous clipboard after sending ⌘V unless another copy has taken place. For marked concealed items and promised files it tries direct insertion instead. **Copy Last Transcript** recovers the last result until quit. Some apps expose only limited focus information or ignore simulated paste.
 
