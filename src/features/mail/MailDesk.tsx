@@ -29,7 +29,13 @@ import { History } from "./History";
 import type { AI } from "@/app/Models";
 import type { Mailbox } from "@/app/MailboxSettings";
 
-type Box = Mailbox & { auto: boolean; last?: string };
+type Box = Mailbox & {
+  canAutomate?: boolean;
+  canDraft?: boolean;
+  auto: boolean;
+  last?: string;
+  cursor?: unknown;
+};
 type Row = MailContent & {
   id: string;
   account: string;
@@ -44,6 +50,8 @@ type Row = MailContent & {
   unread: boolean;
   messageId?: string;
   uid: number;
+  sent?: boolean;
+  folder?: string;
   gmailId?: string;
   validity: number;
 };
@@ -71,7 +79,15 @@ type Workspace = {
   mac: boolean;
   route: string;
 };
-type Folder = "Inbox" | "Drafts" | "Sent" | "Done" | "Focus" | "History";
+type Folder =
+  | "All mail"
+  | "Archive"
+  | "Inbox"
+  | "Drafts"
+  | "Sent"
+  | "Done"
+  | "Focus"
+  | "History";
 const field =
   "min-w-0 w-full bg-bg border border-line rounded-lg px-3 py-2 text-base text-t1";
 const date = (time: number) =>
@@ -155,7 +171,19 @@ export function MailDesk({
   const [error, warn] = useState("");
   const [loading, wait] = useState(false);
   const [extra, extend] = useState<Row[]>([]);
-  const [finished, end] = useState(false);
+  const [cursors, position] = useState<Record<string, unknown>>();
+  const [term, find] = useState("");
+  const [gaps, setGaps] = useState<string[]>([]);
+  const pending = useRef<AbortController | null>(null);
+  function clearSearch() {
+    pending.current?.abort();
+    pending.current = null;
+    position(undefined);
+    setGaps([]);
+    extend([]);
+    find("");
+    wait(false);
+  }
   const generation = useRef(0);
   const toast = useStore((s) => s.toast);
   async function reload() {
@@ -174,6 +202,7 @@ export function MailDesk({
     void reload();
     const timer = setInterval(() => void reload(), 60000);
     return () => {
+      pending.current?.abort();
       generation.current++;
       clearInterval(timer);
     };
@@ -220,8 +249,7 @@ export function MailDesk({
     read(false);
     search("");
     sort("All");
-    extend([]);
-    end(false);
+    clearSearch();
   }
   async function run(op: () => Promise<void>) {
     wait(true);
@@ -241,12 +269,13 @@ export function MailDesk({
   const box = boxes.find((b) => b.id === filter) ?? boxes[0];
   const matches = (a: string) => !filter || filter === a;
   const isSent = folder === "Sent";
+  const provider = ["All mail", "Archive"].includes(folder) || !!term;
   const showDrafts = folder === "Drafts";
   const local = (showDrafts ? drafts : isSent ? (data?.sent ?? []) : []).filter(
     (d) => matches(d.account),
   );
   const rows =
-    isSent || showDrafts
+    isSent || showDrafts || provider
       ? []
       : (data?.rows ?? []).filter((m) => matches(m.account));
   const items = [
@@ -256,6 +285,7 @@ export function MailDesk({
     .filter(
       (m) =>
         (isSent ||
+          provider ||
           (folder === "Done" ? m.state !== "open" : m.state === "open")) &&
         (isSent || category === "All" || m.bucket === category),
     )
@@ -284,22 +314,24 @@ export function MailDesk({
       draft: d,
     })),
   ]
-    .filter((m) =>
-      [
-        m.title,
-        m.from,
-        m.address,
-        m.body,
-        m.account,
-        m.row?.to,
-        m.draft?.cc,
-        m.draft?.bcc,
-        m.row?.cc,
-        ...((m.row ?? m.draft)?.files ?? []).map((f) => f.name),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+    .filter(
+      (m) =>
+        (term && m.row) ||
+        [
+          m.title,
+          m.from,
+          m.address,
+          m.body,
+          m.account,
+          m.row?.to,
+          m.draft?.cc,
+          m.draft?.bcc,
+          m.row?.cc,
+          ...((m.row ?? m.draft)?.files ?? []).map((f) => f.name),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
     )
     .sort((a, b) => b.at - a.at);
   const active = all.find((m) => m.id === selected) ?? all[0];
@@ -310,41 +342,102 @@ export function MailDesk({
     : drafts.find((d) => d.id === row?.id);
   const tabs: Folder[] = [
     "Inbox",
+    "All mail",
+    "Archive",
     "Drafts",
     "Sent",
     "Done",
     "Focus",
     ...(history ? ["History" as const] : []),
   ];
-  const recent = rows.length;
-  async function older() {
-    if (!box) return;
+  const initial = Object.fromEntries(
+    boxes.filter((b) => matches(b.id) && b.cursor).map((b) => [b.id, b.cursor]),
+  );
+  const canPage =
+    !showDrafts &&
+    (cursors
+      ? !!Object.keys(cursors).length
+      : isSent || provider || !!Object.keys(initial).length);
+  async function older(newTerm?: string) {
+    if (!box || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const queryText = newTerm ?? term;
+    const scope = isSent
+      ? "sent"
+      : folder === "Archive"
+        ? "archive"
+        : queryText || folder === "All mail"
+          ? "all"
+          : "inbox";
     wait(true);
+    warn("");
     try {
-      const next = await request(
-        box.id,
-        isSent ? "sent" : "inbox",
-        isSent ? extra.length : extra.length + recent,
+      const result = await json<{
+        rows: Row[];
+        cursors: Record<string, unknown>;
+        gaps: string[];
+      }>("/api/mail/search", {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({
+          account: filter,
+          folder: scope,
+          term: queryText,
+          cursors:
+            newTerm !== undefined
+              ? undefined
+              : (cursors ?? (scope === "inbox" ? initial : undefined)),
+        }),
+      });
+      if (controller.signal.aborted) return;
+      find(queryText);
+      position(result.cursors);
+      setGaps((prev) => [
+        ...new Set([
+          ...(newTerm === undefined
+            ? prev.filter((g) => g.includes(" · "))
+            : []),
+          ...result.gaps,
+        ]),
+      ]);
+      if (newTerm !== undefined) {
+        pick(null);
+        read(false);
+        sort("All");
+      }
+      extend((prev) =>
+        Array.from(
+          new Map(
+            [...(newTerm === undefined ? prev : []), ...result.rows].map(
+              (m) => [m.id, m],
+            ),
+          ).values(),
+        ),
       );
-      extend([...extra, ...next.rows]);
-      end(next.rows.length < 25);
-      warn("");
     } catch (e) {
-      warn((e as Error).message);
+      if (!controller.signal.aborted) warn((e as Error).message);
     } finally {
-      wait(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        wait(false);
+      }
     }
   }
-  const canPage =
-    (filter || boxes.length === 1) &&
-    !finished &&
-    !showDrafts &&
-    (isSent || recent === 25);
+  useEffect(() => {
+    if (
+      box &&
+      ["All mail", "Archive", "Sent"].includes(folder) &&
+      !cursors &&
+      !loading &&
+      !error
+    )
+      void older();
+  }, [folder, filter, !!box, cursors, loading, error]);
   const action = (path: string, body: object) =>
     run(async () => {
       await post("/api/mail/" + path, body);
-      extend([]);
-      end(false);
+      clearSearch();
       read(false);
     });
   return (
@@ -414,8 +507,7 @@ export function MailDesk({
             disabled={loading}
             onClick={() =>
               void run(async () => {
-                extend([]);
-                end(false);
+                clearSearch();
                 await json("/api/mail/workspace?fresh=1");
               })
             }
@@ -465,12 +557,19 @@ export function MailDesk({
                 <input
                   type="search"
                   aria-label="Search mail"
-                  placeholder="Search loaded mail"
+                  placeholder={showDrafts ? "Search drafts" : "Search mail"}
                   value={query}
-                  onChange={(e) => search(e.target.value)}
+                  onChange={(e) => {
+                    if (term || pending.current) clearSearch();
+                    search(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!showDrafts && e.key === "Enter" && query.trim())
+                      void older(query.trim());
+                  }}
                   className="text-sm min-w-0 flex-1 bg-transparent outline-none"
                 />
-                {folder === "Inbox" && (
+                {folder === "Inbox" && !query && (
                   <select
                     aria-label="Priority"
                     value={category}
@@ -483,6 +582,46 @@ export function MailDesk({
                   </select>
                 )}
               </div>
+              {query.trim() && !showDrafts && !term && !pending.current && (
+                <button
+                  className="text-sm text-left px-4 py-3 bg-card hover:bg-card-hover"
+                  onClick={() => void older(query.trim())}
+                >
+                  Search{" "}
+                  {isSent || folder === "Archive" ? folder : "all folders"} ↵
+                </button>
+              )}
+              {pending.current && (
+                <div
+                  role="status"
+                  className="flex items-center justify-between p-3 text-t2 text-sm"
+                >
+                  Searching…
+                  <Button
+                    onClick={() => {
+                      pending.current?.abort();
+                      warn("Search stopped.");
+                    }}
+                  >
+                    Stop
+                  </Button>
+                </div>
+              )}
+              {cursors && !loading && (
+                <div className="px-4 py-2 text-xs text-t2 border-b border-line">
+                  {all.length} shown ·{" "}
+                  {canPage
+                    ? "More available"
+                    : gaps.length
+                      ? "Incomplete"
+                      : "End of results"}
+                  {gaps.map((gap, i) => (
+                    <p key={i} className="text-warn break-all">
+                      {gap} unavailable
+                    </p>
+                  ))}
+                </div>
+              )}
               <div className="overflow-y-auto flex-1 p-2">
                 {boxes
                   .filter((b) => matches(b.id) && !b.online)
@@ -507,6 +646,9 @@ export function MailDesk({
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <span className="truncate font-medium flex-1">
+                        {item.row?.unread && (
+                          <span className="inline-block size-1.5 rounded-full bg-t1 mr-2 align-middle" />
+                        )}
                         {item.from}
                       </span>
                       <span className="text-xs text-t2">{date(item.at)}</span>
@@ -520,8 +662,9 @@ export function MailDesk({
                     <span className="text-xs text-t2 flex gap-2 items-center min-w-0">
                       <span className="truncate">
                         {boxes.find((b) => b.id === item.account)?.label}
+                        {provider && item.row && " · " + item.row.folder}
                       </span>
-                      {item.row && !isSent && (
+                      {item.row && !item.row.sent && !isSent && (
                         <span className="ml-auto shrink-0">
                           {item.row.bucket === "needs" ? "Needs you" : "FYI"}
                         </span>
@@ -538,38 +681,27 @@ export function MailDesk({
                     </span>
                   </button>
                 ))}
-                {!all.length && (
+                {!all.length && !loading && (
                   <p className="p-5 text-t2 text-sm">
                     {data
                       ? query
-                        ? "No matches in loaded mail."
+                        ? term
+                          ? "No matches on this page."
+                          : "No local matches. Search the provider above."
                         : isSent
                           ? "No messages sent from Logios yet."
                           : "No messages here."
                       : "Loading mail…"}
                   </p>
                 )}
-                {canPage ? (
+                {canPage && !loading && (
                   <Button
                     className="w-full my-2"
                     size="md"
-                    disabled={loading}
                     onClick={() => void older()}
                   >
-                    {loading
-                      ? "Loading…"
-                      : isSent && !extra.length
-                        ? "Load provider’s Sent folder"
-                        : "Load older mail"}
+                    {error || gaps.length ? "Retry search" : "Load older mail"}
                   </Button>
-                ) : (
-                  !filter &&
-                  boxes.length > 1 &&
-                  !showDrafts && (
-                    <p className="p-3 text-xs text-t2">
-                      Choose one inbox to load older mail.
-                    </p>
-                  )
                 )}
               </div>
             </aside>
@@ -592,7 +724,7 @@ export function MailDesk({
                   <span className="text-sm text-t2 break-all mr-auto">
                     {boxes.find((b) => b.id === active.account)?.user}
                   </span>
-                  {row && !isSent && (
+                  {row && !row.sent && !isSent && (
                     <>
                       <Button
                         disabled={loading}
@@ -618,6 +750,8 @@ export function MailDesk({
                         {folder === "Done" ? "Reopen" : "Done"}
                       </Button>
                       {data?.mac &&
+                        (row.gmailId ||
+                          row.folder?.toUpperCase() === "INBOX") &&
                         (!row.gmailId ||
                           boxes.find((b) => b.id === row.account)?.sending) && (
                           <IconButton
@@ -626,8 +760,7 @@ export function MailDesk({
                             onClick={() =>
                               void run(async () => {
                                 if (await approve("trash", row)) {
-                                  extend([]);
-                                  end(false);
+                                  clearSearch();
                                   read(false);
                                   toast("Moved to Trash");
                                 }
@@ -644,7 +777,7 @@ export function MailDesk({
                   {active.title || "(no subject)"}
                 </h1>
                 <p className="font-medium break-all">
-                  {isSent || showDrafts ? "To · " : ""}
+                  {isSent || row?.sent || showDrafts ? "To · " : ""}
                   {active.from}
                 </p>
                 <p className="text-sm text-t2 mb-6 break-all">
@@ -666,12 +799,13 @@ export function MailDesk({
                           uid: String(row.uid),
                           gmailId: row.gmailId ?? "",
                           validity: String(row.validity),
-                          folder: isSent ? "sent" : "inbox",
+                          folder: isSent || row.sent ? "sent" : "inbox",
+                          nameSpace: row.folder ?? "",
                         })
                       : undefined
                   }
                 />
-                {!isSent && (
+                {!isSent && !row?.sent && (
                   <div className="mt-8 border-t border-line pt-5 flex flex-wrap gap-2">
                     {saved ? (
                       <Button
@@ -732,7 +866,7 @@ export function MailDesk({
                           )}
                           {model &&
                             boxes.find((b) => b.id === row.account)
-                              ?.aiAllowed !== false &&
+                              ?.canDraft !== false &&
                             rows.some((r) => r.id === row.id) && (
                               <Button
                                 size="md"
@@ -1062,15 +1196,22 @@ function Actions({
     warn("");
     tell("");
     try {
-      const result = await post<{ processed: number; drafts: number }>(
-        "/api/mail/assistant",
-        { action, account: id, route: data.route },
-      );
+      const result = await post<{
+        processed: number;
+        drafts: number;
+        more?: boolean;
+      }>("/api/mail/assistant", { action, account: id, route: data.route });
       tell(
         action === "run"
           ? result.processed
-            ? result.processed + " sorted · " + result.drafts + " drafts saved"
-            : "No unprocessed messages in the latest 25."
+            ? result.processed +
+              " sorted · " +
+              result.drafts +
+              " drafts saved" +
+              (result.more ? " · More available" : "")
+            : result.more
+              ? "More mail is available. Continue in Ask."
+              : "No unprocessed messages left."
           : action === "stop"
             ? "Automatic processing stopped."
             : "Watching for new mail.",
@@ -1159,11 +1300,23 @@ function Actions({
           size="md"
           variant="solid"
           className="h-10"
-          disabled={!model || busy || !box?.online || box.aiAllowed === false}
+          disabled={!model || busy || !box?.online || box.canAutomate === false}
           onClick={() => void perform("run")}
         >
           {busy ? "Working…" : "Sort and draft up to 8 recent messages"}
         </Button>
+        {box?.aiAllowed !== false && box?.canAutomate === false && (
+          <button
+            className="text-sm text-warn text-left"
+            onClick={() => {
+              close();
+              settings("access");
+            }}
+          >
+            Automation needs permission to read, sort and draft for this inbox.
+            Review Chat access ↗
+          </button>
+        )}
         {box?.aiAllowed === false && (
           <button
             className="text-sm text-warn text-left"
@@ -1185,7 +1338,7 @@ function Actions({
             disabled={
               busy ||
               (!box?.auto &&
-                (!model || !box?.online || box.aiAllowed === false))
+                (!model || !box?.online || box.canAutomate === false))
             }
             onClick={() => void perform(box?.auto ? "stop" : "enable")}
           >

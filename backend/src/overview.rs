@@ -33,11 +33,15 @@ pub fn preferences(a: &App, d: &V) -> V {
         "dashboardOnly": env::var_os("LOGIOS_SERVICES").is_none(),
     })
 }
-fn stats(a: &App) -> Result<V> {
+pub fn stats(a: &App) -> Result<V> {
     let mut sys = a.stats.lock().unwrap();
     sys.refresh_memory();
     sys.refresh_cpu_usage();
-    let disk = fs2::total_space(&a.disk.home)?;
+    #[cfg(target_os = "macos")]
+    let volume = std::path::Path::new("/System/Volumes/Data");
+    #[cfg(not(target_os = "macos"))]
+    let volume = &a.disk.home;
+    let disk = fs2::total_space(volume)?;
     let load = System::load_average()
         .ok()
         .map(|l| [l.one, l.five, l.fifteen])
@@ -50,7 +54,7 @@ fn stats(a: &App) -> Result<V> {
         "memUsed": sys.used_memory(),
         "memTotal": sys.total_memory(),
         "diskTotal": disk,
-        "diskUsed": disk.saturating_sub(fs2::free_space(&a.disk.home)?),
+        "diskUsed": disk.saturating_sub(fs2::available_space(volume)?),
         "reportedAt": now(),
     }))
 }
@@ -173,11 +177,11 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
     }
     let mut machines = vec![json!({
         "id": "server",
-        "name": "Logios",
+        "name": if cfg!(target_os="macos"){"This Mac"}else{"Linux server"},
         "self": true,
         "primary": true,
-        "kind": "server",
-        "os": if cfg!(target_os="macos"){"Darwin"}else{"Linux"},
+        "kind": if cfg!(target_os="macos"){"laptop"}else{"server"},
+        "os": if cfg!(target_os="macos"){"macOS"}else{"Linux"},
         "ip": "",
         "online": true,
         "stats": stats(a)?,

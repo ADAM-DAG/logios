@@ -207,7 +207,7 @@ async fn png(a: &App, svg: String) -> Result<Response> {
     let data = tokio::task::spawn_blocking(move || render(svg)).await??;
     Ok(([(hdr::CONTENT_TYPE, "image/png")], data).into_response())
 }
-fn put(d: &mut V, id: &str, title: &str, html: &str, family: &str) -> Result<()> {
+pub(crate) fn put(d: &mut V, id: &str, title: &str, html: &str, family: &str) -> Result<()> {
     ensure!(valid(id));
     size(family)?;
     blocks(html)?;
@@ -303,21 +303,27 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             let id = if id.is_empty() { uid() } else { id.to_owned() };
             let family = family.to_owned();
             let app = a.clone();
-            chat::run(a, st(&v["id"]), false, move |_| async move {
-                let raw = chat::widget(&app, &prompt).await?;
-                let html = raw
-                    .trim()
-                    .trim_start_matches("\x60\x60\x60html")
-                    .trim_matches('\x60')
-                    .trim();
-                let title = blocks(html)?.remove(0).text;
-                app.edit(|d| {
-                    ensure!(d["widgets"][&id] == prior);
-                    put(d, &id, &title, html, &family)
-                })?;
-                push::widgets(app);
-                Ok("Widget saved to Home.".into())
-            })?;
+            chat::run(
+                a,
+                st(&v["id"]),
+                cookie(&i.h, "logios"),
+                false,
+                move |_| async move {
+                    let raw = chat::widget(&app, &prompt).await?;
+                    let html = raw
+                        .trim()
+                        .trim_start_matches("\x60\x60\x60html")
+                        .trim_matches('\x60')
+                        .trim();
+                    let title = blocks(html)?.remove(0).text;
+                    app.edit(|d| {
+                        ensure!(d["widgets"][&id] == prior);
+                        put(d, &id, &title, html, &family)
+                    })?;
+                    push::widgets(app);
+                    Ok("Widget saved to Home.".into())
+                },
+            )?;
             return ok();
         }
         _ => return missing(),

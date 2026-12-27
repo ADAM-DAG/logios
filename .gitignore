@@ -25,6 +25,9 @@ secrets/
 data/
 .logios/
 node_modules/
+# Root links to build output and dependencies on an external drive
+/node_modules
+/build
 dist/
 .DS_Store
 __pycache__/

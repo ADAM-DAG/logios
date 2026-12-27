@@ -5,13 +5,24 @@ import { json } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import type { ChatMessage } from "@/lib/types";
 import type { AI } from "@/app/Models";
-import { retry } from "./send";
+import { settings, setupWithAI } from "@/lib/services";
+import { retry, send } from "./send";
 
 export function MailResult({ message }: { message: ChatMessage }) {
   const info = message.mail!;
   const [busy, setBusy] = useState(false);
   const latest = useStore((s) => s.chat.at(-1)?.id === message.id);
   const toast = useStore((s) => s.toast);
+  function open() {
+    const target = info.open;
+    if (target === "access")
+      return window.dispatchEvent(new Event("logios:access"));
+    if (target === "setup") return setupWithAI({ goal: info.goal });
+    useStore.getState().setChatOpen(false);
+    if (target === "home" || target === "machines" || target === "code")
+      useStore.getState().go(target);
+    else settings(target === "services" ? "" : target);
+  }
   async function allow() {
     setBusy(true);
     try {
@@ -65,6 +76,106 @@ export function MailResult({ message }: { message: ChatMessage }) {
               {p.text}
             </p>
           ),
+      )}
+      {info.confirm && latest && (
+        <div className="flex gap-2 flex-wrap">
+          <Button
+            variant="solid"
+            onClick={() =>
+              useStore.getState().sendChat("Allow once", undefined, "", true)
+            }
+          >
+            Allow once
+          </Button>
+          <Button
+            onClick={() => window.dispatchEvent(new Event("logios:access"))}
+          >
+            Chat access
+          </Button>
+        </div>
+      )}
+      {info.open && (
+        <Button className="justify-self-start" onClick={open}>
+          {
+            {
+              code: "View Code",
+              access: "Chat access",
+              setup: "Review setup",
+              home: "Open Home",
+              machines: "View machines",
+              services: "Check connections",
+              mail: "Connect mail",
+              alerts: "Service alerts",
+              schedule: "Briefing times",
+            }[info.open]
+          }
+          <ChevronRight size={14} />
+        </Button>
+      )}
+      {!!info.gaps?.length && (
+        <details className="text-xs text-warn [overflow-wrap:anywhere]">
+          <summary className="cursor-pointer">
+            {info.gaps.length} unavailable
+          </summary>
+          {info.gaps.map((gap, i) => (
+            <p key={i}>{gap}</p>
+          ))}
+        </details>
+      )}
+      {!!info.results?.length && (
+        <details className="rounded-xl border border-line bg-card text-sm overflow-hidden">
+          <summary className="px-3 py-2 cursor-pointer text-t2">
+            {info.results.length}{" "}
+            {info.results.length === 1 ? "message" : "messages"} on this page
+          </summary>
+          <ol className="max-h-64 overflow-y-auto divide-y divide-line border-t border-line">
+            {info.results.map((m, i) => (
+              <li key={i} className="py-2 px-3 min-w-0">
+                <p className="truncate">
+                  {i + 1}. {m.subject}
+                </p>
+                <p className="truncate text-xs text-t2">
+                  {m.from} · {m.folder}
+                </p>
+                {latest && (
+                  <div className="flex gap-4 mt-2 text-xs">
+                    <button onClick={() => send("Read message #" + (i + 1))}>
+                      Read message
+                    </button>
+                    <button onClick={() => send("Show thread #" + (i + 1))}>
+                      Read thread
+                    </button>
+                    {!m.sent && (
+                      <button
+                        onClick={() =>
+                          send("Draft a reply to message #" + (i + 1))
+                        }
+                      >
+                        Draft reply
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {latest && info.readMore && (
+        <Button
+          className="justify-self-start"
+          onClick={() => send("Continue reading message #1")}
+        >
+          Read next section
+        </Button>
+      )}
+      {latest && info.more && (
+        <Button
+          className="justify-self-start"
+          onClick={() => send("Continue search for older results")}
+        >
+          Continue search
+        </Button>
       )}
       {info.allow && latest && (
         <Button

@@ -12,9 +12,11 @@ private final class NoMailRedirect: NSObject, URLSessionTaskDelegate {
 // per-view signing key. Never expose the local setup bridge to the server.
 @MainActor
 final class MailApproval {
+  private var login: (port: Int, cookie: String)?
   private let key = P256.Signing.PrivateKey()
 
   func open(_ view: WKWebView, link: URL) async {
+    login = nil
     guard let port = link.port, Dashboard.isDashboard(link, port: port),
       let fragment = link.fragment, fragment.hasPrefix("ticket="),
       let ticket = fragment.dropFirst(7).split(separator: "&").first,
@@ -36,6 +38,7 @@ final class MailApproval {
         let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie":header], for: endpoint)
           .first(where: { $0.name == "logios" && $0.isHTTPOnly && $0.domain == "127.0.0.1" })
       else { throw AppFailure.generationFailed }
+      login = (port, cookie.value)
       await view.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
       var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
       parts?.fragment = fragment.hasSuffix("&models") ? "services/models" : nil
@@ -44,6 +47,43 @@ final class MailApproval {
       // Never pass a Mac approval ticket to page scripts on a failed exchange.
       view.load(URLRequest(url: endpoint.deletingLastPathComponent().deletingLastPathComponent()))
     }
+  }
+
+  // No script message handler on the remote WebView. Both endpoints and
+  // the complete payload schema are fixed here, with separate session cookies.
+  private struct Vitals: Codable {
+    let memUsed, memTotal, diskUsed, diskTotal, uptimeSec, cores: UInt64
+    let cpuFraction: Double
+    let load: [Double]
+  }
+
+  private func transfer(_ path: String, method: String, body: Data? = nil) async throws -> Data {
+    guard let login, let url = URL(string: "http://127.0.0.1:\(login.port)/api/\(path)")
+    else { throw AppFailure.generationFailed }
+    var request = URLRequest(url: url, timeoutInterval: 5)
+    request.httpMethod = method
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("logios=" + login.cookie, forHTTPHeaderField: "Cookie")
+    request.httpBody = body
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.urlCache = nil
+    let session = URLSession(configuration: config, delegate: NoMailRedirect(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    let (data, response) = try await session.data(for: request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppFailure.generationFailed }
+    return data
+  }
+
+  func report(from local: MailApproval) async throws {
+    let data = try await local.transfer("host-stats", method: "GET")
+    let stats = try JSONDecoder().decode(Vitals.self, from: data)
+    try Task.checkCancellation()
+    _ = try await transfer("mac-stats", method: "POST", body: JSONEncoder().encode(stats))
+  }
+
+  func revokeStats() async {
+    _ = try? await transfer("mac-stats", method: "DELETE")
   }
 
   struct FileReview: Codable {

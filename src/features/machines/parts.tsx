@@ -65,6 +65,7 @@ export function SessionIcon({ kind }: { kind: Session["kind"] }) {
 /** Tailscale IP that copies itself. */
 export function CopyIp({ ip, className }: { ip: string; className?: string }) {
   const toast = useStore((s) => s.toast);
+  if (!ip) return null;
   return (
     <Tip label="Copy IP">
       <button
@@ -114,12 +115,12 @@ function Vital({
   return (
     <Tip label={tip} side="top">
       <div tabIndex={0} data-vital={testId} className="min-w-0 rounded-md outline-offset-4">
-        <div className="flex items-baseline justify-between gap-2 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1 text-sm">
           <span className="text-t2">{label}</span>
           <Ticker value={value * 100} format={(n) => `${Math.round(n)}%`} className="text-t1" />
         </div>
         <Meter value={value} tone={toneOf(value)} className="mt-2" />
-        <div className="mt-2 truncate text-xs tabular-nums text-t3">{detail}</div>
+        <div className="mt-2 text-xs tabular-nums text-t2">{detail}</div>
       </div>
     </Tip>
   );
@@ -154,7 +155,7 @@ export function Vitals({ s, dim }: { s: MachineStats; dim?: boolean }) {
           testId="cpu"
           label="CPU"
           value={cpu}
-          detail={`${s.cores} cores, load ${s.load[0].toFixed(2)}`}
+          detail={`${s.cores} cores`}
           tip={`Load ${l1} · ${l5} · ${l15} (1, 5, 15 min) on ${s.cores} cores`}
         />
         <Vital
@@ -185,9 +186,9 @@ export function Vitals({ s, dim }: { s: MachineStats; dim?: boolean }) {
             </span>
           </Fact>
         ) : (
-          <span />
+          <Fact label="Load · 1 min">{l1}</Fact>
         )}
-        {s.tempC !== undefined && (
+        {s.tempC === undefined ? <Fact label="Sampled">{new Date(s.reportedAt).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</Fact> : (
           <Fact label="Temperature">
             <span className={cn(s.tempC >= 90 ? "text-bad" : s.tempC >= 80 && "text-warn")}>{Math.round(s.tempC)} °C</span>
           </Fact>

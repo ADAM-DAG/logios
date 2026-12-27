@@ -1,9 +1,11 @@
+import { Access } from "@/features/chat/Access";
 import { WebNotifications } from "./WebNotifications";
 import { FreeScout } from "./FreeScout";
 import type { HistorySummary } from "@/lib/api";
 import { Models, describe, type AI } from "./Models";
 import {
   Activity,
+  ShieldCheck,
   ArchiveRestore,
   AudioLines,
   Bell,
@@ -43,6 +45,7 @@ export type Options = {
 const sectionIcons = {
   writing: AudioLines,
   models: SlidersHorizontal,
+  access: ShieldCheck,
   migration: ArchiveRestore,
   schedule: CalendarClock,
   widgets: LayoutGrid,
@@ -175,6 +178,7 @@ export function Preferences({
             openService={openService}
           />
         </Section>
+        <Section id="access" title="Chat access" detail="Mail, machines and actions"><Access /></Section>
         {macApp && (
           <Section id="writing" title="Dictation & Typo Bouncer" detail="">
             <div className="grid gap-2">

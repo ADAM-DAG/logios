@@ -184,6 +184,8 @@ export async function followReply(runId: string, onEvent: (e: ChatEvent) => void
         if (await readEvents(res, onEvent)) return;
       } else if (res.status === 404 && !open) {
         throw new LostReply("This reply was lost. Try again.");
+      } else if (res.status === 409) {
+        throw new LostReply("Access changed or the request expired. Ask again.");
       } else if (res.status < 500) {
         throw new LostReply(`The assistant did not answer (${res.status}).`);
       } else {
@@ -207,13 +209,14 @@ export function streamChat(
   images?: string[],
   model?: string,
   previous?: string,
+  confirm?: boolean,
 ) {
   return followReply(runId, onEvent, () =>
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // quiet: the board shows the end itself; the phone isn't told about it.
-      body: JSON.stringify({ text, id: runId, previous, quiet: true, images, model: model || undefined }),
+      body: JSON.stringify({ text, id: runId, previous, confirm, quiet: true, images, model: model || undefined }),
     }),
   );
 }

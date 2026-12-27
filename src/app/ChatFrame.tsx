@@ -1,3 +1,5 @@
+import { Access } from "@/features/chat/Access";
+import { Sheet } from "@/ui";
 import { AnimatePresence, motion } from "motion/react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { fade, spring } from "@/lib/motion";
@@ -24,6 +26,21 @@ const panel = (
  *  - phones: full screen, rising from the bottom
  */
 export function ChatFrame() {
+  const [access, showAccess] = useState(false);
+  useEffect(() => {
+    const show = () => showAccess(true);
+    window.addEventListener("logios:access", show);
+    return () => window.removeEventListener("logios:access", show);
+  }, []);
+  return <>
+      <Sheet title="Chat access" open={access} onOpenChange={showAccess}>
+        <div className="p-5"><Access /></div>
+      </Sheet>
+      <ResponsiveChat />
+    </>;
+}
+
+function ResponsiveChat() {
   const open = useStore((s) => s.chatOpen);
   const setOpen = useStore((s) => s.setChatOpen);
   const wide = useWide();

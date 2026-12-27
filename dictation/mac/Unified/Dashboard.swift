@@ -22,6 +22,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
   private var targets: [MachineButton] = []
   private var stackName = ""
   private var localMail = MailApproval()
+  private var statsTask: Task<Void, Never>?
   private var remoteMail = MailApproval()
   private(set) var connectedHost = ""
   private var machineLabel: NSTextField?
@@ -403,7 +404,7 @@ extension Dashboard {
     machine.font = .systemFont(ofSize: 13, weight: .medium)
     machine.textColor = .secondaryLabelColor
     machine.lineBreakMode = .byTruncatingMiddle
-    machine.frame = NSRect(x: 18, y: 13, width: frame.width - 290, height: 18)
+    machine.frame = NSRect(x: 18, y: 13, width: max(0, frame.width - 411), height: 18)
     machine.autoresizingMask = [.width]
     header.addSubview(machine)
     machineLabel = machine
@@ -418,6 +419,12 @@ extension Dashboard {
       header.addSubview(button)
       targets.append(button)
     }
+    let stats = MachineButton(title: "Share Mac stats", target: self, action: #selector(toggleStats(_:)))
+    stats.tag = 3
+    stats.isBordered = false
+    stats.frame = NSRect(x: frame.width - 388, y: 6, width: 120, height: 32)
+    stats.autoresizingMask = [.minXMargin]
+    header.addSubview(stats)
     container.addSubview(header)
     switcher = header
     selectStack(true)
@@ -430,6 +437,46 @@ extension Dashboard {
     }
     remoteMail = MailApproval()
     await remoteMail.open(view, link: destination)
+  }
+
+  @objc private func toggleStats(_ sender: NSButton) {
+    guard let connection, connection.isRunning else { return }
+    let remote = remoteMail
+    if let statsTask {
+      statsTask.cancel()
+      self.statsTask = nil
+      sender.title = "Share Mac stats"
+      sender.isEnabled = false
+      Task {
+        await statsTask.value
+        if connection.isRunning { await remote.revokeStats() }
+        sender.isEnabled = true
+      }
+      return
+    }
+    #if !LOGIOS_TEST
+    let alert = NSAlert()
+    alert.messageText = "Share Mac stats with " + stackName + "?"
+    alert.informativeText = "Share CPU, memory, disk, load and uptime every 10 seconds for this connection. Stop sharing from this bar. Chat access is separate."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Share")
+    guard alert.runModal() == .alertSecondButtonReturn, self.connection === connection else { return }
+    #endif
+    sender.title = "Connecting…"
+    statsTask = Task { [weak self] in
+      while let self, self.connection === connection, connection.isRunning, !Task.isCancelled {
+        do {
+          try await remote.report(from: self.localMail)
+          if !Task.isCancelled { sender.title = "Stop sharing" }
+        } catch {
+          if !Task.isCancelled {
+            sender.title = "Stats offline"
+            sender.toolTip = "Check that the server dashboard is updated. Click to stop retrying."
+          }
+        }
+        try? await Task.sleep(for: .seconds(10))
+      }
+    }
   }
 
   @objc private func switchStack(_ sender: NSButton) {
@@ -458,6 +505,8 @@ extension Dashboard {
   }
 
   @objc func disconnectStack() {
+    statsTask?.cancel()
+    statsTask = nil
     connection = nil
     try? connectionInput?.fileHandleForWriting.close()
     connectionInput = nil
@@ -500,9 +549,9 @@ private final class MachineButton: NSButton {
     let label = NSAttributedString(string: title, attributes: [
       .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink, .paragraphStyle: style,
     ])
-    let width = min(ceil(label.size().width), bounds.width - (tag == 2 ? 10 : 36))
-    let start = (bounds.width - width + (tag == 2 ? 0 : 20)) / 2
-    if tag != 2, let image = NSImage(systemSymbolName: tag == 0 ? "laptopcomputer" : "server.rack",
+    let width = min(ceil(label.size().width), bounds.width - (tag >= 2 ? 10 : 36))
+    let start = (bounds.width - width + (tag >= 2 ? 0 : 20)) / 2
+    if tag < 2, let image = NSImage(systemSymbolName: tag == 0 ? "laptopcomputer" : "server.rack",
       accessibilityDescription: nil)?.withSymbolConfiguration(.init(paletteColors: [ink])) {
       image.draw(in: NSRect(x: start - 21, y: 9, width: 15, height: 14))
     }

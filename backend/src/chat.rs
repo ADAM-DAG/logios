@@ -217,6 +217,7 @@ async fn select(a: &App, d: &V, task: &str, choice: Option<&str>) -> Result<Mode
 }
 #[derive(Clone, Default, serde::Serialize)]
 struct Progress {
+    activity: Option<String>,
     text: String,
     done: bool,
     failed: bool,
@@ -227,11 +228,15 @@ struct Progress {
     context: V,
 }
 pub struct Run {
+    client: String,
     events: watch::Sender<Progress>,
     stop: Notify,
     device: Mutex<V>,
 }
 impl Run {
+    pub(crate) fn activity(&self, label: &str) {
+        self.events.send_modify(|p| p.activity = Some(label.into()));
+    }
     pub(crate) fn mail(&self, info: V, context: V) {
         self.events.send_modify(|progress| {
             progress.mail = info;
@@ -391,7 +396,7 @@ async fn generate(
         msg["content"] = json!(content)
     }
     let mut body = json!({"model":m.name,"messages":[msg],"stream":publish.is_some()});
-    if m.id == "hermes" && publish.is_none() {
+    if m.id == "hermes" {
         body["tool_choice"] = json!("none");
     }
     if m.id == "ollama" {
@@ -432,9 +437,13 @@ async fn generate(
     ensure!(done && !answer.is_empty());
     Ok(answer)
 }
+pub async fn isolated(a: &App, d: &V, text: &str) -> Result<String> {
+    let model = select(a, d, "chat", None).await?;
+    generate(a, &model, text, Some(&uid()), &[], None).await
+}
 pub async fn mail_run(a: &App, d: &V, text: &str) -> Result<String> {
     let model = select(a, d, "mail", None).await?;
-    ensure!(mail::accounts(&a.data()) == mail::accounts(d));
+    ensure!(control::scope(&a.data(), "") == control::scope(d, ""));
     generate(a, &model, text, Some(&format!("mail-{}", uid())), &[], None).await
 }
 pub async fn complete(
@@ -462,7 +471,7 @@ pub async fn complete(
     let model = select(a, &data, task, choice).await?;
     generate(a, &model, text, session, images, publish).await
 }
-pub fn run<F, Fut>(a: &App, id: &str, image: bool, task: F) -> Result<Arc<Run>>
+pub fn run<F, Fut>(a: &App, id: &str, client: &str, image: bool, task: F) -> Result<Arc<Run>>
 where
     F: FnOnce(Arc<Run>) -> Fut + Send + 'static,
     Fut: Future<Output = Result<String>> + Send + 'static,
@@ -470,10 +479,12 @@ where
     ensure!(matches_re(r"^[-a-zA-Z0-9._]{1,120}$", id));
     let mut runs = a.runs.lock().unwrap();
     if let Some(job) = runs.get(id) {
+        ensure!(job.client == client);
         return Ok(job.clone());
     }
     ensure!(runs.len() < 100);
     let job = Arc::new(Run {
+        client: client.into(),
         events: watch::channel(Progress::default()).0,
         stop: Notify::new(),
         device: Mutex::new(V::Null),
@@ -488,6 +499,7 @@ where
         r=tokio::time::timeout(Duration::from_secs(600),task(j.clone()))=>Some(r.unwrap_or_else(|_|Err(anyhow::anyhow!("timeout"))))
         };
         j.events.send_modify(move |p| {
+            p.activity = None;
             p.done = true;
             match result {
                 Some(Ok(text)) => p.text = text,
@@ -541,9 +553,9 @@ fn follow(job: Arc<Run>) -> Result<Response> {
         loop {
             let (data, done) = {
                 let state = rx.borrow_and_update();
-                let event = if start || state.done {
+                let event = if start || state.done || state.activity.is_some() {
                     let mut value = serde_json::to_value(&*state).unwrap();
-                    value["type"] = json!(if start { "state" } else { "done" });
+                    value["type"] = json!(if start || !state.done { "state" } else { "done" });
                     value
                 } else {
                     json!({"type": "delta", "text": &state.text[offset..]})
@@ -887,24 +899,47 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 .unwrap_or_else(|| a.session.lock().unwrap().clone());
             let images = images.to_vec();
             let choice = v["model"].as_str().map(str::to_owned);
-            let previous = a
-                .runs
-                .lock()
-                .unwrap()
-                .get(st(&v["previous"]))
-                .map(|job| {
-                    let last = job.events.borrow();
-                    if last.done && !last.failed && !last.stopped {
-                        last.context.clone()
-                    } else {
-                        V::Null
+            let client = cookie(&i.h, "logios").to_string();
+            let owner = hash(format!("{client}:{session}"));
+            let confirmed = v["confirm"] == true;
+            // A retry after a broken connection resumes the original run.
+            // In particular, don't consume a second approval or replay a write.
+            if let Some(job) = a.runs.lock().unwrap().get(st(&v["id"])) {
+                ensure!(job.client == client);
+                return follow(job.clone());
+            }
+            let mut previous = V::Null;
+            if let Some(job) = a.runs.lock().unwrap().get(st(&v["previous"])) {
+                job.events.send_modify(|last| {
+                    if last.done
+                        && !last.failed
+                        && !last.stopped
+                        && last.context["key"] == control::scope(&d, &owner)
+                    {
+                        if confirmed {
+                            previous = last.context.take()
+                        } else if last.context["pending"].is_null() {
+                            previous = last.context.clone()
+                        }
                     }
-                })
-                .unwrap_or_default();
+                });
+            }
+            let mut approved = V::Null;
+            let mut text = text;
+            if confirmed {
+                if !previous["pending"].is_object() {
+                    return fail(409, "Permission expired. Ask again.");
+                }
+                approved = previous["pending"].take();
+                text = st(&previous["question"]).into();
+                previous = previous["prior"].take();
+            }
+            let expected = control::scope(&d, &owner);
             let app = a.clone();
             follow(run(
                 a,
                 st(&v["id"]),
+                cookie(&i.h, "logios"),
                 !images.is_empty(),
                 move |job| async move {
                     if images.is_empty() {
@@ -913,14 +948,23 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                             .as_deref()
                             .filter(|x| !x.is_empty())
                             .unwrap_or(st(&data["routes"]["chat"]));
-                        if let Some(answer) = mail::conversation::ask(
-                            &app, &data, route, &text, &session, previous, &job,
-                        )
-                        .await?
-                        {
+                        ensure!(control::scope(&data, &owner) == expected);
+                        let turn = control::Turn {
+                            app: &app,
+                            data: &data,
+                            route,
+                            text: &text,
+                            session: &owner,
+                            previous,
+                            job: &job,
+                            confirmed,
+                            client: &client,
+                        };
+                        if let Some(answer) = control::ask(&turn, &approved).await? {
                             return Ok(answer);
                         }
                     }
+                    job.events.send_modify(|p| p.activity = None);
                     complete(
                         &app,
                         &text,
@@ -934,21 +978,33 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             )?)
         }
         ("GET", ["chat", "runs", id]) => {
-            if let Some(r) = a.runs.lock().unwrap().get(*id) {
+            if let Some(r) = a
+                .runs
+                .lock()
+                .unwrap()
+                .get(*id)
+                .filter(|r| r.client == cookie(&i.h, "logios"))
+            {
                 follow(r.clone())
             } else {
                 fail(404, "Reply expired")
             }
         }
         ("POST", ["chat", "runs", id, "stop"]) => {
-            if let Some(r) = a.runs.lock().unwrap().get(*id) {
+            if let Some(r) = a
+                .runs
+                .lock()
+                .unwrap()
+                .get(*id)
+                .filter(|r| r.client == cookie(&i.h, "logios"))
+            {
                 r.stop.notify_one()
             }
             ok()
         }
         ("POST", ["chat", "runs", id, "activity"]) => {
             let jobs = a.runs.lock().unwrap();
-            let Some(job) = jobs.get(*id) else {
+            let Some(job) = jobs.get(*id).filter(|r| r.client == cookie(&i.h, "logios")) else {
                 return missing();
             };
             push::valid_device(v)?;

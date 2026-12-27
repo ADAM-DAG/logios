@@ -176,6 +176,27 @@ struct UnifiedTest {
     }
     guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
     try await checkMailApproval(server)
+    guard let share = server.superview?.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton })
+      .first(where: { $0.title == "Share Mac stats" }) else { throw AppFailure.generationFailed }
+    func readings(_ view: WKWebView) async throws -> Bool {
+      try await view.callAsyncJavaScript(
+        "return (await (await fetch('/api/snapshot')).json()).machines.some(m=>m.id==='connected-mac' && m.stats.memTotal>0 && m.stats.diskTotal>0 && m.stats.cores>0)",
+        arguments: [:], in: nil, contentWorld: .page) as? Bool == true
+    }
+    guard try await !readings(server) else { throw AppFailure.generationFailed }
+    share.performClick(nil)
+    for _ in 0..<60 {
+      if share.title == "Stop sharing" { break }
+      try await Task.sleep(for:.milliseconds(100))
+    }
+    guard try await readings(server) else { throw AppFailure.generationFailed }
+    share.performClick(nil)
+    for _ in 0..<60 {
+      if share.isEnabled { break }
+      try await Task.sleep(for:.milliseconds(100))
+    }
+    guard try await !readings(server) else { throw AppFailure.generationFailed }
+    print("Session-only Mac vitals sharing and revocation passed.")
     dashboard.disconnectStack()
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await wait(dashboard, for: "document.body.innerText.includes('Manage from this Mac') && document.body.innerText.includes('Reconnect')")
