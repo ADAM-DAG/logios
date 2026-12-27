@@ -16,6 +16,7 @@ struct MailView: View {
 struct MailContent: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @State private var newMessage = false
     @State private var confirmAll = false
     @State private var editingGroup: Inbox.Group?
 
@@ -28,6 +29,9 @@ struct MailContent: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar { toolbar }
             .safeAreaInset(edge: .top, spacing: 0) { picker.background(Palette.bg) }
+            .sheet(isPresented: $newMessage) {
+                NewMessageView()
+            }
             .sheet(item: $editingGroup) { group in
                 InboxGroupEditor(inbox: store.inbox, group: group)
                     .presentationDetents([.medium, .large])
@@ -62,6 +66,12 @@ struct MailContent: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("New message", systemImage: "square.and.pencil") {
+                Haptics.tap()
+                newMessage = true
+            }
+        }
         if store.mailTab == .needs || store.mailTab == .fyi {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

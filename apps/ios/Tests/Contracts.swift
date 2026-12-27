@@ -42,6 +42,43 @@ struct Contracts {
         {"boxes":[{"id":"work","user":"me@example.org","label":"Studio"}],
          "groups":[{"id":"g","name":"Studio","accounts":["work"]}]}
         """#.utf8))
+        var choices = inbox
+        choices.boxes.append(.init(id: "home", user: "me@home.invalid", label: "Personal", sending: true))
+        precondition(choices.sender(for: nil)?.id == "home")
+        precondition(choices.sender(for: .group("g"))?.id == "work")
+        precondition(choices.sender(for: .project("Studio"))?.id == "work")
+        precondition(choices.sender(for: .box("work"))?.id == "work")
+        precondition(choices.sender(for: .box("removed")) == nil && choices.sender(for: .group("removed")) == nil)
+        let message = NewMail(account: "work", to: " a@example.org ", subject: "New ", text: "Hi").normalized
+        let encoded = try JSONDecoder().decode([String:String].self, from: JSONEncoder().encode(message))
+        precondition(encoded == ["account": "work", "to": "a@example.org", "subject": "New", "text": "Hi"])
+        var receipt = drafts[0]
+        receipt.id = String(repeating: "a", count: 32)
+        receipt.base = String(repeating: "b", count: 64)
+        receipt.account = message.account
+        receipt.mailbox = "me@example.org"
+        precondition(message.matches(receipt, from: "me@example.org"))
+        for change in [
+            { (d: inout MailDraft) in d.account = "home" }, { $0.to = "other@example.org" },
+            { $0.from = "other@example.org" }, { $0.subject += "!" }, { $0.text += "!" },
+            { $0.cc = drafts[1].cc }, { $0.bcc = drafts[2].bcc }, { $0.files = drafts[2].files },
+            { $0.formatting = "html" }, { $0.kind = .reply }, { $0.base = "" }, { $0.id = "" }
+        ] as [(inout MailDraft) -> Void] {
+            var changed = receipt
+            change(&changed)
+            precondition(!message.matches(changed, from: "me@example.org"))
+        }
+        for address in ["", "a@b,other@b", "a@b;other@b", "a@b\nBcc: other@b", "no-address"] {
+            var invalid = message
+            invalid.to = address
+            precondition(invalid.problem != nil)
+        }
+        var invalid = message
+        invalid.subject = "Hi\r\nBcc: other@b"
+        precondition(invalid.problem != nil)
+        invalid = message
+        invalid.text = String(repeating: "é", count: 32001)
+        precondition(invalid.problem != nil)
         let mail = snapshot.mails[0]
         precondition(inbox.includes(mail, in: .group("g")) && inbox.includes(mail, in: .box("work")))
         precondition(!inbox.includes(mail, in: .group("gone")) && !inbox.includes(mail, in: .box("other")))
@@ -61,6 +98,6 @@ struct Contracts {
         precondition(review.approvalTitle == "Allow once")
         review.confirm = false
         precondition(review.approvalTitle == nil)
-        print("Pairing, snapshot, drafts, inbox filters and Hermes review checks passed")
+        print("Pairing, snapshot, new mail, drafts, inbox filters and Hermes review checks passed")
     }
 }
