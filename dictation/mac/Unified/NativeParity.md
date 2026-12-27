@@ -16,6 +16,14 @@ The migration starts at installed beta 50, a05ced7386a5e1c88e336d27f392d37c2e718
 - [x] Existing Mac integration. Dictation and Fn, microphone and permissions, speech testing, shortcuts, proofreading, dictionary and snippets, general preferences, launch settings, saved machines and startup, optional stats, Hermes model switcher, phone QR and revocation.
 - [x] Signed bundle launch, native regression suite, local and simulated SSH fixtures, 288-message timing and visual review.
 
+## Beta 52 verification
+
+The 27 December 2026 package uses Mac code at 544f292. Its Rust companion matches the beta 50 and 51 app bundles byte for byte. The checksum, deep signature, framework guard, isolated launch and full native regression suite passed. The installed copy reconnected to its local companion and the existing SSH tunnel.
+
+The suite recorded 53 native windows and sheets and 119 frames of the moving title bar selection. The checks cover the displayed Ask model, empty and populated drafts, the compact composer and split window, a multiline prompt, sender details, Cc and Bcc, long subjects and narrow mail layouts. Shift-Return in the active Ask editor inserted a newline over a selection. Return submitted the message exactly once to the test server.
+
+The 288-message fixture used 30 AppKit clicks across two inboxes. Layout took 4.82 ms at the median and 5.82 ms at the 95th percentile. Including a separate display flush, the median was 7.44 ms and the 95th percentile was 9.73 ms.
+
 ## Beta 51 verification
 
 The 27 December 2026 run used the Mac code at b46208d and the byte-identical Rust companion from beta 50. The ZIP passed checksum, deep signature and framework checks. The packaged executable started with a temporary profile. The native regression suite passed with Swift 6 warnings treated as errors. It captured 45 window and sheet views including compact layouts and a simulated server.
