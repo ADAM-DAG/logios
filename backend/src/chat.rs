@@ -998,6 +998,17 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 .get(*id)
                 .filter(|r| r.client == cookie(&i.h, "logios"))
             {
+                // A completed mail preview can still have a one-use approval.
+                // Cancel consumes it under the same lock as confirmation.
+                r.events.send_if_modified(|last| {
+                    if !last.done || !last.context["pending"]["status"].is_string() {
+                        return false;
+                    }
+                    last.context = V::Null;
+                    last.mail["confirm"] = json!(false);
+                    last.mail["more"] = json!(false);
+                    true
+                });
                 r.stop.notify_one()
             }
             ok()

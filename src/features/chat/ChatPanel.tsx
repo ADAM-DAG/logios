@@ -570,6 +570,8 @@ export default function ChatPanel() {
       else setAway(distance() > 24);
     });
     ro.observe(inner);
+    // The composer and viewport can change height without resizing a reply.
+    ro.observe(el);
     const t = window.setTimeout(() => (settled.current = true), 300);
     return () => {
       ro.disconnect();
@@ -582,6 +584,7 @@ export default function ChatPanel() {
   const lastRole = last?.role;
   useEffect(() => {
     if (lastRole === "me") {
+      userAt.current = 0;
       stick.current = true;
       setAway(false);
       toBottom(true);
@@ -641,6 +644,7 @@ export default function ChatPanel() {
     }
   };
   const jump = () => {
+    userAt.current = 0;
     stick.current = true;
     setAway(false);
     toBottom(true);
@@ -716,8 +720,13 @@ export default function ChatPanel() {
           onScroll={onScroll}
           onWheel={markUser}
           onTouchMove={markUser}
-          onPointerDown={markUser}
-          onKeyDown={markUser}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) markUser();
+          }}
+          onKeyDown={(e) => {
+            if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(e.key))
+              markUser();
+          }}
           className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
           aria-live="polite"
           aria-relevant="additions"

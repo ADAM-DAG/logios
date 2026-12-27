@@ -2,6 +2,8 @@
 //! credentials, or authority to choose a recipient or approve a delivery.
 use super::*;
 use chrono::NaiveDate;
+#[path = "mail_done.rs"]
+mod done;
 
 #[derive(Default)]
 pub(super) struct Search {
@@ -117,6 +119,10 @@ fn destructive(text: &str) -> bool {
 }
 pub(crate) fn related(text: &str, previous: &V) -> bool {
     mail_question(text)
+        || matches!(
+            done::request(text, previous),
+            Some(done::Request::Page(_) | done::Request::Undo)
+        )
         || (previous["plan"].is_object()
             && (follow_up(text)
                 || destructive(text)
@@ -277,16 +283,37 @@ pub(crate) async fn ask(
         }
         return Ok(Some("Your mail permission is for a different model. Choose the same provider for chat and mail in Settings → AI defaults.".into()));
     }
+    let request = done::request(text, previous);
+    let status = t.confirmed && matches!(st(&approved["status"]), "open" | "done");
+    let continuing = previous["markDone"] == true
+        && matches_re(
+            r"(?i)^(?:continue search(?: for older results)?|next (?:page|batch)|more results|older|verder|ouder)[.?!]?$",
+            text.trim(),
+        );
+    if (request.is_some() || status || continuing) && control::mode(d, "sort") == "block" {
+        return Ok(Some(t.blocked("Organizing mail")));
+    }
+    if status {
+        return done::apply(t, None, approved["status"] == "open");
+    }
+    match request {
+        Some(done::Request::Page(index)) => return done::apply(t, index, false),
+        Some(done::Request::Undo) => return done::apply(t, None, true),
+        _ => {}
+    }
     let today = chrono::Utc::now().format("%Y-%m-%d");
     let follow = previous["plan"].is_object();
     let reading =
         follow && text == "Continue reading message #1" && previous["bodyOffset"].is_number();
     let older = follow
+        && request.is_none()
         && matches_re(
             r"(?i)\b(older|next page|next batch|continue search|more results|ouder|verder)\b",
             text,
         );
-    let reuse = follow
+    let marking = matches!(request, Some(done::Request::Search)) || continuing;
+    let reuse = !marking
+        && follow
         && !older
         && matches_re(
             r"(?i)\b((first|second|third|eerste|tweede) (one|message|email|bericht|mail)|(?:reply to|draft for|summarize|read|sort|label|reageer op) (those|them|daarop)|message #?\d+|thread #?\d+)\b",
@@ -303,8 +330,13 @@ pub(crate) async fn ask(
         json!({"term":"","folder":"inbox"})
     } else {
         job.activity("Planning mail search");
+        let guidance = if marking {
+            "This is a supported Mark Done search. Use one shared literal such as the sending platform when filtering for a particular project. Check finer criteria separately after retrieval. Use inbox unless the user names another folder. Do not infer unread, dates or an account."
+        } else {
+            ""
+        };
         let prompt = format!(
-            r#"Plan a mailbox lookup. Today is {today} UTC. No tools. For general questions, troubleshooting or writing new mail return {{"lookup":false}}. Otherwise return only JSON with lookup true, term (one short literal name, address or topic, empty for an overview), sender (boolean), folder (all for searches, inbox for inbox overviews, sent, archive, or an exact folder name), account (only an exact email address explicitly requested, otherwise empty), unread (boolean), since and before (YYYY-MM-DD or empty strings, before exclusive). For follow-ups include previous filters as needed. For a specific prior result include detail (1-based number) and thread (boolean). To continue a page set older true. Previous filters: {}. Question: {}"#,
+            r#"Plan a mailbox lookup. {guidance} Today is {today} UTC. No tools. For general questions, troubleshooting or writing new mail return {{"lookup":false}}. Otherwise return only JSON with lookup true, term (one short literal name, address or topic, empty for an overview), sender (boolean), folder (all for searches, inbox for inbox overviews, sent, archive, or an exact folder name), account (only an exact email address explicitly requested, otherwise empty), unread (boolean), since and before (YYYY-MM-DD or empty strings, before exclusive). For follow-ups include previous filters as needed. For a specific prior result include detail (1-based number) and thread (boolean). To continue a page set older true. Previous filters: {}. Question: {}"#,
             previous["plan"],
             cut(text, 3000)
         );
@@ -316,8 +348,29 @@ pub(crate) async fn ask(
         };
         plan
     };
+    if !plan.is_object() {
+        return Ok(Some(
+            "I couldn’t verify the search. Try a sender or a subject.".into(),
+        ));
+    }
     if plan["lookup"] == false {
-        return Ok(None);
+        return Ok(
+            marking.then(|| "Which messages should I mark done? Try a sender or a subject.".into())
+        );
+    }
+    if marking && !older {
+        for key in ["detail", "thread", "older", "sent"] {
+            remove(&mut plan, key)
+        }
+        if !matches_re(r"(?i)\b(unread|unseen|ongelezen)\b", text) {
+            remove(&mut plan, "unread")
+        }
+        if !matches_re(
+            r"(?i)\b(folder|archive|archived|history|all mail|archief|map)\b",
+            text,
+        ) {
+            plan["folder"] = json!("inbox");
+        }
     }
     let older = older || (follow && plan["older"] == true);
     if older {
@@ -335,12 +388,14 @@ pub(crate) async fn ask(
         ));
     };
     let safe = !destructive(text) && !matches_re(r"(?i)\b(don't|do not|never|niet|geen)\b", text);
-    let draft = safe
+    let draft = !marking
+        && safe
         && matches_re(
             r"(?i)\b(drafts?|write|prepare|compose|reply to|schrijf|stel|maak|beantwoord|reageer)\b",
             text,
         );
-    let sort = safe
+    let sort = !marking
+        && safe
         && matches_re(
             r"(?i)\b(sort|organize|organise|triage|categorize|label|sorteer|organiseer)\b",
             text,
@@ -459,7 +514,9 @@ pub(crate) async fn ask(
             .map(|x| st(&x["user"]))
             .collect::<Vec<_>>()
             .join(", ");
-        let what = if draft && sort {
+        let what = if marking {
+            "Find messages to review before marking done"
+        } else if draft && sort {
             "Read, sort and draft replies"
         } else if draft {
             "Read and draft replies"
@@ -509,7 +566,7 @@ pub(crate) async fn ask(
             r"(?i)\b(all matches|all (?:my )?(?:e-?mails?|messages)|entire (?:history|archive|mailbox)|every (?:e-?mail|message)|alle (?:mails|berichten))\b",
             question,
         );
-    let rounds = if aggregate { 4 } else { 1 };
+    let rounds = if aggregate || marking { 4 } else { 1 };
     let size = (48 / allowed.len()).clamp(1, pages::PAGE);
     let mut body_offset = None;
     let mut partial_detail = false;
@@ -640,7 +697,13 @@ pub(crate) async fn ask(
     let coverage = format!(
         "{checked} of {count} {} checked · {folder} · {total} {}{}",
         if count == 1 { "inbox" } else { "inboxes" },
-        if total == 1 { "match" } else { "matches" },
+        if marking {
+            "searched"
+        } else if total == 1 {
+            "match"
+        } else {
+            "matches"
+        },
         if more {
             " · more available"
         } else if gaps.is_empty() {
@@ -655,7 +718,25 @@ pub(crate) async fn ask(
     remove(&mut plan, "thread");
     remove(&mut plan, "older");
     let mut context = json!({"key":t.key(),"bodyOffset":body_offset,"gaps":gaps,"refs":refs,"start":start,"next":next,"total":total,"plan":plan,"question":cut(question,1500)});
-    let mut info = json!({"coverage":coverage,"readMore":body_offset.is_some(),"gaps":gaps,"more":more,"results":rows.iter().map(|m|json!({"sent":m["sent"],"subject":cut(st(&m["subject"]),120),"from":cut(st(&m["from"]),60),"folder":m["folder"]})).collect::<Vec<_>>()});
+    let mut info =
+        json!({"coverage":coverage,"readMore":body_offset.is_some(),"gaps":gaps,"more":more});
+    if marking {
+        context["markDone"] = json!(true);
+    } else {
+        let can_sort = control::mode(d, "sort") != "block";
+        let results = rows
+            .iter()
+            .map(|m| {
+                json!({
+                    "sent":m["sent"],"subject":cut(st(&m["subject"]),120),
+                    "from":cut(st(&m["from"]),60),"folder":m["folder"],
+                    "canMarkDone":can_sort && done::eligible(d,m,false)
+                })
+            })
+            .collect::<Vec<_>>();
+        info["canMarkDone"] = json!(results.iter().any(|m| m["canMarkDone"] == true));
+        info["results"] = json!(results);
+    }
     if rows.is_empty() {
         job.mail(info, context);
         return Ok(Some(
@@ -668,6 +749,9 @@ pub(crate) async fn ask(
             }
             .into(),
         ));
+    }
+    if marking {
+        return done::preview(t, &rows, context, info).await;
     }
     let budget = 48000 / rows.len().min(48);
     let messages=rows.iter().enumerate().map(|(index,m)|json!({

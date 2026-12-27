@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, PenLine } from "lucide-react";
+import { Check, ChevronRight, PenLine, Undo2 } from "lucide-react";
 import { Button } from "@/ui";
 import { json } from "@/lib/api";
 import { useStore } from "@/lib/store";
@@ -12,7 +12,24 @@ export function MailResult({ message }: { message: ChatMessage }) {
   const info = message.mail!;
   const [busy, setBusy] = useState(false);
   const latest = useStore((s) => s.chat.at(-1)?.id === message.id);
+  const actionable = latest && !message.streaming && !message.error;
+  const statusAction = info.statusAction;
   const toast = useStore((s) => s.toast);
+  async function cancelReview() {
+    if (!message.runId) return;
+    setBusy(true);
+    try {
+      await json("/api/chat/runs/" + encodeURIComponent(message.runId) + "/stop", {
+        method: "POST",
+        body: "{}",
+      });
+      useStore.getState().dismissMailReview(message.id);
+    } catch {
+      toast("Couldn’t cancel the review. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   function open() {
     const target = info.open;
     if (target === "access")
@@ -77,7 +94,7 @@ export function MailResult({ message }: { message: ChatMessage }) {
             </p>
           ),
       )}
-      {info.confirm && latest && (
+      {info.confirm && !info.statusAction && actionable && (
         <div className="flex gap-2 flex-wrap">
           <Button
             variant="solid"
@@ -123,22 +140,27 @@ export function MailResult({ message }: { message: ChatMessage }) {
         </details>
       )}
       {!!info.results?.length && (
-        <details className="rounded-xl border border-line bg-card text-sm overflow-hidden">
+        <details
+          open={!!statusAction && actionable && !!info.confirm}
+          className="rounded-xl border border-line bg-card text-sm overflow-hidden min-w-0"
+        >
           <summary className="px-3 py-2 cursor-pointer text-t2">
             {info.results.length}{" "}
-            {info.results.length === 1 ? "message" : "messages"} on this page
+            {info.results.length === 1 ? "message" : "messages"}
+            {info.statusAction ? " for review" : " on this page"}
           </summary>
-          <ol className="max-h-64 overflow-y-auto divide-y divide-line border-t border-line">
+          <ol className="max-h-[min(32dvh,16rem)] overflow-y-auto divide-y divide-line border-t border-line">
             {info.results.map((m, i) => (
               <li key={i} className="py-2 px-3 min-w-0">
-                <p className="truncate">
+                <p className={info.statusAction ? "break-words" : "truncate"}>
                   {i + 1}. {m.subject}
                 </p>
                 <p className="truncate text-xs text-t2">
                   {m.from} · {m.folder}
                 </p>
-                {latest && (
-                  <div className="flex gap-4 mt-2 text-xs">
+                {m.mailbox && <p className="text-xs text-t2 break-all">{m.mailbox}</p>}
+                {actionable && !info.statusAction && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-2 mt-2 text-xs">
                     <button onClick={() => send("Read message #" + (i + 1))}>
                       Read message
                     </button>
@@ -154,6 +176,11 @@ export function MailResult({ message }: { message: ChatMessage }) {
                         Draft reply
                       </button>
                     )}
+                    {m.canMarkDone && (
+                      <button onClick={() => send("Mark message #" + (i + 1) + " done")}>
+                        Mark done
+                      </button>
+                    )}
                   </div>
                 )}
               </li>
@@ -161,7 +188,34 @@ export function MailResult({ message }: { message: ChatMessage }) {
           </ol>
         </details>
       )}
-      {latest && info.readMore && (
+      {actionable && statusAction && info.confirm && (
+        <div className="flex gap-2 flex-wrap">
+          <Button
+            variant="solid"
+            disabled={busy}
+            onClick={() =>
+              useStore.getState().sendChat(statusAction, undefined, "", true)
+            }
+          >
+            <Check size={14} /> {info.statusAction}
+          </Button>
+          <Button disabled={busy} onClick={() => void cancelReview()}>Cancel</Button>
+        </div>
+      )}
+      {statusAction && info.confirm === false && (
+        <p className="text-sm text-t2">Review cancelled.</p>
+      )}
+      {actionable && info.undoDone && (
+        <Button className="justify-self-start" onClick={() => send("Undo marking done")}>
+          <Undo2 size={14} /> Undo
+        </Button>
+      )}
+      {actionable && info.canMarkDone && (
+        <Button className="justify-self-start" onClick={() => send("Mark these done")}>
+          <Check size={14} /> Mark this page done
+        </Button>
+      )}
+      {actionable && info.readMore && (
         <Button
           className="justify-self-start"
           onClick={() => send("Continue reading message #1")}
@@ -169,7 +223,7 @@ export function MailResult({ message }: { message: ChatMessage }) {
           Read next section
         </Button>
       )}
-      {latest && info.more && (
+      {actionable && info.more && !info.confirm && (
         <Button
           className="justify-self-start"
           onClick={() => send("Continue search for older results")}

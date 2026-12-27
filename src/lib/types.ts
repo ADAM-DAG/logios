@@ -264,7 +264,11 @@ export interface ChatMessage {
     gaps?: string[];
     more?: boolean;
     readMore?: boolean;
-    results?: {sent?: boolean; subject: string; from: string; folder: string}[];
+    statusAction?: "Mark done" | "Reopen";
+    statusChange?: { ids: string[]; state: "open" | "done" };
+    undoDone?: boolean;
+    canMarkDone?: boolean;
+    results?: {sent?: boolean; canMarkDone?: boolean; mailbox?: string; subject: string; from: string; folder: string}[];
     allow?: string;
     drafts?: {id: string; to: string; subject: string; preview?: string}[];
   };

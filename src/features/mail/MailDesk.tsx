@@ -230,10 +230,23 @@ export function MailDesk({
   }
   useEffect(() => {
     void reload();
+    function statusChanged(event: Event) {
+      const { ids, state } = (event as CustomEvent<{ ids: string[]; state: string }>).detail;
+      const changed = new Set(ids);
+      const update = (rows: Row[]) => rows.map((row) =>
+        changed.has(row.id) ? { ...row, state } : row,
+      );
+      // History and older pages are outside the current workspace response.
+      extend(update);
+      set((current) => current && { ...current, rows: update(current.rows) });
+      void reload();
+    }
+    window.addEventListener("logios:mail-status", statusChanged);
     const timer = setInterval(() => void reload(), 60000);
     return () => {
       pending.current?.abort();
       generation.current++;
+      window.removeEventListener("logios:mail-status", statusChanged);
       clearInterval(timer);
     };
   }, []);
@@ -808,12 +821,12 @@ export function MailDesk({
                         onClick={() =>
                           void action("status", {
                             ids: [row.id],
-                            status: folder === "Done" ? "open" : "done",
+                            status: row.state !== "open" ? "open" : "done",
                           })
                         }
                       >
                         <Check size={14} />
-                        {folder === "Done" ? "Reopen" : "Done"}
+                        {row.state !== "open" ? "Reopen" : "Done"}
                       </Button>
                       {data?.mac &&
                         (row.gmailId ||

@@ -255,7 +255,7 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     assert.equal(await page.getByLabel("Cc",{exact:true}).inputValue(),"colleague@example.org, team@example.org");
     await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
     await shot("inbox");
-    const rows = page.locator("[data-message]");
+    const rows = page.locator("button[data-message]");
     assert.equal(await rows.count(), 2);
     await rows.first().focus();
     await page.keyboard.press("ArrowDown");
@@ -304,6 +304,14 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
       assert.match(prompt,/b@example.org/);
       assert.doesNotMatch(prompt,/fixture-secret|mailPasswordV1|127\.0\.0\.1/);
       await shot("chat");
+      await chat.getByRole("button", {name:"Mark this page done"}).click();
+      await chat.getByText("Marked 2 messages as done in Logios.").waitFor();
+      await rows.first().waitFor({state:"detached"});
+      assert((await workspace()).rows.every(m => m.state === "done"));
+      await chat.getByRole("button", {name:"Undo",exact:true}).click();
+      await chat.getByText("Reopened 2 messages in Logios.").waitFor();
+      await rows.nth(1).waitFor();
+      assert((await workspace()).rows.every(m => m.state === "open"));
       await ask("Find email from Alex");
       await chat.getByText(/Two messages from Alex/).nth(1).waitFor();
       assert(commands.includes("SEARCH"));
@@ -344,6 +352,33 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
         const {revision}=await (await call("chat/access")).json();
         assert.equal((await call("chat/access",{key,mode,revision},"PUT")).status,200);
       };
+      const selected = await askApi("What needs me in my inboxes?");
+      const priorCalls = calls.length;
+      const one = await askApi("Mark message #1 done", selected.id);
+      assert.equal(one.mail.statusChange.ids.length, 1);
+      assert.equal((await workspace()).rows.filter(m => m.state === "done").length, 1);
+      await askApi("Undo", one.id);
+      assert.equal(calls.length, priorCalls);
+      assert((await workspace()).rows.every(m => m.state === "open"));
+      await access("sort", "ask");
+      const fresh = await askApi("What needs me in my inboxes?");
+      const pending = await askApi("Mark those as done", fresh.id);
+      assert(pending.mail.confirm && pending.mail.statusAction === "Mark done");
+      assert((await workspace()).rows.every(m => m.state === "open"));
+      await access("sort", "block");
+      assert.equal((await call("chat",{id:randomUUID(),text:"Mark done",previous:pending.id,confirm:true})).status,409);
+      assert.match((await askApi("Mark all my emails as done")).text,/blocked/);
+      assert((await workspace()).rows.every(m => m.state === "open"));
+      await access("sort", "allow");
+      const review = await askApi("Mark all archive emails done");
+      assert.equal(review.mail.results.length,138);
+      const changed = await askApi("Mark done",review.id,true);
+      assert.equal(changed.mail.statusChange.ids.length,138);
+      assert.equal((await call("chat",{id:randomUUID(),text:"Mark done",previous:review.id,confirm:true})).status,409);
+      const reversed = await askApi("Undo marking done", changed.id);
+      assert.equal(reversed.mail.statusChange.ids.length,138);
+      assert.equal((await workspace()).drafts.length,1);
+      assert((await workspace()).rows.every(m => m.state === "open"));
       const first=await askApi("Check archive emails");
       assert.equal(first.mail.results.length,48);
       assert(first.mail.more);
@@ -455,6 +490,76 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
       await page.getByLabel("Search mail",{exact:true}).press("Enter");
       await page.getByText("Ancient invoice").first().waitFor();
       await shot("history-search");
+
+      await access("account-"+box.id,"allow");
+      await access("read","allow");
+      for (let n=3; n<=9; n++) {
+        assert((await call("services/mail", {
+          host:"127.0.0.1", user:"test"+n+"@example.org", secret:randomUUID(),
+        },"PUT")).ok);
+      }
+      const batch = await askApi("Mark all archive emails done");
+      assert(batch.mail.more && batch.mail.gaps.some(g=>g.includes("b@example.org")));
+      const appliedBatch = await askApi("Mark done",batch.id,true);
+      assert(appliedBatch.mail.more);
+      const nextBatch = await askApi("Continue search for older results",appliedBatch.id);
+      assert.equal(nextBatch.mail.statusAction,"Mark done");
+      assert(nextBatch.mail.results.length > 0);
+      assert((await call("chat/runs/"+nextBatch.id+"/stop",{})).ok);
+      assert.equal((await call("chat",{id:randomUUID(),text:"Mark done",previous:nextBatch.id,confirm:true})).status,409);
+      await askApi("Undo marking done",appliedBatch.id);
+      commands.push("simulateGitHub");
+      await call("mail/workspace?fresh=1");
+      await click("Inbox");
+      await click("Ask Hermes");
+      await chat.locator("[data-new-conversation]").click();
+      const example = "can you mark all the chat gpt github emails as done";
+      await ask(example);
+      const preview = chat.getByRole("button", {name:"Mark done",exact:true});
+      await preview.waitFor();
+      await chat.getByText(/9 of 9 inboxes checked.*11 searched.*complete/).waitFor();
+      assert.equal(await chat.locator("details[open] li").count(),8);
+      assert.equal(await chat.locator("details[open]").getByText(/other.project/).count(),0);
+      assert((await workspace()).rows.every(m=>m.state==="open"));
+      await shot("done-preview");
+      await page.setViewportSize({width:390,height:810});
+      const visibleAction = async button => {
+        await page.waitForTimeout(600);
+        assert(await button.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return [rect.top + 6, rect.bottom - 6].every(y =>
+            el.contains(document.elementFromPoint(rect.x + rect.width / 2, y)));
+        }), "Mail action must be fully visible without scrolling");
+      };
+      await visibleAction(preview);
+      await shot("done-compact");
+      assert(await chat.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      const callsBefore = calls.length;
+      await preview.click();
+      await chat.getByText("Marked 8 messages as done in Logios.").waitFor();
+      assert.equal(calls.length, callsBefore);
+      const after = await (await call("mail/workspace?fresh=1")).json();
+      assert.equal(after.rows.filter(m=>m.state==="done").length,8);
+      assert(after.rows.filter(m=>m.state==="done").every(m=>m.subject.includes("codex")));
+      await visibleAction(chat.getByRole("button",{name:"Undo",exact:true}));
+      await shot("done-result");
+      await chat.getByRole("button",{name:"Undo",exact:true}).click();
+      await chat.getByText("Reopened 8 messages in Logios.").waitFor();
+      assert((await workspace()).rows.every(m=>m.state==="open"));
+      await ask(example);
+      await chat.getByRole("button",{name:"Cancel",exact:true}).click();
+      await chat.getByText("Review cancelled.").waitFor();
+      assert.equal(await preview.count(),0);
+      assert((await workspace()).rows.every(m=>m.state==="open"));
+      // A stale selection must never override a later manual change.
+      const stale = await askApi(example);
+      const id = after.rows.find(m=>m.state==="done").id;
+      await call("mail/status",{ids:[id],status:"waiting"});
+      assert.match((await askApi("Mark done", stale.id, true)).text,/selection changed/);
+      assert((await workspace()).rows.every(m=>m.state===(m.id===id?"waiting":"open")));
+      await call("mail/status",{ids:[id],status:"open"});
+      assert(!commands.includes("MOVE") && !commands.includes("STORE"));
+      assert.equal(deliveries.length,0);
       assert.deepEqual(errors,[]);
       return;
     }
@@ -627,6 +732,13 @@ async function mailGateway(){
       if (input.endsWith("Show tasks"))return respond('{"action":"tasks"}');
       if (input.endsWith("Launch command"))return respond('{"action":"shell"}');
       return respond('{"action":"chat"}');
+    }
+    if(input.startsWith("Plan a mailbox lookup") && input.includes("chat gpt github emails"))
+      return respond('{"folder":"all","term":"github","unread":true}');
+    if(input.startsWith("Select mail for a Done preview")) {
+      const rows = JSON.parse(input.split("\nMessages: ").at(-1));
+      const matches = rows.filter(m => !m.subject.includes("other/project")).map(m => m.index);
+      return respond(JSON.stringify({matches}));
     }
     if(input.startsWith("Plan a mailbox lookup") && input.includes("archive emails"))return respond('{"folder":"archive","term":""}');
     if(input.startsWith("Plan a mailbox lookup") && input.includes("Ancient email"))return respond('{"folder":"archive","term":"Ancient"}');
