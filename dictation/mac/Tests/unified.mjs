@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
@@ -48,6 +48,8 @@ try {
     plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
   }), {mode:0o600});
   // The actual packaged CLI must target only the checked alias. No network or Docker.
+  // Each dashboard connection consumes a fresh single-use ticket, just like SSH.
+  symlinkSync(helper, join(home, "dashboard-helper"));
   writeFileSync(join(home, "ssh"), `#!/bin/sh
 set -eu
 while [ "$#" -gt 2 ]; do shift; done
@@ -63,7 +65,7 @@ case "$2" in
     echo '{"phase":"connected"}'
     exit 0 ;;
   *"logios.py ticket && cat >/dev/null")
-    echo '${link.hash.slice(8)}'
+    LOGIOS_HOME="$HOME-board" "$HOME/dashboard-helper" ticket
     exec /bin/cat ;;
 esac
 /bin/cat >/dev/null
