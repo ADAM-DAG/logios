@@ -100,11 +100,17 @@ const mock = createServer(async (req, res) => {
       assert.equal(b.store, false);
       assert.equal(b.stream, true);
       assert.equal(b.model, "example");
+      const setup = b.input[0].content[0].text.includes(
+        "Suggest a Logios setup",
+      );
       calls.push(b.input[0].content);
       res.setHeader("Content-Type", "text/event-stream");
       for (const event of [
-        { type: "response.output_text.delta", delta: "LOG" },
-        { type: "response.output_text.delta", delta: "IOS" },
+        {
+          type: "response.output_text.delta",
+          delta: setup ? '["inbox"' : "LOG",
+        },
+        { type: "response.output_text.delta", delta: setup ? "]" : "IOS" },
         { type: "response.completed", response: { status: "completed" } },
       ]) {
         res.write(
@@ -209,8 +215,9 @@ try {
   if (await welcome.isVisible()) await welcome.click();
   const select = (name) => panel.getByLabel(name, { exact: true });
   await select("Mail summaries and drafts").selectOption(choice);
-  assert.equal(await select("Chat").inputValue(), "hermes");
-  assert.equal(await select("Home widgets").inputValue(), "hermes");
+  assert.equal(await select("Chat").inputValue(), "off");
+  assert.equal(await select("Home widgets").inputValue(), "off");
+  await select("Chat").selectOption("hermes");
   await button("Save AI defaults").click();
   await panel.getByText("AI defaults saved").waitFor();
   assert.equal(calls.length, 0);
@@ -266,6 +273,17 @@ try {
     /Widget saved to Home/,
   );
   assert.equal(calls.length, 4);
+  const proposal = await api("models/setup", {
+    id: choice,
+    goal: "Add an inbox",
+  });
+  assert.deepEqual(await proposal.json(), { features: ["inbox"] });
+  assert.equal(calls.length, 5);
+  assert.doesNotMatch(
+    JSON.stringify(calls.at(-1)),
+    /alex@|hermes.test|fixture-access/,
+  );
+  assert.equal((await models()).routes.chat, "hermes");
   await page.reload();
   page.once("dialog", (dialog) => dialog.accept());
   await button("Disconnect").click();
@@ -286,7 +304,11 @@ try {
     .searchParams;
   assert.equal(reauth.get("client_id"), client);
   assert.equal(reauth.get("ext_agent_host_id"), flow.get("ext_agent_host_id"));
-  assert.equal(calls.length, 4);
+  assert.equal(
+    (await api("models/setup", { id: choice, goal: "Add an inbox" })).status(),
+    422,
+  );
+  assert.equal(calls.length, 5);
   console.log(
     "Plan consent, session, model isolation, streaming, photos, mail and sign-out passed",
   );

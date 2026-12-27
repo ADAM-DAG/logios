@@ -1,0 +1,239 @@
+import { useState } from "react";
+import { Tooltip } from "radix-ui";
+import {
+  ArrowRight,
+  ChevronRight,
+  Laptop,
+  Plus,
+  Server,
+  X,
+} from "lucide-react";
+import { Button, Card, Sheet } from "@/ui";
+import { validHost, loginAddress } from "./agentPlan";
+import { SetupArt } from "./SetupArt";
+
+type Response = {
+  error?: string;
+  state?: "ready" | "running" | "existing" | "opened";
+  hosts?: string[];
+};
+type Bridge = {
+  postMessage: (body: Record<string, string>) => Promise<Response>;
+};
+export function machineBridge() {
+  return (
+    window as Window & {
+      webkit?: { messageHandlers?: { linuxSetup?: Bridge } };
+    }
+  ).webkit?.messageHandlers?.linuxSetup;
+}
+
+export function OpenStack({
+  host,
+  close,
+  local = false,
+  saved = false,
+}: {
+  host: string;
+  close: () => void;
+  local?: boolean;
+  saved?: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const [remember, save] = useState(false);
+  async function connect() {
+    setBusy(true);
+    fail("");
+    try {
+      const data = await machineBridge()?.postMessage({
+        action: "openStack",
+        target: local ? "mac" : "ssh",
+        value: local ? "" : host,
+        starter: "no",
+        remember: remember ? "yes" : "no",
+      });
+      if (data?.state === "opened") close();
+      else fail(data?.error ?? "Open this dashboard in the Logios Mac app.");
+    } catch {
+      fail("Couldn’t open the dashboard. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (saved)
+    return (
+      <div className="flex-1 min-w-0">
+        <button
+          className="w-full flex items-center gap-3 p-4 hover:bg-card-hover"
+          onClick={connect}
+          disabled={busy}
+        >
+          <Server size={18} />
+          <span className="truncate">{busy ? "Connecting…" : host}</span>
+        </button>
+        {error && (
+          <p role="alert" className="px-4 pb-3 text-sm text-warn">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  return (
+    <>
+      {!local && (
+        <label className="flex items-center gap-2 text-sm text-t2">
+          <input
+            type="checkbox"
+            className="accent-white"
+            disabled={busy}
+            checked={remember}
+            onChange={(e) => save(e.target.checked)}
+          />
+          Remember this address on my Mac
+        </label>
+      )}
+      <Button
+        size="md"
+        className="h-11"
+        variant="solid"
+        disabled={busy || (!local && !validHost(host))}
+        onClick={connect}
+      >
+        {busy ? "Connecting…" : "Open in Logios"} <ArrowRight size={16} />
+      </Button>
+      {error && (
+        <p role="alert" className="text-sm text-warn">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Machines({ welcome = false }: { welcome?: boolean }) {
+  const [open, show] = useState(false);
+  const [hosts, setHosts] = useState<string[]>([]);
+  const [target, select] = useState<"mac" | "ssh">();
+  const [host, setHost] = useState("");
+  const [error, fail] = useState("");
+  async function refresh(forget?: string) {
+    try {
+      const result = await machineBridge()?.postMessage({
+        action: forget ? "forgetStack" : "listStacks",
+        value: forget ?? "",
+      });
+      setHosts(result?.hosts?.filter(validHost) ?? []);
+    } catch {
+      fail("Couldn’t update saved addresses.");
+    }
+  }
+  function choose(name: string, local = false) {
+    setHost(name);
+    select(local ? "mac" : "ssh");
+  }
+  return (
+    <>
+      <Button
+        size="md"
+        className="h-9"
+        variant={welcome ? "ghost" : "soft"}
+        onClick={() => {
+          fail("");
+          select(undefined);
+          show(true);
+          void refresh();
+        }}
+      >
+        <Server size={16} />
+        {welcome ? "Open existing dashboard" : "Machines"}
+      </Button>
+      <Tooltip.Provider>
+        <Sheet title="Machines" open={open} onOpenChange={show} width={460}>
+          <div className="p-5 grid grid-cols-1 gap-4">
+            <div className="max-w-[250px] w-full mx-auto">
+              <SetupArt scene={target === "mac" ? "connect" : "ssh"} />
+            </div>
+            {!target ? (
+              <>
+                <h3 className="text-xl font-medium">Open another dashboard</h3>
+                <Card flush className="divide-y divide-line overflow-hidden">
+                  {hosts.map((h) => (
+                    <div key={h} className="flex items-center pr-2">
+                      <OpenStack host={h} saved close={() => show(false)} />
+                      <Button
+                        aria-label={"Forget " + h}
+                        variant="ghost"
+                        onClick={() => void refresh(h)}
+                      >
+                        <X size={15} />
+                      </Button>
+                    </div>
+                  ))}
+                  <button
+                    className="flex w-full p-4 items-center gap-3 hover:bg-card-hover"
+                    onClick={() => choose("")}
+                  >
+                    <Plus size={18} />
+                    Connect a server
+                    <ChevronRight className="ml-auto" size={16} />
+                  </button>
+                  <button
+                    className="flex w-full p-4 items-center gap-3 hover:bg-card-hover"
+                    onClick={() => choose("", true)}
+                  >
+                    <Laptop size={18} />
+                    Docker on this Mac
+                    <ChevronRight className="ml-auto" size={16} />
+                  </button>
+                </Card>
+                <p className="text-t2 text-sm">
+                  For a running Logios installation. To install tools, use the
+                  setup planner.
+                </p>
+                {error && (
+                  <p className="text-warn" role="alert">
+                    {error}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <h3 className="text-xl font-medium">
+                  {target === "mac" ? "Docker on this Mac" : "Connect over SSH"}
+                </h3>
+                {target === "ssh" && (
+                  <label className="grid gap-2">
+                    Server address
+                    <input
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="user@server"
+                      className="w-full min-w-0 border border-line-2 rounded-md p-3 bg-bg"
+                      value={host}
+                      onChange={(e) => setHost(loginAddress(e.target.value))}
+                    />
+                    <span className="text-sm text-t2">
+                      {host && !validHost(host)
+                        ? "Use a name or user@host without ports or commands."
+                        : "Use a saved SSH name, Tailscale IP or MagicDNS name."}
+                    </span>
+                  </label>
+                )}
+                <OpenStack
+                  host={host}
+                  local={target === "mac"}
+                  close={() => show(false)}
+                />
+                <Button variant="ghost" onClick={() => select(undefined)}>
+                  Back to machines
+                </Button>
+              </>
+            )}
+          </div>
+        </Sheet>
+      </Tooltip.Provider>
+    </>
+  );
+}

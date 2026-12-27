@@ -487,7 +487,10 @@ try {
         .fill("http://127.0.0.1:" + model.address().port);
       await page.getByText("Test and save").click();
       await page.getByText("test-vision", { exact: true }).waitFor();
-      await guide.getByText("Test your chat model").click();
+      await guide.getByText("Choose a chat model").click();
+      const chatChoice = page.getByLabel("Chat", { exact: true });
+      assert.equal(await chatChoice.inputValue(), "off");
+      await chatChoice.selectOption("local:test-vision");
       await page.locator("#setting-models").scrollIntoViewIfNeeded();
       await page.screenshot({ path: "build/ai-open.png" });
       const more = page.getByText("Connect another provider", { exact: true });

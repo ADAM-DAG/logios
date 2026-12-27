@@ -129,6 +129,7 @@ def agent_options(args):
         "services",
         "starter_models",
         "reconfigure",
+        "new_only",
     ):
         value = getattr(args, name, None)
         if value is not None and value is not False:
@@ -153,14 +154,14 @@ def transfer(mode, args):
         ]
     )
     run = subprocess.run(
-        [*ssh_base(args.ssh, mode == "agent"), args.ssh, command],
+        [*ssh_base(args.ssh, mode in ("agent", "native")), args.ssh, command],
         input=data,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if mode == "agent" else None,
         timeout=None
         if mode == "agent" and args.action in ("backup", "verify-backup", "restore")
         else 8000
-        if save
+        if save and mode != "native"
         else 120,
     )
     if run.returncode == 255:
@@ -210,7 +211,20 @@ def app_tunnel(host, names, mapping):
     return None
 
 
+def _native_link(url, tunnel=None):
+    """Private pipe to the Mac shell. Closing its input releases the SSH tunnel."""
+    import select
+
+    print(url, flush=True)
+    if tunnel is None:
+        sys.stdin.buffer.read(1)
+    else:
+        # A tunnel has no further protocol messages. Exit on disconnect or app close.
+        select.select([sys.stdin, tunnel.stdout], [], [])
+
+
 def dispatch(mode, args):
+    native = mode == "native"
     if not args.ssh:
         from .agent import run_cli
 
@@ -219,7 +233,10 @@ def dispatch(mode, args):
         ticket = run_cli("ticket").stdout.strip()
         if not re.fullmatch("[a-f0-9]{64}", ticket):
             raise RuntimeError("Start Logios before connecting.")
-        open_private(f"http://127.0.0.1:{port('LOGIOS_PORT', 8787)}/#ticket={ticket}")
+        url = f"http://127.0.0.1:{port('LOGIOS_PORT', 8787)}/#ticket={ticket}"
+        if native:
+            return _native_link(url)
+        open_private(url)
         return
     revision, result = transfer(mode, args)
     if mode == "agent":
@@ -247,7 +264,9 @@ def dispatch(mode, args):
         raise RuntimeError(
             "Use different, valid ports for setup, dashboard and automations."
         )
-    ssh = ssh_base(args.ssh, False)
+    if native and any(p < 1024 for p in ports):
+        raise RuntimeError("Use unprivileged ports for the Mac dashboard.")
+    ssh = ssh_base(args.ssh, native)
     for p in ports:
         # OpenSSH can reuse a just-closed tunnel. ExitOnForwardFailure handles busy ports.
         ssh.extend(["-L", f"127.0.0.1:{p}:127.0.0.1:{p}"])
@@ -286,6 +305,11 @@ def dispatch(mode, args):
         text=True,
     ) as tunnel:
         try:
+            if native:
+                import select
+
+                if not select.select([tunnel.stdout], [], [], 45)[0]:
+                    raise RuntimeError("The dashboard did not respond.")
             line = tunnel.stdout.readline().strip()
             if setup:
                 url = line.split(" ")[-1]
@@ -301,6 +325,8 @@ def dispatch(mode, args):
                         "The remote dashboard is unavailable. Check agent status."
                     )
                 url = f"http://127.0.0.1:{board}/#ticket={line}"
+            if native:
+                return _native_link(url, tunnel)
             print(
                 "Connected over SSH. Keep this window open. Control-C closes the tunnel.",
                 flush=True,

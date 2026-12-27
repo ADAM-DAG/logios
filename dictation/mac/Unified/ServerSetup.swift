@@ -6,6 +6,7 @@ import WebKit
 final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
   weak var dashboard: Dashboard?
   private var busy = false
+  private var approvedPlan: StackInstall?
 
   init(dashboard: Dashboard) { self.dashboard = dashboard }
 
@@ -46,8 +47,111 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     busy = true
     defer { busy = false }
     var output: URL?
+    #if !LOGIOS_TEST
     let cancelled = ["error": "Cancelled."]
+    #endif
+    let archive = dashboard.companion.executable.deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Resources/Logios-Setup.zip")
+    let saved = dashboard.companion.home.appendingPathComponent("dashboard-hosts.json")
+    func hosts() -> [String] {
+      guard let data = try? Data(contentsOf: saved), data.count <= 8192,
+        let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+      return values.filter(StackInstall.validHost)
+    }
+    func saveHosts(_ values: [String]) throws {
+      try JSONEncoder().encode(Array(values.prefix(8))).write(to: saved, options: .atomic)
+    }
     switch action {
+    case "listStacks":
+      return ["hosts": hosts()]
+    case "forgetStack":
+      guard StackInstall.validHost(value) else { throw AppFailure.generationFailed }
+      try saveHosts(hosts().filter { $0 != value })
+      return ["hosts": hosts()]
+    case "aiPlan", "aiInstall", "aiStatus", "openStack":
+      let install = try StackInstall(request: request, value: value)
+      let previous = approvedPlan
+      approvedPlan = nil
+      guard action != "aiInstall" || previous == install else {
+        return ["error": "Check the install plan again before installing."]
+      }
+      #if !LOGIOS_TEST
+      let alert = NSAlert()
+      if action == "aiInstall" {
+        alert.messageText = "Install on \(install.label)?"
+        alert.informativeText = "\(install.tools)\nDownload images and start a private Docker dashboard on port \(install.port)."
+          + (install.starter ? " Download both Qwen starter models (several GB)." : "")
+          + (install.profiles.contains("automation") ? " Check n8n’s license before approving." : "")
+      } else if action == "openStack" {
+        alert.messageText = "Open \(install.label)?"
+        alert.informativeText = (install.local ? "Sign in to your local Docker dashboard." :
+          "Send the bundled installer over SSH and sign in through a private tunnel.")
+          + (dashboard.stackView == nil ? "" : " This disconnects the other dashboard.")
+      } else {
+        alert.messageText = action == "aiPlan" ? "Check installation on \(install.label)?" : "Check services on \(install.label)?"
+        alert.informativeText = install.local ? "Check Docker on this Mac without starting services." :
+          "Send the bundled installer over SSH for a temporary check. No services will be started."
+      }
+      alert.addButton(withTitle: "Cancel")
+      alert.addButton(withTitle: action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
+      guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
+      #endif
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      if action == "openStack" {
+        do { try await dashboard.openStack(install, archive: archive) }
+        catch {
+          return ["error": install.local ? "Start Docker and check that Logios is running on this Mac." :
+            "Check SSH access, free tunnel ports and the running dashboard. For private HTTPS, use its configured address."]
+        }
+        if !install.local && request["remember"] == "yes" {
+          do { try saveHosts([value] + hosts().filter { $0 != value }) }
+          catch { return ["error": "Connected, but couldn’t save this address."] }
+        }
+        return ["state": "opened"]
+      }
+      let home = dashboard.companion.home
+      let result = try await Task.detached {
+        try install.run(action: action, archive: archive, home: home)
+      }.value
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      if result["state"] == "ready" { approvedPlan = install }
+      return result
+    case "installer":
+      let name = "Logios Setup"
+      #if LOGIOS_TEST
+      let parent = dashboard.companion.home
+      #else
+      let picker = NSOpenPanel()
+      picker.canChooseFiles = false
+      picker.canChooseDirectories = true
+      picker.canCreateDirectories = true
+      picker.allowsMultipleSelection = false
+      picker.message = "Choose where to create a new Logios Setup folder on this Mac."
+      picker.prompt = "Save Here"
+      guard picker.runModal() == .OK, let parent = picker.url else { return cancelled }
+      #endif
+      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      let folder = parent.appendingPathComponent(name, isDirectory: true)
+      let files = FileManager.default
+      do {
+        try files.createDirectory(
+          at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      } catch {
+        return ["error": "Choose a writable location without an existing \(name) folder."]
+      }
+      let extract = Process()
+      extract.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+      extract.arguments = ["-x", "-k", archive.path, folder.path]
+      extract.standardError = FileHandle.nullDevice
+      try extract.run()
+      extract.waitUntilExit()
+      guard extract.terminationStatus == 0,
+        files.fileExists(atPath: folder.appendingPathComponent("logios.py").path)
+      else { return ["error": "Extraction failed. Use the manual steps in a fresh folder."] }
+      #if !LOGIOS_TEST
+      NSWorkspace.shared.activateFileViewerSelecting([folder])
+      #endif
+      return ["saved": "yes"]
     case "export":
       #if LOGIOS_TEST
       output = dashboard.companion.home.appendingPathComponent("logios-pair.py")
@@ -71,10 +175,18 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       value = networks.titleOfSelectedItem ?? first
       #endif
     case "check", "pair":
+      #if LOGIOS_TEST
+      // Never open a confirmation or contact a real SSH server in WebKit tests.
+      if action == "check", value == "lab" {
+        return ["host": value, "inventory": ["arch": "x86_64", "available": 16384, "disk": 90,
+          "dockerDisk": true, "cores": 8, "python": true, "docker": "28.1", "compose": true] as [String: Any]] as [String: Any]
+      }
+      guard action == "check", value == "workshop" else { throw AppFailure.generationFailed }
+      return ["host": value, "issue": "trust"]
+      #else
       let alert = NSAlert()
       if action == "check" {
-        guard value.count <= 255,
-          value.wholeMatch(of: #/(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*/#) != nil
+        guard StackInstall.validHost(value)
         else { throw AppFailure.generationFailed }
         alert.messageText = "Check \(value) over SSH?"
         alert.informativeText = "Run a read-only Linux hardware and software check using your SSH configuration."
@@ -86,6 +198,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       alert.addButton(withTitle: "Continue")
       alert.addButton(withTitle: "Cancel")
       guard alert.runModal() == .alertFirstButtonReturn else { return cancelled }
+      #endif
     default: throw AppFailure.generationFailed
     }
     guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }

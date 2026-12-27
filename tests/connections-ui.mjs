@@ -249,7 +249,7 @@ try {
   await screen("connections-edit");
   page.once("dialog", (dialog) => dialog.accept());
   await home.getByText("Disconnect").click();
-  await home.getByText("Connect", { exact: true }).waitFor();
+  await home.locator('button[data-active="false"][aria-expanded="false"]').waitFor();
   await page.getByText("Open dashboard").click();
   await pulls.waitFor();
   assert.equal(

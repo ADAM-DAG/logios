@@ -63,7 +63,13 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   const api = (method, path, body) =>
     app.request("/api/" + path, { method, body: JSON.stringify(body) });
   const info = await (await api("GET", "chat/models")).json();
-  assert.equal(info.current, "hermes");
+  assert.equal(info.current, null);
+  assert.equal(info.chatStatus, "unselected");
+  await assert.rejects(complete("hello", "one"));
+  assert.equal(
+    (await api("PUT", "models", { ...info.routes, chat: "hermes" })).status,
+    200,
+  );
   assert.equal(info.routes.mail, "off");
   assert(!JSON.stringify(info).includes(secret));
   await assert.rejects(complete("private"));
@@ -112,12 +118,11 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   const custom = await (await api("GET", "chat/models")).json();
   assert.equal(custom.needsStarter, true);
   assert.deepEqual(custom.routes, {
-    chat: "local:custom:1b",
+    chat: "off",
     vision: "off",
     mail: "off",
   });
-  await complete("hello", "one");
-  assert.equal(requests.at(-1).body.model, "custom:1b");
+  await assert.rejects(complete("hello", "one"));
   for (const bad of ["example.com/model", "-option", "thing:cloud", "a/b"])
     assert.equal((await pull(bad)).status, 400);
   assert.equal((await pull("gemma3:1b")).status, 200);
@@ -139,6 +144,11 @@ test("model discovery, task routing and privacy boundaries", async (t) => {
   assert.equal(empty.current, null);
   assert.equal((await probe("hermes")).status, 422);
   localModels = [{ name: empty.starterTag }];
+  assert.deepEqual((await options()).routes, custom.routes);
+  assert.equal(
+    (await api("PUT", "models", { ...custom.routes, chat: "hermes" })).status,
+    200,
+  );
   const installed = await options();
   assert.equal(installed.routes.chat, "hermes");
   assert.equal(installed.chatStatus, "untested");

@@ -4,6 +4,8 @@ import { cn } from "@/lib/cn";
 import { rise, stagger } from "@/lib/motion";
 import { useStore } from "@/lib/store";
 import type { Machine, SourceState } from "@/lib/types";
+import { Machines } from "@/app/Machines";
+import { macApp } from "@/lib/services";
 import { Page } from "@/ui";
 import { tailnetOf, useNow } from "./fmt";
 import { MachineCard } from "./MachineCard";
@@ -60,6 +62,7 @@ export default function MachinesView() {
           <span className="tabular-nums text-t2">
             {online} of {machines.length} devices online
           </span>
+          {macApp && <div className="ml-auto"><Machines welcome /></div>}
           {tailnet && <span className="ml-auto text-t3 max-sm:hidden">{tailnet}</span>}
         </motion.div>
 

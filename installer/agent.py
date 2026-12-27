@@ -112,29 +112,30 @@ def plan_install(args):
     project = config.get("LOGIOS_PROJECT", os.getenv("LOGIOS_PROJECT", "logios"))
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         raise RuntimeError("Invalid Docker project.")
-    if not h["docker"]:
+    if h.get("remoteDocker") or (h["docker"] and not h["localDocker"]):
+        issues.append(
+            "Use a local Docker socket on the target. For another host use --ssh."
+        )
+    elif not h["docker"]:
         issues.append(
             "Start Docker with the Compose plugin and check permissions on this host."
         )
-    else:
-        if not h["localDocker"]:
-            issues.append(
-                "Use a local Docker socket on the target. For another host use --ssh."
+    elif not existing:
+        for resource in ("ps", "volume"):
+            cmd = (
+                ["docker", "ps", "-aq"]
+                if resource == "ps"
+                else ["docker", "volume", "ls", "-q"]
             )
-        if not existing:
-            for resource in ("ps", "volume"):
-                cmd = (
-                    ["docker", "ps", "-aq"]
-                    if resource == "ps"
-                    else ["docker", "volume", "ls", "-q"]
+            if probe(
+                *cmd, "--filter", "label=com.docker.compose.project=" + project
+            ):
+                issues.append(
+                    "Docker project already exists. Restore its config or use another instance."
                 )
-                if probe(
-                    *cmd, "--filter", "label=com.docker.compose.project=" + project
-                ):
-                    issues.append(
-                        "Docker project already exists. Restore its config or use another instance."
-                    )
-                    break
+                break
+    if existing and getattr(args, "new_only", False):
+        issues.append("Logios is already installed. Connect to it instead.")
     if existing and previous != selected and not args.reconfigure:
         issues.append("Changing installed services requires --reconfigure.")
     if args.starter_models and "ai" not in selected:
@@ -288,6 +289,11 @@ def main(argv):
             "--starter-models", action="store_true", help="Download both Qwen models"
         )
         parser.add_argument(
+            "--new-only",
+            action="store_true",
+            help="Refuse to start or change an existing installation",
+        )
+        parser.add_argument(
             "--reconfigure",
             action="store_true",
             help="Allow changing an existing selection",
@@ -349,7 +355,7 @@ def main(argv):
         if (
             agent
             and args.action not in ("apply", "plan")
-            and (args.services or args.reconfigure or args.starter_models)
+            and (args.services or args.reconfigure or args.starter_models or args.new_only)
         ):
             raise RuntimeError("Use selection flags only with plan and apply.")
         if not args.ssh:

@@ -470,7 +470,7 @@ function HtmlBlock({ html, done }: { html: string; done: boolean }) {
   }
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-card" data-md="html">
-      <HtmlFrame html={html} title="HTML from Hermes" pad={12} maxHeight={640} />
+      <HtmlFrame html={html} title="HTML from chat" pad={12} maxHeight={640} />
     </div>
   );
 }

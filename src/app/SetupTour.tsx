@@ -20,7 +20,7 @@ import { agentSteps, type AgentStep, type Plan } from "./agentPlan";
 import type { IntegrationItem } from "./Integration";
 import { pinNote } from "@/features/home/pinNote";
 
-export type TourStart = "machines" | "note";
+export type TourStart = AgentStep | "note";
 type Step = AgentStep | "note" | "writing" | "connect";
 const lessons: Step[] = ["note", "writing", "connect"];
 const topics = [
@@ -69,6 +69,7 @@ const titles = {
 
 export function SetupTour({
   start,
+  assist,
   items,
   plan,
   change,
@@ -78,10 +79,11 @@ export function SetupTour({
   error,
 }: {
   start: TourStart;
+  assist: (step: AgentStep) => void;
   items: IntegrationItem[];
   plan: Plan;
   change: (plan: Plan) => void;
-  open: (id?: string) => void;
+  open: (id?: string, fromReview?: boolean) => void;
   finish: () => void;
   busy: boolean;
   error: string;
@@ -107,7 +109,7 @@ export function SetupTour({
   useEffect(() => {
     scroll.current?.scrollTo(0, 0);
     title.current?.focus({ preventScroll: true });
-  }, [step, guide]);
+  }, [step, serverStage]);
 
   async function pin() {
     if (blocked || !draft.trim() || pinned) return;
@@ -212,9 +214,7 @@ export function SetupTour({
                 ? (step === "plugins" || step === "review"
                     ? "gap-4 py-4 "
                     : "gap-5 py-7 ") +
-                  (step === "configure" || step === "review"
-                    ? "max-w-[720px]"
-                    : "")
+                  (step === "configure" ? "max-w-[720px]" : "")
                 : "max-w-[520px] py-9 sm:py-12 gap-5")
             }
           >
@@ -244,7 +244,13 @@ export function SetupTour({
               tabIndex={-1}
               className="text-2xl sm:text-3xl font-semibold tracking-tight focus-visible:outline-none"
             >
-              {guide ? guideTitles[guide] : titles[step]}
+              {guide
+                ? guideTitles[guide]
+                : step === "machines" && plan.server && serverStage !== "choose"
+                  ? serverStage === "tailscale"
+                    ? "Connect over Tailscale"
+                    : "Connect your Linux server"
+                  : titles[step]}
             </h1>
             {agent && (
               <AgentSetup
@@ -252,13 +258,24 @@ export function SetupTour({
                 setServerStage={setServerStage}
                 items={items}
                 step={agent}
+                assist={() => assist(agent)}
                 go={setStep}
                 tutorial={() => setStep("note")}
                 plan={plan}
                 change={change}
-                open={open}
+                open={(id) => open(id, step === "review")}
               />
             )}
+            {agent &&
+              agent !== "review" &&
+              (!plan.server || agent !== "machines") && (
+                <details key={agent} className="text-sm text-t2">
+                  <summary className="cursor-pointer">
+                    Get help from my AI agent
+                  </summary>
+                  <AgentTask step={agent} />
+                </details>
+              )}
             {step === "note" && (
               <>
                 <p className="text-lg text-t2">
@@ -397,5 +414,50 @@ export function SetupTour({
         </div>
       </main>
     </MotionConfig>
+  );
+}
+
+const prompts = {
+  machines:
+    "Help me choose where to run Logios. Compare this Mac with Linux and check what I can reuse.",
+  ai: "Help me choose AI tools for Logios. Cover local and hosted models, privacy and costs for chat, email, dictation and proofreading separately.",
+  plugins:
+    "Help me choose Logios plugins. Ask what I use and what needs setting up from scratch. Explain read-only access.",
+  configure:
+    "Review my choice of machines for Logios, resource needs, costs and licenses. Explain the separate Docker dashboards.",
+};
+function AgentTask({ step }: { step: keyof typeof prompts }) {
+  const [copy, setCopy] = useState<"idle" | "manual" | "done">("idle");
+  const task =
+    prompts[step] +
+    " Ask one question at a time. Give advice only. Do not access machines, make changes or ask for secrets.";
+  return (
+    <div className="grid gap-2 mt-3">
+      <p>{prompts[step]}</p>
+      <Button
+        className="justify-self-start"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(task);
+            setCopy("done");
+          } catch {
+            setCopy("manual");
+          }
+        }}
+      >
+        {copy === "done" ? "Task copied" : "Copy task for my agent"}
+      </Button>
+      {copy === "manual" && (
+        <textarea
+          readOnly
+          autoFocus
+          onFocus={(e) => e.target.select()}
+          rows={4}
+          aria-label="Agent task"
+          className="rounded-md p-3 bg-fill text-t1"
+          value={task}
+        />
+      )}
+    </div>
   );
 }

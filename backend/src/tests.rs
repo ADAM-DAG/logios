@@ -66,14 +66,58 @@ fn exact_mail_identity_and_single_recipient() {
     assert_eq!(id, hash(r#"["inbox","someone"]"#)[..20]);
 }
 #[test]
+fn suggestions_reject_non_catalog_actions() {
+    assert_eq!(
+        chat::suggestions("```json\n[\"chat\",\"inbox\"]\n```").unwrap(),
+        ["chat", "inbox"]
+    );
+    for bad in [
+        "[]",
+        r#"["chat","ssh"]"#,
+        r#"{"command":"install"}"#,
+        r#"["custom-private"]"#,
+        r#"["send"]"#,
+        "Use your API key",
+    ] {
+        assert!(chat::suggestions(bad).is_none());
+    }
+}
+#[test]
+fn gateway_discovery_does_not_opt_in_to_chat() {
+    let mut data = json!({"plugins":{"hermes":{"url":"https://example.test"}}});
+    let list = [json!({"id":"hermes","name":"Hermes","models":["primary"]})];
+    for services in [&list[..], &[]] {
+        let options = chat::options(&data, services);
+        assert!(options["current"].is_null());
+        assert_eq!(options["chatStatus"], "unselected");
+    }
+    data["routes"] = json!({"chat":"hermes"});
+    assert_eq!(chat::options(&data, &list)["chatStatus"], "untested");
+    assert_eq!(chat::options(&data, &[])["chatStatus"], "unavailable");
+}
+#[test]
 fn model_defaults_do_not_route_mail_to_external_services() {
     let d = json!({"plugins":{"compatible":{"url":"https://example.test"}}});
     let o = chat::options(
         &d,
         &[json!({"id":"compatible","name":"API","models":["test"]})],
     );
+    assert_eq!(o["routes"]["chat"], "off");
     assert_eq!(o["routes"]["mail"], "off");
     assert_eq!(o["routes"]["vision"], "off");
+}
+#[test]
+fn starter_models_need_explicit_mail_and_photo_routes() {
+    let list = [json!({"id":"ollama","name":"Ollama",
+        "models":["qwen3:4b-instruct-2507-q4_K_M","qwen3-vl:2b"]})];
+    let defaults = chat::options(&json!({}), &list);
+    assert_eq!(defaults["routes"]["mail"], "off");
+    assert_eq!(defaults["routes"]["vision"], "off");
+    let routes = json!({"mail":"local:qwen3:4b-instruct-2507-q4_K_M","vision":"local:qwen3-vl:2b"});
+    let saved = chat::options(&json!({"routes":routes}), &list);
+    for task in ["mail", "vision"] {
+        assert_eq!(saved["routes"][task], routes[task]);
+    }
 }
 #[test]
 fn short_lived_credentials_reject_empty_inputs() {

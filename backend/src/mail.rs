@@ -131,14 +131,14 @@ async fn fetch(v: &V) -> Result<Vec<V>> {
     rows.reverse();
     Ok(rows)
 }
-async fn inbox(a: &App, v: &V) -> Result<V> {
+async fn inbox(a: &App, v: &V, fresh: bool) -> Result<V> {
     let key = format!("imap:{}", hash(v.to_string()));
     if let Some((_, entry)) = a
         .cache
         .lock()
         .await
         .get(&key)
-        .filter(|(until, _)| *until > now())
+        .filter(|(until, _)| !fresh && *until > now())
     {
         ensure!(entry.is_array());
         return Ok(entry.clone());
@@ -150,7 +150,7 @@ async fn inbox(a: &App, v: &V) -> Result<V> {
         .map_or(V::Null, V::Array);
     let mut cache = a.cache.lock().await;
     cache.retain(|_, (until, _)| *until > now());
-    if cache.len() < 128 {
+    if cache.len() < 128 || cache.contains_key(&key) {
         cache.insert(key, (now() + 60000, result.clone()));
     }
     ensure!(result.is_array());
@@ -162,7 +162,7 @@ pub async fn collect(a: &App, d: &V) -> (Vec<V>, Vec<V>) {
     let mut rows = vec![];
     for (v, result) in list
         .iter()
-        .zip(join_all(list.iter().map(|v| inbox(a, v))).await)
+        .zip(join_all(list.iter().map(|v| inbox(a, v, false))).await)
     {
         let id = account_id(v);
         let label = field(v, "label", st(&v["user"]));
@@ -196,6 +196,24 @@ fn transport(s: &V) -> Result<AsyncSmtpTransport<Tokio1Executor>> {
         .timeout(Some(Duration::from_secs(10)))
         .build())
 }
+fn validate_save(input: &V, list: &[V], id: &str) -> Result<()> {
+    let exists = list.iter().any(|entry| account_id(entry) == id);
+    if input["createOnly"] == true && exists {
+        return fail(
+            409,
+            "This inbox is already connected. Choose Edit to update it.",
+        );
+    }
+    if let Some(expected) = input["updateId"].as_str()
+        && (!exists || expected != id)
+    {
+        return fail(409, "Inbox changed. Refresh Settings before editing.");
+    }
+    if !exists && list.len() >= 20 {
+        return fail(409, "You can connect up to 20 inboxes.");
+    }
+    Ok(())
+}
 pub async fn connect(a: &App, v: &V) -> Result<Response> {
     let user = st(&v["user"]);
     let host = st(&v["host"]);
@@ -214,26 +232,49 @@ pub async fn connect(a: &App, v: &V) -> Result<Response> {
         "label": cut(v["label"].as_str().filter(|l|!l.is_empty()).unwrap_or(user),100),
     });
     let id = account_id(&s);
+    validate_save(v, &accounts(&a.data()), &id)?;
     if let Some(h) = v["smtpHost"].as_str().filter(|h| !h.is_empty()) {
-        ensure!(matches_re(r"^[a-zA-Z0-9.-]+$", h) && valid(user));
+        if !matches_re(r"^[a-zA-Z0-9.-]+$", h) || !valid(user) {
+            return fail(
+                422,
+                "For SMTP, enter a host without a port and use your full email address.",
+            );
+        }
         s["smtp"] = json!({
             "host": h,
             "user": user,
             "password": v["smtpSecret"].as_str().filter(|s|!s.is_empty()).unwrap_or(secret),
             "from": user,
         });
-        ensure!(transport(&s["smtp"])?.test_connection().await?);
     }
-    inbox(a, &s).await?;
+    // A user-initiated retry should never replay a cached failure.
+    if inbox(a, &s, true).await.is_err() {
+        return fail(
+            422,
+            "Couldn’t open the inbox. Check IMAP access, TLS port 993, username and app password.",
+        );
+    }
+    if s["smtp"].is_object()
+        && !transport(&s["smtp"])?
+            .test_connection()
+            .await
+            .unwrap_or(false)
+    {
+        return fail(
+            422,
+            "IMAP worked. Check SMTP on TLS port 465 or turn off outgoing mail and retry.",
+        );
+    }
     a.edit(|d| {
         let mut list = accounts(d);
+        validate_save(v, &list, &id)?;
         if let Some(pos) = list.iter().position(|v| account_id(v) == id) {
             let old = list.remove(pos);
             if s["smtp"].is_null() && old["smtp"].is_object() {
                 s["smtp"] = old["smtp"].clone()
             }
         }
-        ensure!(list.len() < 20);
+
         list.push(s);
         d["accounts"] = V::Array(list);
         remove(&mut d["plugins"], "mail");

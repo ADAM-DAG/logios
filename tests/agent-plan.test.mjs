@@ -4,9 +4,13 @@ import { readFileSync } from "node:fs";
 import {
   tools,
   currentPlan,
+  suggestedPlan,
+  loginAddress,
+  validHost,
   chooseTool,
   withoutServer,
   prepare,
+  setupCommands,
   instructions,
   emptyPlan,
 } from "../src/app/agentPlan.ts";
@@ -36,7 +40,7 @@ test("Plan only installable profiles and deduplicate the AI stack per machine", 
   assert.equal(commands.length, 1);
   assert.match(
     commands[0],
-    /--ssh home-server --services .* --starter-models$/,
+    /--ssh home-server --services .* --starter-models --new-only$/,
   );
   assert.deepEqual(
     commands[0].split("--services ")[1].split(" ")[0].split(",").sort(),
@@ -95,7 +99,7 @@ test("Leaving the server clears installs without scheduling local replacements",
   assert.equal(local.host, "");
   assert.equal(local.server, false);
   assert.equal(local.starter, false);
-  assert.equal(local.choices.speech, "existing");
+  assert.equal(local.choices.speech, "setup");
   assert.deepEqual(prepare(local, catalog).targets, [
     { target: "mac", services: ["gitea"] },
   ]);
@@ -169,4 +173,91 @@ test("Only explicitly selected tasks mention ChatGPT in the handoff", () => {
       .choices,
     split.choices,
   );
+});
+
+test("Manual steps keep stack ports separate and target each command explicitly", () => {
+  const plan = {
+    ...emptyPlan,
+    server: true,
+    host: "sam@laptop",
+    starter: true,
+    choices: { speech: "ssh", ollama: "mac", gitea: "existing" },
+  };
+  const commands = (p) => setupCommands(p, prepare(p, catalog));
+  const [mac, linux] = commands(plan);
+  assert.equal(
+    mac.check,
+    "python3 logios.py agent plan --services ai --starter-models --new-only",
+  );
+  assert.equal(
+    linux.check,
+    "python3 logios.py agent plan --ssh sam@laptop --port 19887 --n8n-port 19679 --services voice --new-only",
+  );
+  for (const step of [mac, linux]) {
+    assert.equal(step.install, step.check.replace("agent plan", "agent apply"));
+    assert(!JSON.stringify(step).includes("gitea"));
+  }
+  assert.equal(linux.status, "python3 logios.py agent status --ssh sam@laptop");
+  assert.equal(linux.connect, "python3 logios.py connect --ssh sam@laptop");
+  assert.deepEqual(commands({ ...plan, host: "" }), []);
+  assert.deepEqual(commands({ ...plan, choices: { gitea: "existing" } }), []);
+});
+
+test("simple Terminal logins preserve aliases and reject extra arguments", () => {
+  assert.equal(loginAddress("ssh workshop"), "workshop");
+  assert.equal(
+    loginAddress("  ssh sam@100.101.102.103  "),
+    "sam@100.101.102.103",
+  );
+  assert.equal(
+    loginAddress("sam@workshop.tailnet.ts.net"),
+    "sam@workshop.tailnet.ts.net",
+  );
+  for (const raw of [
+    "ssh -p 2222 workshop",
+    "ssh name@host ls",
+    "ssh name@host; id",
+    "ssh user:password@srv",
+    "ssh server\nother",
+  ]) {
+    assert(!validHost(loginAddress(raw)));
+  }
+});
+
+test("Guided providers and AI suggestions schedule no installs or sending", () => {
+  for (const task of ["hermes", "ollama", "compatible"]) {
+    const plan = { ...emptyPlan, choices: { models: task } };
+    assert.equal(prepare(plan, catalog).selected[1].method.value, "setup");
+    assert.doesNotMatch(prompt(plan), /existing service|agent apply/i);
+  }
+  const original = {
+    ...emptyPlan,
+    server: true,
+    host: "workshop",
+    choices: { models: "ollama" },
+  };
+  const proposed = suggestedPlan(
+    original,
+    catalog,
+    [
+      "chat",
+      "inbox",
+      "email-summaries-and-drafts",
+      "notifications",
+      "gitea",
+      "custom-private",
+    ],
+    "chatgpt:account:model",
+  );
+  assert.deepEqual(proposed.choices, {
+    models: "ollama",
+    mail: "read",
+    email: "chatgpt",
+    notifications: "alerts",
+    gitea: "setup",
+  });
+  assert.equal(proposed.host, "workshop");
+  assert.deepEqual(prepare(proposed, catalog).targets, []);
+  assert.deepEqual(original.choices, { models: "ollama" });
+  assert.doesNotMatch(prompt(proposed), /account:model|agent apply/);
 });

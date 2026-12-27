@@ -11,9 +11,9 @@ export const guideTitles = {
   code: "Pair this Mac",
 };
 type Guide = keyof typeof guideTitles;
-export type ServerStage = "choose" | "ssh" | Guide;
+export type ServerStage = "choose" | "ssh" | "tailscale" | Guide;
 export function isGuide(stage: ServerStage): stage is Guide {
-  return stage !== "choose" && stage !== "ssh";
+  return stage in guideTitles;
 }
 
 function Computer({ mac }: { mac: boolean }) {

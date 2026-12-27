@@ -180,7 +180,20 @@ async fn probe(a: &App, id: &str, s: &V) -> Result<V> {
     let res = request(a, id, s, st(&CATALOG[id]["path"]), false)?
         .send()
         .await?;
-    ensure!(res.status().is_success());
+    if !res.status().is_success() {
+        return fail(
+            422,
+            match (id, res.status().as_u16()) {
+                ("hermes", 401 | 403) => {
+                    "Hermes rejected the API server key. Check API_SERVER_KEY in the gateway profile."
+                }
+                (_, 401 | 403) => "Access denied. Check the API key and its permissions.",
+                ("hermes", 404) => "Enable the Hermes API server and use its address without /v1.",
+                (_, 429) => "Request limit reached. Try again later.",
+                _ => "Check the server address and API path.",
+            },
+        );
+    }
     if matches!(id, "hermes" | "compatible" | "ollama") {
         let data = read_json(res).await?;
         let (key, name) = if id == "ollama" {
@@ -201,7 +214,12 @@ async fn probe(a: &App, id: &str, s: &V) -> Result<V> {
                 models.push(n)
             }
         }
-        ensure!(!models.is_empty() || id == "ollama");
+        if models.is_empty() && id != "ollama" {
+            return fail(
+                422,
+                "No models found. Configure a model on the server and try again.",
+            );
+        }
         let detail = match (id, models.len()) {
             ("hermes", 1) => "Gateway reachable".into(),
             ("hermes", n) => format!("Gateway reachable + {} routes", n - 1),
@@ -288,15 +306,20 @@ pub async fn inspect(a: &App, d: &V, id: &str, s: &V, fresh: bool) -> V {
         }
         err => {
             info["status"] = json!("down");
-            if card(id) {
+            if card(id) || matches!(id, "hermes" | "ollama" | "compatible" | "speech" | "n8n") {
+                let fallback = match id {
+                    "hermes" => {
+                        "Check that the Hermes gateway and API server are running on the selected address."
+                    }
+                    "ollama" => "Open Ollama, check its server address and try again.",
+                    "compatible" => "Start the API server and check its base URL, including /v1.",
+                    _ => "Check the server address and connection.",
+                };
                 info["detail"] = json!(
                     err.ok()
                         .and_then(Result::err)
                         .and_then(|e| e.downcast::<Problem>().ok())
-                        .map_or_else(
-                            || "Check the server address and connection.".to_string(),
-                            |e| e.1
-                        )
+                        .map_or_else(|| fallback.to_string(), |e| e.1)
                 );
             }
         }
@@ -352,7 +375,15 @@ fn validate(id: &str, v: &V) -> Result<V> {
         s["secret"] = json!(secret);
         return Ok(s);
     }
-    let u = validate_url(st(&v["url"]), id)?;
+    let mut u = validate_url(st(&v["url"]), id)?;
+    if id == "hermes" {
+        // Hermes documents an OpenAI base ending in /v1. Logios adds /v1
+        // itself, so accept either form without changing the origin.
+        if let Some(base) = u.path().trim_end_matches('/').strip_suffix("/v1") {
+            let path = base.to_owned();
+            u.set_path(&path);
+        }
+    }
     ensure!(
         id == "compatible"
             || u.path() == "/"
@@ -435,7 +466,10 @@ async fn put(a: &App, i: &Input, name: &str) -> Result<Response> {
         );
     }
     if id == "mail" {
-        return mail::connect(a, input).await.map_err(|_| {
+        return mail::connect(a, input).await.map_err(|error| {
+            if error.is::<Problem>() {
+                return error;
+            }
             Problem(
                 422,
                 "Mail connection failed. Check IMAP, SMTP and your app password.".into(),
@@ -458,14 +492,7 @@ async fn put(a: &App, i: &Input, name: &str) -> Result<Response> {
         );
     }
     if check["status"] != "up" {
-        return fail(
-            422,
-            if card(id) {
-                st(&check["detail"])
-            } else {
-                "Could not connect. Check the address and credentials."
-            },
-        );
+        return fail(422, st(&check["detail"]));
     }
     if !test {
         a.edit(|curr| {

@@ -29,7 +29,7 @@ with zipfile.ZipFile(src) as z:
         (dst / part / name).write_bytes(z.read("Logios/Logios Files/" + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="21", LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="26", LSMinimumSystemVersion="27.0",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -54,6 +54,7 @@ PYSETUP
 )
 chmod 755 "$contents/Helpers/logios"
 lipo -verify_arch arm64 "$contents/Helpers/logios"
+cp LICENSE "$contents/Resources/Dictation license.txt"
 cp "$vendor/LICENSE" "$contents/Resources/Typo Bouncer license.txt"
 cp Unified/Guide.md "$contents/Resources/Logios guide.md"
 mark="../../apps/ios/Logios/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024-dark.png"

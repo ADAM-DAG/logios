@@ -286,6 +286,12 @@ native("Rust keeps mail separate from Hermes chat, including on failure", async 
   }
   const draft = () => api("mail/drafts/demo/write", { current: "Sample text" });
   await setMail("local:mail-local");
+  const stale = await api("chat", {
+    id: "stale-photo", text: "Sample", model: "compatible:mail-api",
+    images: ["data:image/png;base64,QQ=="],
+  });
+  assert.match(await stale.text(), /"failed":true/);
+  assert.deepEqual(calls, []);
   assert.equal((await api("models/test", { id: "hermes" })).status, 200);
   assert.equal((await draft()).status, 200);
   await setMail("compatible:mail-api");
@@ -297,4 +303,54 @@ native("Rust keeps mail separate from Hermes chat, including on failure", async 
   assert.deepEqual(calls, [
     ["chat-model", true], ["mail-local", false], ["mail-api", false], ["mail-api", false],
   ]);
+});
+
+native("setup suggestions stay private, require a model and cannot change existing routes", async (t) => {
+  const calls = [];
+  const provider = createServer(async (req,res)=>{
+    res.setHeader("Content-Type","application/json");
+    if (req.url === "/v1/models") {
+      if(req.headers.authorization!=="Bearer fixture-secret") {
+        res.statusCode=401;
+        return res.end("sensitive provider error");
+      }
+      return res.end(JSON.stringify({data:[{id:"gateway"}]}));
+    }
+    let raw = "";
+    for await(const part of req) raw+=part;
+    calls.push(JSON.parse(raw));
+    assert.ok(req.headers["x-hermes-session-id"]);
+    const content = calls.length===1 ? '["chat","inbox"]' : '["chat","run-command"]';
+    res.end(JSON.stringify({choices:[{message:{content}}]}));
+  }).listen(0,"127.0.0.1");
+  t.after(()=>provider.close());
+  await once(provider,"listening");
+  const url="http://127.0.0.1:"+provider.address().port;
+  const {api} = await board(t,{
+    plugins:{hermes:{url,secret:"fixture-secret"}},
+    drafts:{demo:{text:"confidential mail"}},
+    routes:{chat:"hermes",mail:"off",vision:"off"},
+  });
+  const denied = await api("services/hermes", {url:url+"/v1",secret:"wrong"}, "PUT");
+  assert.equal(denied.status,422);
+  const detail = await denied.text();
+  assert.match(detail,/API_SERVER_KEY/);
+  assert.doesNotMatch(detail,/sensitive provider error|wrong/);
+  const goal = "Connect my inbox.";
+  const id = "hermes";
+  for (const bad of [{goal},{id:"missing",goal},{id,goal:" "},{id,goal:"a".repeat(601)}]) {
+    assert.equal((await api("models/setup",bad)).status,422);
+  }
+  assert.equal(calls.length,0);
+  assert.deepEqual(await (await api("models/setup",{goal,id})).json(),{features:["chat","inbox"]});
+  assert.equal(calls[0].messages.length,1);
+  assert.doesNotMatch(JSON.stringify(calls), /confidential mail|fixture-secret|127.0.0.1/);
+  const invalid = await api("models/setup",{goal,id});
+  assert.equal(invalid.status,422);
+  assert.doesNotMatch(await invalid.text(),/run-command/);
+  assert.equal((await api("models/setup",{id,mail:true,chat:true},"PUT")).status,409);
+  assert.equal((await (await api("chat/models")).json()).routes.mail,"off");
+  assert.equal((await api("models/setup",{id,mail:true},"PUT")).status,200);
+  assert.deepEqual((await (await api("chat/models")).json()).routes,{chat:"hermes",mail:"hermes",vision:"off"});
+  assert.equal(calls.length,2);
 });

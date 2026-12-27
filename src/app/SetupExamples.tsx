@@ -136,14 +136,16 @@ export function Example({
           {id !== "speech"
             ? text
             : speech === "ssh"
-              ? "Record on this Mac. Audio goes to " +
+              ? "Use dictation in the Docker dashboard on " +
                 host +
-                " for transcription."
+                ". The Mac menu needs a separate connection."
               : speech === "existing"
                 ? "Record on this Mac. Your connected speech service transcribes the audio."
-                : speech === "local" || speech === "mac"
-                  ? "Whisper transcribes your audio on this Mac."
-                  : text}
+                : speech === "mac"
+                  ? "Use dictation in the local Docker dashboard."
+                  : speech === "local"
+                    ? "Whisper transcribes your audio on this Mac."
+                    : text}
         </p>
       </motion.div>
     </Card>

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from installer import docker_endpoint
 from installer.apps import GROUPS, SERVICES, app_ports, port_env, app_health
 
 root = Path(__file__).resolve().parent
@@ -97,6 +98,8 @@ if args.command == "setup":
 
     launch()
     sys.exit(0)
+if not docker_endpoint().startswith(("unix://", "npipe://")):
+    sys.exit("Select a local Docker socket on this machine or use the SSH installer.")
 os.umask(0o077)
 home = Path(os.environ.get("LOGIOS_CONFIG", Path.home() / ".config/logios")).resolve()
 if root == home or root in home.parents:

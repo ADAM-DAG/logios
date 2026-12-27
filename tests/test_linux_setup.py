@@ -30,10 +30,20 @@ class SetupTests(unittest.TestCase):
              patch("subprocess.check_output",side_effect=FileNotFoundError), redirect_stdout(output):
             exec(compile(source, str(probe), "exec"), {})
         report = json.loads(output.getvalue())
+        self.assertEqual(report["logiosInventory"], 1)
         self.assertTrue(report["linux"])
         self.assertEqual(report["available"], 4096)
         self.assertFalse(report["docker"])
         self.assertFalse(report["compose"])
+
+    def test_inventory_ignores_remote_docker(self):
+        import io
+        from contextlib import redirect_stdout
+        probe = Path(__file__).resolve().parents[1] / "backend/src/server_check.py"
+        with patch.dict(os.environ, {"DOCKER_HOST": "ssh://other"}, clear=True), \
+             patch("subprocess.check_output", return_value=""), redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(str(probe))
+            self.assertFalse(json.loads(output.getvalue())["docker"])
 
     def test_paired_ssh_only_pins_exact_destination(self):
         with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):

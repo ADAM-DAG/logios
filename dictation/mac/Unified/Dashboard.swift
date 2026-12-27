@@ -11,6 +11,14 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
   private(set) var web: WKWebView?
   private var starting = false
   private var stopping = false
+  private var connection: Process?
+  private var connectionInput: Pipe?
+  private(set) var stackView: WKWebView?
+  private var stackPort: Int?
+  private var switcher: NSView?
+  private var targets: [MachineButton] = []
+  private var stackName = ""
+
 
   init(_ companion: Companion) { self.companion = companion }
 
@@ -71,7 +79,10 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
       panel.appearance = NSAppearance(named: .darkAqua)
       panel.minSize = NSSize(width: 390, height: 420)
       panel.isReleasedWhenClosed = false
-      panel.contentView = view
+      guard let container = panel.contentView else { return }
+      view.frame = container.bounds
+      view.autoresizingMask = [.width, .height]
+      container.addSubview(view)
       panel.center()
       web = view
       window = panel
@@ -82,12 +93,14 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   func stop() {
     stopping = true
+    disconnectStack()
     web?.stopLoading()
     try? lifetime?.fileHandleForWriting.close()
     if let child, child.isRunning { child.terminate() }
   }
 
   private func failed() {
+    disconnectStack()
     child = nil
     starting = false
     port = nil
@@ -108,6 +121,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
   }
 
   func signIn() {
+    selectStack(false)
     guard let child, child.isRunning, let port, let web else {
       show()
       return
@@ -142,6 +156,17 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
     -> WKNavigationActionPolicy
   {
     guard let url = action.request.url, child?.isRunning == true else { return .cancel }
+    if webView === stackView {
+      if Self.isDashboard(url, port: stackPort), action.targetFrame?.isMainFrame == true {
+        return .allow
+      }
+      if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme),
+        url.host != nil, url.user == nil, url.password == nil, !Self.isDashboard(url, port: port),
+        !Self.isDashboard(url, port: stackPort), url.fragment?.contains("ticket=") != true
+      { NSWorkspace.shared.open(url) }
+      return .cancel
+    }
+    guard webView === web else { return .cancel }
     if Self.isDashboard(url, port: port) && action.targetFrame?.isMainFrame == true {
       return .allow
     }
@@ -173,5 +198,139 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate {
     panel.allowsMultipleSelection = parameters.allowsMultipleSelection
     panel.canChooseDirectories = false
     return panel.runModal() == .OK ? panel.urls : nil
+  }
+}
+
+extension Dashboard {
+  func openStack(_ stack: StackInstall, archive: URL) async throws {
+    guard !stopping, let container = window?.contentView, let web else {
+      throw AppFailure.generationFailed
+    }
+    disconnectStack()
+    let process = try stack.process(action: "openStack", archive: archive, home: companion.home)
+    let input = Pipe()
+    let output = Pipe()
+    process.standardInput = input
+    process.standardOutput = output
+    try process.run()
+    connection = process
+    connectionInput = input
+    let link = await Task.detached { try? Companion.dashboardLink(output) }.value
+    guard connection === process, process.isRunning, !stopping, let link,
+      let board = link.port, (1024...65535).contains(board), board != port else {
+      if connection === process { disconnectStack() }
+      throw AppFailure.generationFailed
+    }
+    process.terminationHandler = { [weak self] ended in
+      Task { @MainActor in
+        guard let self, self.connection === ended else { return }
+        self.disconnectStack()
+        #if !LOGIOS_TEST
+        if let window = self.window, window.isVisible {
+          let alert = NSAlert()
+          alert.messageText = "Dashboard disconnected"
+          alert.informativeText = "Check your network and reconnect from Settings → Machines."
+          alert.beginSheetModal(for: window)
+        }
+        #endif
+      }
+    }
+    // Never install the Mac message handler in a server-controlled document.
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let view = WKWebView(frame: .zero, configuration: config)
+    stackPort = board
+    stackName = stack.label
+    stackView = view
+    view.navigationDelegate = self
+    view.uiDelegate = self
+    let frame = NSRect(x: 0, y: 0, width: container.bounds.width, height: container.bounds.height - 44)
+    web.frame = frame
+    view.frame = frame
+    view.autoresizingMask = [.width, .height]
+    container.addSubview(view)
+    let header = MachineBar(frame: NSRect(x: 0, y: frame.height, width: frame.width, height: 44))
+    header.autoresizingMask = [.width, .minYMargin]
+    for (i, label) in ["This Mac", stack.label, "Disconnect"].enumerated() {
+      let button = MachineButton(title: label, target: self, action: #selector(switchStack(_:)))
+      button.tag = i
+      button.isBordered = false
+      button.setAccessibilityLabel(label)
+      button.toolTip = i == 2 ? "Close the connection. Services keep running." : label
+      button.frame = NSRect(x: [12, 118, frame.width - 112][i], y: 6, width: [100, 145, 100][i], height: 32)
+      if i == 2 { button.autoresizingMask = [.minXMargin] }
+      header.addSubview(button)
+      targets.append(button)
+    }
+    container.addSubview(header)
+    switcher = header
+    selectStack(true)
+    view.load(URLRequest(url: link))
+  }
+
+  @objc private func switchStack(_ sender: NSButton) {
+    if sender.tag == 2 { disconnectStack() } else { selectStack(sender.tag == 1) }
+  }
+
+  func selectStack(_ remote: Bool) {
+    guard let stackView else { return }
+    for button in targets {
+      let selected = button.tag == (remote ? 1 : 0)
+      button.state = selected ? .on : .off
+      button.setAccessibilityValue(selected ? "Selected" : "")
+      button.needsDisplay = true
+    }
+    stackView.isHidden = !remote
+    web?.isHidden = remote
+    window?.title = remote ? "Logios · " + stackName : "Logios · This Mac"
+    window?.makeFirstResponder(remote ? stackView : web)
+  }
+
+  @objc func disconnectStack() {
+    connection = nil
+    try? connectionInput?.fileHandleForWriting.close()
+    connectionInput = nil
+    stackView?.stopLoading()
+    stackView?.removeFromSuperview()
+    stackView = nil
+    stackPort = nil
+    targets.removeAll()
+    switcher?.removeFromSuperview()
+    switcher = nil
+    if let container = window?.contentView { web?.frame = container.bounds }
+    web?.isHidden = false
+    window?.title = "Logios"
+  }
+}
+
+// Native controls stay above both documents, including a server's own web content.
+private final class MachineBar: NSView {
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.black.setFill()
+    bounds.fill()
+    NSColor(white: 0.14, alpha: 1).setFill()
+    NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+  }
+}
+
+private final class MachineButton: NSButton {
+  override func draw(_ dirtyRect: NSRect) {
+    if state == .on || isHighlighted {
+      NSColor(white: isHighlighted ? 0.18 : 0.11, alpha: 1).setFill()
+      NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+    let ink = NSColor(white: state == .on ? 1 : 0.72, alpha: 1)
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byTruncatingMiddle
+    let label = NSAttributedString(string: title, attributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink, .paragraphStyle: style,
+    ])
+    let width = min(ceil(label.size().width), bounds.width - (tag == 2 ? 10 : 36))
+    let start = (bounds.width - width + (tag == 2 ? 0 : 20)) / 2
+    if tag != 2, let image = NSImage(systemSymbolName: tag == 0 ? "laptopcomputer" : "server.rack",
+      accessibilityDescription: nil)?.withSymbolConfiguration(.init(paletteColors: [ink])) {
+      image.draw(in: NSRect(x: start - 21, y: 9, width: 15, height: 14))
+    }
+    label.draw(in: NSRect(x: start, y: 8, width: width, height: 16))
   }
 }

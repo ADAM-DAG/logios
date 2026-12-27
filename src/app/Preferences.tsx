@@ -17,7 +17,12 @@ import {
   Smartphone,
   Terminal,
 } from "lucide-react";
-import { dashboardBeta, linuxBeta, macApp, selectedSection } from "@/lib/services";
+import {
+  dashboardBeta,
+  linuxBeta,
+  macApp,
+  selectedSection,
+} from "@/lib/services";
 import { useState, type ReactNode } from "react";
 import { Button, Card } from "@/ui";
 import { Widgets } from "@/features/home/Widgets";
@@ -72,11 +77,13 @@ function Section({
           currentTarget.scrollIntoView({ block: "nearest" });
       }}
     >
-      <summary className="flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-card-hover list-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-card-hover list-none [&::-webkit-details-marker]:hidden">
         <Icon size={19} strokeWidth={1.6} className="text-t2 shrink-0" />
         <span className="flex-1 min-w-0">
           <span className="block font-medium">{title}</span>
-          <span className="block text-xs text-t2 truncate">{detail}</span>
+          {detail && (
+            <span className="block text-xs text-t2 truncate">{detail}</span>
+          )}
         </span>
         <ChevronRight size={14} className="text-t2 group-open:rotate-90" />
       </summary>
@@ -101,6 +108,13 @@ export function Preferences({
   const [cardError, setCardError] = useState("");
   const [savingAlerts, setSavingAlerts] = useState(false);
   const [alertError, setAlertError] = useState("");
+  const browserNeeded =
+    macApp &&
+    !(
+      "PushManager" in window &&
+      "Notification" in window &&
+      "serviceWorker" in navigator
+    );
   const [webStatus, setWebStatus] = useState("Browser and Home Screen alerts");
   const [times, update] = useState(o.schedule.times.join(", "));
   const [zone, setZone] = useState(
@@ -122,8 +136,11 @@ export function Preferences({
           title="AI defaults"
           detail={
             ai.models.length
-              ? "Chat · " + describe(ai, ai.routes.chat) + " / Email · " + describe(ai, ai.routes.mail)
-              : "Choose models for chat, photos and mail"
+              ? "Chat · " +
+                describe(ai, ai.routes.chat) +
+                " / Email · " +
+                describe(ai, ai.routes.mail)
+              : "Connect a model"
           }
         >
           <Models
@@ -134,33 +151,72 @@ export function Preferences({
           />
         </Section>
         {macApp && (
-          <Section
-            id="writing"
-            title="Dictation & Typo Bouncer"
-            detail="Mac shortcuts and model connections"
-          >
-            <p>
-              Press <strong>⌃⇧Space</strong> to dictate. Mac only uses local
-              Whisper. To use a speech server, connect it here, then select
-              Dashboard dictation service in the Logios menu bar menu.
-            </p>
-            <div>
-              <Button onClick={() => openService("speech")}>Dictation settings</Button>
+          <Section id="writing" title="Dictation & Typo Bouncer" detail="">
+            <div className="grid gap-2">
+              <strong>Dictate · ⌃⇧Space</strong>
+              <p className="text-t2">
+                Choose Mac only in the Dictation menu or connect a speech
+                server.
+              </p>
+              <Button
+                className="justify-self-start"
+                onClick={() => openService("speech")}
+              >
+                Dictation settings
+              </Button>
+              <details>
+                <summary className="text-t2 cursor-pointer">
+                  Install local Whisper
+                </summary>
+                <ol className="grid gap-2 pl-4 mt-2 list-decimal [overflow-wrap:anywhere]">
+                  <li>
+                    Use{" "}
+                    <a
+                      className="underline"
+                      target="_blank"
+                      rel="noreferrer"
+                      href="https://brew.sh/"
+                    >
+                      Homebrew
+                    </a>{" "}
+                    in Terminal to run <code>brew install whisper-cpp</code>.
+                  </li>
+                  <li>
+                    Download{" "}
+                    <a
+                      className="underline"
+                      href="https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.bin"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      ggml-small.bin
+                    </a>{" "}
+                    (about 466 MB).
+                  </li>
+                  <li>
+                    Create <code>~/.cache/whisper</code> and put the file there.
+                    Choose Mac only and try a recording.
+                  </li>
+                </ol>
+              </details>
             </div>
-            <p>
-              Select text and press <strong>⌃⌘G</strong> to proofread with Apple
-              Intelligence. Review the changes before applying them. To send
-              selections to another provider, connect it here and choose Writing
-              Model in the menu bar. Proofreading resets to this Mac when you quit.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => openService("ollama")}>Ollama</Button>
-              <Button onClick={() => openService("compatible")}>OpenAI-compatible</Button>
+            <div className="grid gap-2 border-t border-line pt-3">
+              <strong>Proofread · ⌃⌘G</strong>
+              <p className="text-t2">
+                Select text, then review the changes. Choose Apple Intelligence
+                or a connected model in Writing Model. Quitting resets this to
+                your Mac.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => openService("ollama")}>Ollama</Button>
+                <Button onClick={() => openService("compatible")}>
+                  OpenAI-compatible
+                </Button>
+                {ai.plan && (
+                  <Button onClick={() => openService("models")}>ChatGPT</Button>
+                )}
+              </div>
             </div>
-            <p>
-              Dashboard settings and pinned notes stay on this Mac. The app
-              clears its local chat cache when you quit.
-            </p>
           </Section>
         )}
         <Section
@@ -169,7 +225,7 @@ export function Preferences({
           detail={
             o.history
               ? o.history.total + " conversations in Mail → History"
-              : "Bring over conversations, notes and files"
+              : ""
           }
         >
           {dashboardBeta ? (
@@ -312,9 +368,22 @@ export function Preferences({
         <Section
           id="notifications"
           title="Web notifications"
-          detail={webStatus}
+          detail={browserNeeded ? "Requires a supported browser" : webStatus}
         >
-          <WebNotifications onStatus={setWebStatus} />
+          {browserNeeded ? (
+            <div className="grid gap-2">
+              <p>
+                Web alerts need a supported browser. This Mac window can’t
+                receive them.
+              </p>
+              <p className="text-t2">
+                Use a private HTTPS dashboard in Safari. Open Settings → Web
+                notifications, enable this device and send a web test.
+              </p>
+            </div>
+          ) : (
+            <WebNotifications onStatus={setWebStatus} />
+          )}
         </Section>
         <Section
           id="alerts"
@@ -326,10 +395,8 @@ export function Preferences({
           }
         >
           <p>
-            Check connected services every two minutes while a browser or iPhone
-            is registered. Get one alert after two failed checks and another
-            when the service responds again. Missing or overdue Restic reports
-            also trigger alerts.
+            Register a browser or iPhone for outage and recovery alerts. Two
+            failed checks or an overdue backup trigger a notification.
           </p>
           <div>
             <Button
@@ -438,16 +505,18 @@ export function Preferences({
                 LOGIOS_T3_DIR="$HOME/.t3"{" "}
                 {macApp
                   ? "./Logios.app/Contents/MacOS/Logios"
-                  : linuxBeta ? "sh start.sh" : 'bash "Start Logios.command"'}
+                  : linuxBeta
+                    ? "sh start.sh"
+                    : 'bash "Start Logios.command"'}
               </code>{" "}
               from the beta folder. Launch normally to turn them off.
             </p>
           ) : (
             <p>
               To share usage and limits with Docker, follow the host report
-              instructions in the README. Run{" "}
-              <code>logios report --watch</code> on your T3 machine.
-              Add <code>--tailscale</code> to include visible devices.
+              instructions in the README. Run <code>logios report --watch</code>{" "}
+              on your T3 machine. Add <code>--tailscale</code> to include
+              visible devices.
             </p>
           )}
         </Section>

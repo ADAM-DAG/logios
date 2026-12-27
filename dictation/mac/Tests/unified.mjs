@@ -17,6 +17,11 @@ const server = createServer(async (req, res) => {
     case "/v1/chat/completions": {
       const {messages, model} = JSON.parse(body);
       assert.equal(model, "fixture-editor");
+      if (messages.length === 1) {
+        assert.match(messages[0].content, /Suggest a Logios setup.*\nGoal: Chat and dictation/);
+        assert.doesNotMatch(messages[0].content, /127.0.0.1|fixture-editor/);
+        return res.end(JSON.stringify({choices:[{message:{content:'["chat","dictation"]'}}]}));
+      }
       const content = messages[1].content === "hello world." ? "Hello world." : "Meet at 8.";
       return res.end(JSON.stringify({choices:[{message:{content}}]}));
     }
@@ -32,15 +37,41 @@ const server = createServer(async (req, res) => {
   }
 }).listen(0, "127.0.0.1");
 await once(server, "listening");
+const board = spawn(helper, ["companion"], {env:{PATH:process.env.PATH,LOGIOS_HOME:home+"-board"}});
+const [line] = await once(board.stdout,"data");
+const link = new URL(line.toString().trim());
+assert.match(link.hash,/^#ticket=[a-f0-9]{64}$/);
 try {
   const url = "http://127.0.0.1:" + server.address().port;
   mkdirSync(home, {mode:0o700});
   writeFileSync(join(home, "settings.json"), JSON.stringify({
     plugins: {compatible:{url:url+"/v1"}, speech:{url}}, drafts:{}, status:{},
   }), {mode:0o600});
+  // The actual packaged CLI must target only the checked alias. No network or Docker.
+  writeFileSync(join(home, "ssh"), `#!/bin/sh
+set -eu
+while [ "$#" -gt 2 ]; do shift; done
+[ "$1" = lab ] || exit 10
+case "$2" in
+  *"logios.py ticket && cat >/dev/null")
+    echo '${link.hash.slice(8)}'
+    exec /bin/cat ;;
+esac
+/bin/cat >/dev/null
+case "$2" in
+  *"save plan")
+    echo '{"ok":true,"installed":true,"private_https":false,"services":["ai"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
+  *"preview plan --port 8787 --services ai --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["ai"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services ai --new-only")
+    echo '{"ok":true,"services":["ai"],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up","Ollama":"up","Hermes":"up"}}' ;;
+  *) exit 11 ;;
+esac
+`, {mode:0o700});
   const proc = spawn(runner, [helper, home], {stdio:"inherit", timeout:90000});
   const [code] = await once(proc, "exit");
   assert.equal(code, 0);
 } finally {
+  board.stdin.end();
   server.close();
 }

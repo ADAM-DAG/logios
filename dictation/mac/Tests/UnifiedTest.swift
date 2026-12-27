@@ -51,9 +51,141 @@ struct UnifiedTest {
       try await wait(dashboard, for: "!!" + selector)
       _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
     }
+    for (target,host,profiles) in [("ssh","","ai"),("mac","lab","ai"),("ssh","-host","ai"),("ssh","lab","--reconfigure"),("ssh","lab","ai,ai")] {
+      let invalid = try? StackInstall(request: ["target":target,"profiles":profiles,"starter":"no"], value:host)
+      precondition(invalid == nil)
+    }
+    let split = try StackInstall(request:["target":"ssh","split":"yes","profiles":"ai,voice","starter":"yes"],value:"lab")
+    precondition(split.port == 19887 && !split.local && split.starter)
+    let mac = try StackInstall(request:["target":"mac","profiles":"kuma","starter":"no"],value:"")
+    precondition(mac.port == 8787 && mac.local && mac.tools == "Uptime Kuma")
     dashboard.show()
     try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    func snapshot(_ name: String) async throws {
+      guard let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
+        let web = dashboard.web else { return }
+      try await Task.sleep(for: .milliseconds(500))
+      let image = try await web.takeSnapshot(configuration: nil)
+      guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+        let png = bitmap.representation(using: .png, properties: [:])
+      else { throw AppFailure.generationFailed }
+      try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("webkit-" + name + ".png"))
+    }
+    try await click("Set up with AI")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose a model to help you')")
+    try await snapshot("assistant")
+    try await click("Hermes")
+    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes')")
+    try await snapshot("hermes")
+    func panelButton(_ label: String) async throws {
+      let selector = "Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.includes('\(label)'))"
+      try await wait(dashboard, for: "!!" + selector)
+      _ = try await dashboard.web?.evaluateJavaScript(selector + ".click()")
+    }
+    try await click("Install on server")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose your server')")
+    try await snapshot("server")
+    try await panelButton("I already have SSH access")
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] input[aria-label=\"SSH host\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const labHost = document.querySelector('[role=dialog] input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(labHost, 'lab');
+      labHost.dispatchEvent(new Event('input', {bubbles:true}));
+      """)
+    try await panelButton("Check connection and hardware")
+    try await panelButton("Review server install")
+    func verifyPlanRequired() async throws {
+      _ = try await dashboard.web?.evaluateJavaScript("""
+        window.blockedInstall = false;
+        window.webkit.messageHandlers.linuxSetup.postMessage({
+          action: "aiInstall", target:"ssh", value: "lab", starter: "no"
+        }).then(reply => window.blockedInstall = !!reply.error);
+        void 0
+        """)
+      try await wait(dashboard, for: "window.blockedInstall")
+    }
+    try await verifyPlanRequired()
+    try await panelButton("Check install plan")
+    try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes and Ollama')")
+    try await snapshot("server-plan")
+    try await panelButton("Install Hermes and Ollama")
+    try await wait(dashboard, for: "document.body.innerText.includes('Hermes and Ollama are running')")
+    try await verifyPlanRequired()
+    try await snapshot("server-connected")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] input[type=checkbox]').click()")
+    try await panelButton("Open in Logios")
+    for _ in 0..<120 {
+      if let other = dashboard.stackView,
+        (try? await other.evaluateJavaScript("document.body.innerText.length > 100 && !location.hash.includes('ticket=')")) as? Bool == true { break }
+      try await Task.sleep(for: .milliseconds(125))
+    }
+    guard let other = dashboard.stackView, let web = dashboard.web,
+      web.isHidden, !other.isHidden,
+      other.configuration.websiteDataStore !== web.configuration.websiteDataStore,
+      try await other.evaluateJavaScript("document.body.innerText.length > 100 && !window.webkit?.messageHandlers?.linuxSetup && !location.hash.includes('ticket=')") as? Bool == true
+    else { throw AppFailure.generationFailed }
+    if let path = ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"],
+      let container = other.superview, let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) {
+      try await Task.sleep(for: .milliseconds(500))
+      let content = try await other.takeSnapshot(configuration: nil)
+      container.cacheDisplay(in: container.bounds, to: rep)
+      let image = NSImage(size: container.bounds.size)
+      image.lockFocus()
+      rep.draw(in: container.bounds)
+      content.draw(in: other.frame)
+      image.unlockFocus()
+      if let data = image.tiffRepresentation, let png = NSBitmapImageRep(data:data)?.representation(using:.png,properties:[:]){
+        try png.write(to: URL(fileURLWithPath:path).appendingPathComponent("webkit-switcher.png"))
+      }
+    }
+    dashboard.selectStack(false)
+    precondition(!web.isHidden && other.isHidden)
+    dashboard.selectStack(true)
+    precondition(web.isHidden && !other.isHidden)
+    dashboard.disconnectStack()
+    precondition(!web.isHidden && dashboard.stackView == nil)
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    print("Private server dashboard, isolated WebKit, machine switching and disconnect passed.")
+    try await click("Other provider")
+    try await click("Chat and dictation")
+    try await snapshot("goal")
+    try await click("Suggest setup")
+    try await wait(dashboard, for: "document.body.innerText.includes('Your draft setup')")
+    try await snapshot("draft")
+    try await click("Back")
+    try await wait(dashboard, for: "document.body.innerText.includes('Where will your tools run?')")
+    print("WebKit connected-model suggestions and return to manual setup passed.")
+    try await click("Open existing dashboard")
+    try await wait(dashboard, for: "document.querySelector('[role=dialog]')?.innerText.includes('lab')")
+    try await snapshot("machines")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[aria-label=\"Forget lab\"]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[aria-label=\"Forget lab\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("Mac + Linux server")
+    try await click("Use Tailscale")
+    try await wait(dashboard, for: "document.body.innerText.includes('Connect over Tailscale')")
+    try await click("Find my Tailscale address")
+    try await panelButton("Next")
+    try await wait(dashboard, for: "document.body.innerText.includes('Get your login address')")
+    try await snapshot("tail-guide")
+    try await panelButton("Next")
+    try await panelButton("Return to setup")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const hostField = document.querySelector('input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(hostField, 'ssh workshop');
+      hostField.dispatchEvent(new Event('input',{bubbles:true}));
+      """)
+    try await wait(dashboard, for: "hostField.value === 'workshop'")
+    try await snapshot("tailscale")
+    try await click("Check connection and hardware")
+    try await wait(dashboard, for: "document.body.innerText.includes('Verify this computer first')")
+    try await snapshot("first-login")
+    try await click("Compare on Mac")
+    try await wait(dashboard, for: "document.body.innerText.includes('Only type yes')")
+    try await snapshot("compare")
+    try await click("Change method")
     try await click("I already have Linux")
     try await click("Save pairing helper")
     try await wait(dashboard, for: "document.body.innerText.includes('Code from the laptop')")
@@ -61,7 +193,7 @@ struct UnifiedTest {
     precondition(script.contains("ssh-ed25519") && !script.contains("PRIVATE KEY"))
     try await click("Change method")
     try await click("This Mac")
-    try await click("Set up with my AI agent")
+    try await click("Set up manually")
     try await wait(dashboard, for: "document.body.innerText.includes('What would you like AI to help with?')")
     try await wait(dashboard, for: "!!document.querySelector('option[value=chatgpt]')")
     try await click("AI chat")
@@ -71,7 +203,36 @@ struct UnifiedTest {
     try await click("Gitea")
     try await click("Set up tools")
     try await click("Review plan")
-    try await wait(dashboard, for: "document.body.innerText.includes('Copy setup plan')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Manual setup')")
+    try await click("Back")
+    try await wait(dashboard, for: "!!document.querySelector('select[aria-label=Gitea]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const tool = document.querySelector('select[aria-label=Gitea]');
+      tool.value = 'mac';
+      tool.dispatchEvent(new Event('change', {bubbles:true}));
+      """)
+    try await click("Review plan")
+    try await wait(dashboard, for: "document.body.innerText.includes('Docker setup')")
+    try await click("This Mac")
+    try await snapshot("tools")
+    try await panelButton("Use Terminal instead")
+    try await panelButton("Save installer folder")
+    try await wait(dashboard, for: "document.body.innerText.includes('Installer saved')")
+    let folder = helper.home.appendingPathComponent("Logios Setup")
+    let attrs = try FileManager.default.attributesOfItem(atPath: folder.path)
+    precondition(attrs[.posixPermissions] as? Int == 0o700)
+    precondition(FileManager.default.fileExists(atPath: folder.appendingPathComponent("logios.py").path))
+    try await snapshot("installer")
+    try await panelButton("Save installer folder")
+    try await wait(dashboard, for: "document.body.innerText.includes('Choose a writable location')")
+    print("Exported the bundled installer privately and refused to overwrite it.")
+    try await panelButton("Folder ready")
+    try await wait(dashboard, for: "document.body.innerText.includes('agent plan --services gitea')")
+    try await snapshot("docker")
+    _ = try await dashboard.web?.evaluateJavaScript("Array.from(document.querySelectorAll('[role=dialog] [aria-label=Close]')).at(-1).click()")
+    try await wait(dashboard, for: "document.querySelectorAll('[role=dialog]').length === 1")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("Back")
     try await click("Back")
     try await click("Back")
@@ -82,11 +243,12 @@ struct UnifiedTest {
     try await click("Next")
     try await click("Open dashboard")
     try await wait(dashboard, for: "!!document.querySelector('[aria-label=\"Quick note text\"]')")
-    print("First launch offered agent setup and the three-step tutorial.")
+    print("First launch offered manual setup and the three-step tutorial.")
     try await wait(dashboard, for: "navigator.userAgent.includes('LogiosMac/1')")
     _ = try await dashboard.web?.evaluateJavaScript("location.hash = '#services'")
     try await wait(dashboard, for: "document.body.innerText.includes('Your services')")
     try await wait(dashboard, for: "document.body.innerText.includes('Dictation & Typo Bouncer')")
+    try await snapshot("settings")
     _ = try await dashboard.web?.evaluateJavaScript(
       "document.querySelector('#setting-writing summary').click()")
     try await wait(dashboard, for: "document.body.innerText.includes('Dictation settings')")
