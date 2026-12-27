@@ -1,6 +1,8 @@
 use super::*;
 #[path = "mail_content.rs"]
 mod content;
+#[path = "mail_chat.rs"]
+pub(crate) mod conversation;
 #[path = "gmail.rs"]
 pub(crate) mod gmail;
 use futures_util::TryStreamExt;
@@ -97,8 +99,17 @@ async fn folder_name(session: &mut Imap, sent: bool) -> Result<String> {
     preferred.or(fallback).context("Missing folder")
 }
 async fn fetch(a: &App, v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
+    fetch_matching(a, v, offset, sent, None).await
+}
+async fn fetch_matching(
+    a: &App,
+    v: &V,
+    offset: u32,
+    sent: bool,
+    search: Option<&conversation::Search>,
+) -> Result<Vec<V>> {
     if v["google"].is_string() {
-        return gmail::list(a, v, offset, sent).await;
+        return gmail::list(a, v, offset, sent, search).await;
     }
     let host = st(&v["host"]);
     let user = st(&v["user"]);
@@ -114,7 +125,26 @@ async fn fetch(a: &App, v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
         return Ok(rows);
     }
     let end = folder.exists - offset;
-    let range = format!("{}:{}", end.saturating_sub(24).max(1), end);
+    let range = if let Some(search) = search {
+        let mut ids = session
+            .search(search.imap(sent))
+            .await?
+            .into_iter()
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(rows);
+        }
+        ids.sort_unstable();
+        ids.iter()
+            .rev()
+            .take(25)
+            .rev()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    } else {
+        format!("{}:{}", end.saturating_sub(24).max(1), end)
+    };
     let mut stream = session
         .fetch(range, "(UID FLAGS RFC822.SIZE BODY.PEEK[]<0.262144>)")
         .await?;
@@ -987,7 +1017,7 @@ fn allow_ai(acc: &V) -> Result<()> {
     if acc["google"].is_string() && acc["googleAI"] != true {
         return fail(
             403,
-            "Mail AI is off for this Gmail account. Edit the inbox to allow it.",
+            "Chat access is off for this Gmail account. Edit the inbox to allow it.",
         );
     }
     Ok(())
@@ -1028,7 +1058,7 @@ async fn process_inbox(a: &App, id: &str, automatic: Option<&V>, route: &str) ->
     } else {
         a.mail_work
             .try_lock()
-            .map_err(|_| Problem(409, "Mail AI is already working.".into()))?
+            .map_err(|_| Problem(409, "Another inbox task is running.".into()))?
     };
     let d = a.data();
     let acc = account(&d, id)?;

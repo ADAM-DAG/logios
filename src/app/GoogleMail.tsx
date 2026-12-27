@@ -263,13 +263,12 @@ export function GoogleMail({
                 checked={ai}
                 onChange={(e) => setAI(e.target.checked)}
               />
-              Allow Mail AI to share message text with my selected model for
-              summaries, sorting and drafts
+              Allow my model to read email for chat, summaries, sorting and drafts
             </label>
             {ai && (
               <p className="text-sm text-warn">
                 Use a provider that won’t train on your mail. Automation stays
-                off until you enable it in Mail AI.
+                off until you enable it in Mail → Inbox automation.
               </p>
             )}
             <p className="text-sm text-t2">

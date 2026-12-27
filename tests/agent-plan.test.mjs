@@ -147,11 +147,11 @@ test("Email and chat can share or split providers without adding installations",
   const plan = { ...emptyPlan, choices: { models: "hermes", email: "ollama" } };
   const result = prompt(plan);
   assert.match(result, /AI chat · Hermes/);
-  assert.match(result, /Email AI · Ollama/);
+  assert.match(result, /Mail in chat · Ollama/);
   assert.match(result, /Mail · Read-only inbox/);
   assert.doesNotMatch(result, /--services/);
   const external = chooseTool(plan, catalog, "email", "compatible");
-  assert.match(prompt(external), /Email AI · OpenAI-compatible/);
+  assert.match(prompt(external), /Mail in chat · OpenAI-compatible/);
   assert.doesNotMatch(prompt(external), /Ollama/);
   const shared = chooseTool(plan, catalog, "email", "hermes");
   assert.equal(
@@ -161,7 +161,7 @@ test("Email and chat can share or split providers without adding installations",
   assert.match(prompt(shared), /tools disabled/);
   const withoutMail = chooseTool(shared, catalog, "mail");
   assert.match(prompt(withoutMail), /AI chat · Hermes/);
-  assert.doesNotMatch(prompt(withoutMail), /Email AI|Mail ·/);
+  assert.doesNotMatch(prompt(withoutMail), /Mail in chat|Mail ·/);
   assert.doesNotMatch(prompt(chooseTool(plan, catalog, "ollama")), /Ollama/);
 });
 
@@ -184,7 +184,7 @@ test("Only explicitly selected tasks mention ChatGPT in the handoff", () => {
   };
   assert.doesNotMatch(prompt(local), /ChatGPT/);
   const split = chooseTool(local, catalog, "email", "chatgpt");
-  assert.match(prompt(split), /Email AI · ChatGPT plan/);
+  assert.match(prompt(split), /Mail in chat · ChatGPT plan/);
   assert.match(prompt(split), /AI chat · Hermes/);
   assert.match(prompt(split), /privately in AI defaults/);
   assert.doesNotMatch(prompt(split), /--services|Ollama/);

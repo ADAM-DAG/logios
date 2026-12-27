@@ -36,6 +36,8 @@ export interface Overview {
   panels?: Record<string, ConnectionPanel>;
   history?: HistorySummary|null;
   mailDesk?: boolean;
+  chatRoute?: string;
+  inboxCount?: number;
   mailModel?: string | null;
   chatStatus?: "off" | "unselected" | "unavailable" | "untested" | "tested";
   reports: boolean;
@@ -123,6 +125,7 @@ export type ChatEvent =
       type: "state" | "done";
       text?: string;
       activity?: string | null;
+      mail?: import("./types").ChatMessage["mail"];
       done?: boolean;
       failed?: boolean;
       stopped?: boolean;
@@ -203,13 +206,14 @@ export function streamChat(
   onEvent: (e: ChatEvent) => void,
   images?: string[],
   model?: string,
+  previous?: string,
 ) {
   return followReply(runId, onEvent, () =>
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // quiet: the board shows the end itself; the phone isn't told about it.
-      body: JSON.stringify({ text, id: runId, quiet: true, images, model: model || undefined }),
+      body: JSON.stringify({ text, id: runId, previous, quiet: true, images, model: model || undefined }),
     }),
   );
 }

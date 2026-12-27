@@ -255,7 +255,56 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     assert.equal(await page.getByLabel("Cc",{exact:true}).inputValue(),"colleague@example.org, team@example.org");
     await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
     await shot("inbox");
-    await click("Mail AI");
+    if (process.env.LOGIOS_ASK_MAIL) {
+      await click("Ask Hermes");
+      const chat=page.locator("[data-chat-panel]");
+      const ask=async text=>{
+        await chat.locator("[data-composer]").fill(text);
+        await chat.locator("[data-composer]").press("Enter");
+      };
+      await chat.locator('[data-starter="Check inboxes"]').click();
+      await page.getByText("Allow and ask again").waitFor();
+      assert.equal(calls.length,1);
+      page.once("dialog", dialog=>dialog.accept());
+      await click("Allow and ask again");
+      await chat.getByText(/Two messages from Alex/).waitFor();
+      await chat.getByText(/2 of 2 inboxes checked/).first().waitFor();
+      const prompt=calls.at(-1).messages[0].content;
+      assert.match(prompt,/a@example.org/);
+      assert.match(prompt,/b@example.org/);
+      assert.doesNotMatch(prompt,/fixture-secret|mailPasswordV1|127\.0\.0\.1/);
+      await shot("chat");
+      await ask("Find email from Alex");
+      await chat.getByText(/Two messages from Alex/).nth(1).waitFor();
+      assert(commands.includes("SEARCH"));
+      await ask("Draft a reply to the first one");
+      await chat.getByText(/Review draft/).waitFor();
+      assert.equal((await workspace()).drafts.length,1);
+      assert.equal((await workspace()).drafts[0].to,"alex@example.org");
+      assert(calls.every(c=>c.tool_choice==="none"));
+      await shot("reply");
+      await page.setViewportSize({width:390,height:810});
+      await shot("reply-phone");
+      await chat.getByText(/Review draft/).click();
+      await page.getByRole("dialog").getByText("Draft prepared for review.").waitFor();
+      await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+      const question=async(text,model)=>await (await call("chat",{id:randomUUID(),text,model})).text();
+      assert.match(await question("Send my latest email"),/Only you/);
+      assert.match(await question("Delete my emails"),/Only you/);
+      assert.match(await question("Check my inbox","other"),/default chat model/);
+      mode.reject=true;
+      assert.match(await question("Draft replies to my emails"),/Nothing was saved/);
+      assert.equal((await workspace()).drafts.length,1);
+      assert.equal(deliveries.length,0);
+      assert(!commands.includes("MOVE") && !commands.includes("STORE"));
+      await question("How do email headers work?");
+      assert.equal(calls.at(-1).messages[0].content,"How do email headers work?");
+      await question("Which planet is largest?");
+      assert.equal(calls.at(-1).messages[0].content,"Which planet is largest?");
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    await click("Inbox automation");
     page.once("dialog", dialog=>dialog.accept());
     await click("Use Hermes · default for mail");
     await page.getByText("Hermes · default",{exact:true}).first().waitFor();
@@ -415,6 +464,16 @@ async function mailGateway(){
     res.setHeader("Content-Type","application/json");
     if(req.url.endsWith("/v1/models"))return res.end(JSON.stringify({data:[{id:"fixture"}]}));
     let b="";for await(const chunk of req)b+=chunk;calls.push(JSON.parse(b));
+    const input=calls.at(-1).messages[0].content;
+    const respond=content=>res.end(JSON.stringify({choices:[{message:{content}}]}));
+    if(input.startsWith("Plan a mailbox lookup") && input.includes("email headers"))return respond('{"lookup":false}');
+    if(input.startsWith("Plan a mailbox lookup"))return respond(JSON.stringify({term:input.includes("from Alex")?"Alex":"",sender:true}));
+    if(input.startsWith("Answer a mail question")){
+      if(!input.includes("Reply drafts allowed: true"))return respond("Two messages from Alex need attention.");
+      const action={index:0,draft:"Draft prepared for review."};
+      if(mode.reject)action.send=true;
+      return respond(JSON.stringify({answer:"Here’s the proposed reply.",actions:[action]}));
+    }
     const action={index:0,label:"needs",draft:"I’ll check the details and get back to you today."};
     if(mode.reject)action.send=true;
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify([action])}}]}));

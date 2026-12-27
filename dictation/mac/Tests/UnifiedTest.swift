@@ -364,7 +364,7 @@ struct UnifiedTest {
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] [aria-label=Close]').click()")
     try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
     try await click("AI chat")
-    try await click("Email AI")
+    try await click("Mail in chat")
     try await click("Gitea")
     try await snapshot("selected")
     try await click("Set up tools")

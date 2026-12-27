@@ -265,8 +265,9 @@ export function Models({
           )}
           {focus !== "chat" && routes.mail !== "off" && (
             <p className="text-t2">
-              In Mail → Mail AI, choose which inboxes Logios can sort and draft
-              for. Only you can approve sending or deleting.
+              {routes.chat === routes.mail
+                ? "Ask about your inboxes in chat. Relevant messages go to this model. Only you can send or delete."
+                : "Choose the same model for chat and mail to ask about your inboxes in chat."}
             </p>
           )}
           {focus !== "chat" && mailAgent && !ai.bundledHermes && (

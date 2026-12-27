@@ -30,9 +30,9 @@ const samples = {
     ),
   },
   email: {
-    title: "Email AI",
+    title: "Mail in chat",
     icon: Mail,
-    text: "Your email model receives text only when you request a summary or draft.",
+    text: "Ask about all connected inboxes in chat. Review drafts in Mail.",
     content: (
       <>
         <div className="rounded-xl bg-fill px-4 py-3">

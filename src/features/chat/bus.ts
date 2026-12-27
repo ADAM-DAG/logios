@@ -28,6 +28,12 @@ export const prompts = {
   thread: "New thread in my project: ",
 } as const;
 
+export const inboxPrompts = [
+  { name: "inbox", label: "Check inboxes", text: "What needs me in my inboxes?" },
+  { name: "today", label: "Today’s mail", text: "Summarize today’s email across all inboxes." },
+  { name: "draft", label: "Draft replies", text: "Draft replies for the mail that needs me." },
+] as const;
+
 export const livePrompts = [
   { name: "plan", label: "Plan my day", text: "Help me plan my day. Start by asking about my priorities." },
   { name: "summarize", label: "Summarize text", text: "I will paste text next. Summarize it in three bullets." },

@@ -10,7 +10,7 @@ The Logios mark appears on first setup. Click or press a key to skip the animati
 
 1. Choose **Linux server** to run services there and manage them from this Mac, or **This Mac** to run them locally. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
 2. Choose [ChatGPT, Hermes, Ollama or another provider](#set-up-with-ai), or **Set up manually**. All tools are available without an AI account.
-3. Pick your tools. **Email AI** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
+3. Pick your tools. **Mail in chat** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
 4. For manual setup, choose **Set up tools**, then **Set up** or **Connect** on a row. **Review** opens the Docker plan for a machine. You approve each installation separately.
 
 Use ⌘W to close the dashboard, click Logios in the Dock to reopen it, or use ⌘Q to quit. **Skip setup** opens Home immediately. Reopen the welcome screen from the Logios menu bar icon → **Set Up Logios…**. In Settings use **Setup planner** or **Resume setup**. Restarting clears the draft and keeps saved connections.
@@ -110,7 +110,7 @@ Choose **Review** on a Docker row or pick a machine under **Review and install**
 
 ## Add your inboxes
 
-In **Settings → Mail**, choose **Connect Gmail with Google**. Follow the links to create a personal Google Desktop app client and enable Gmail API. Select the downloaded JSON in Logios, choose your permissions and sign in through your browser with the Google account that created the client. Keep the Mac app connected to the selected dashboard. You can start read-only. To change access later, choose **Edit** and sign in again. Mail AI has its own permission. Disconnecting requests revocation from Google and keeps saved drafts.
+In **Settings → Mail**, choose **Connect Gmail with Google**. Follow the links to create a personal Google Desktop app client and enable Gmail API. Select the downloaded JSON in Logios, choose your permissions and sign in through your browser with the Google account that created the client. Keep the Mac app connected to the selected dashboard. You can start read-only. To change access later, choose **Edit** and sign in again. Chat access has its own permission. Disconnecting requests revocation from Google and keeps saved drafts.
 
 For several Hostinger Mail accounts, choose **Add multiple inboxes**. Paste a list or AI output containing only mailbox addresses. Review the destination, enter each mailbox’s app password and choose **Test and connect**. Successful accounts stay connected if one fails. Fix that row and choose **Retry remaining**. Skip forwarding aliases. Never paste passwords or a Google JSON file into chat.
 
@@ -124,7 +124,7 @@ Choose **All inboxes** for a combined view or one account to load earlier mail a
 
 - Use commas between addresses. Choose **Cc** or **Bcc** beside To. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
 - Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.
-- Choose **Attach files**, paste files or drop them into the message. Attach up to 20 files totaling 18 MiB. Provider limits may be lower. **Save draft** keeps files on this dashboard. Attachment contents stay out of Mail AI.
+- Choose **Attach files**, paste files or drop them into the message. Attach up to 20 files totaling 18 MiB. Provider limits may be lower. **Save draft** keeps files on this dashboard. Attachment contents stay out of chat.
 - The Mac review shows every recipient including Bcc, file names and sizes, and the message text with link destinations. Use the Mac to approve formatted messages, multiple recipients and files. The trusted iPhone can still approve simple plain-text replies.
 - Select an incoming file to save it. For large mail choose **Load full message and attachments** first. Messages over 36 MiB including encoding need the provider’s app. The reader omits remote images, custom styling and scripts. Use **Show plain text** if the layout looks wrong.
 
@@ -134,7 +134,7 @@ Chat, email, photos and widgets start off. Discovery shows what is reachable. To
 
 - **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
 - **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
-- **Email AI** — Open **Mail → Mail AI**, select one inbox and choose a model. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight items from the latest 25 per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
+- **Mail in chat** — Choose **Ask Hermes** in Mail or use the normal chat. Try “What needs me in my inboxes?” or “Find email from Alex last week”. Logios checks up to 25 matches per inbox and shares excerpts with your chosen model. Choose a draft in chat to review it. Only you can send or delete. For optional background sorting, open **Mail → Inbox automation** and select an inbox. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight items from the latest 25 per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
 - **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
 ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect ChatGPT plan** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.

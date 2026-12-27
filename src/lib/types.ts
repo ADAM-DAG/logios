@@ -256,6 +256,11 @@ export type ChatPart =
   | { type: "limit"; subscriptionId: string; windowId: string };
 
 export interface ChatMessage {
+  mail?: {
+    coverage?: string;
+    allow?: string;
+    drafts?: {id: string; to: string; subject: string; preview?: string}[];
+  };
   id: string;
   role: "me" | "hermes";
   parts: ChatPart[];

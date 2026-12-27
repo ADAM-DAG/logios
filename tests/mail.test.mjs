@@ -122,6 +122,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
             send("* 1 EXISTS");
             send("* OK [UIDVALIDITY 13] valid");
           }
+          if (cmd === "SEARCH") send("* SEARCH 1");
           if (cmd === "FETCH") {
             const mail = process.env.LOGIOS_MAIL_DESK ? richMessage :
               "Subject: Test\r\nFrom: Alex <alex@example.org>\r\nMessage-ID: <original@example.org>\r\n" +

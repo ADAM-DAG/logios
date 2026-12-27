@@ -458,7 +458,7 @@ try {
   assert.doesNotMatch(onlyPlugin, /AI chat|Whisper|agent plan|--ssh/);
   await click("Edit tools");
   await click("GitHub");
-  for (const name of ["Typo Bouncer", "Dictation", "AI chat", "Email AI"])
+  for (const name of ["Typo Bouncer", "Dictation", "AI chat", "Mail in chat"])
     await click(name);
   assert.equal(await button("Mail").getAttribute("aria-pressed"), "true");
   await shot("selected");
@@ -479,9 +479,9 @@ try {
   await dismiss();
   await click("Remove Dictation");
   await pick("AI chat", "hermes");
-  await pick("Email AI", "chatgpt");
+  await pick("Mail in chat", "chatgpt");
   await shot("plan-setup");
-  await pick("Email AI", "ollama");
+  await pick("Mail in chat", "ollama");
   await pick("Mail", "send");
   await click("Set up Mail");
   assert(await dialog.getByLabel(/Set up outgoing mail/).isChecked());
@@ -501,11 +501,11 @@ try {
   await button("Plan copied").waitFor();
   const split = await page.evaluate(() => window.copied);
   assert.match(split, /AI chat · Hermes/);
-  assert.match(split, /Email AI · Ollama/);
+  assert.match(split, /Mail in chat · Ollama/);
   assert.match(split, /Mail · Read-only inbox/);
   assert.doesNotMatch(split, /--services/);
   await click("Remove Mail");
-  assert.equal(await button("Remove Email AI").count(), 0);
+  assert.equal(await button("Remove Mail in chat").count(), 0);
   await pick("AI chat", "ollama");
   await shot("chat");
   await click("Edit tools");
@@ -1009,11 +1009,11 @@ try {
     assert.equal(defaults.chat, "off");
     assert.equal(defaults.vision, "off");
     assert.equal(
-      await page.getByLabel("Email AI", { exact: true }).inputValue(),
+      await page.getByLabel("Mail in chat", { exact: true }).inputValue(),
       "ollama",
     );
     await click("Remove Notifications");
-    await click("Set up Email AI");
+    await click("Set up Mail in chat");
     assert.equal(
       await dialog.getByLabel("Mail summaries and drafts").inputValue(),
       "local:sample",
