@@ -36,6 +36,6 @@ Expand a Hermes search result to read a message or thread, draft a reply, or mar
 For the offline compatibility checks, run these commands from this directory on the Mac.
 
 ```sh
-swiftc -swift-version 6 Shared/Models.swift Shared/PhoneInvitation.swift Logios/Core/ChatMail.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
+swiftc -swift-version 6 Shared/Models.swift Shared/PhoneInvitation.swift Logios/Core/ChatMail.swift Logios/Core/ChatStreamStatus.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
 "${TMPDIR:-/tmp}/logios-contracts"
 ```

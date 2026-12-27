@@ -267,6 +267,9 @@ enum API {
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     let (bytes, res) = try await URLSession.shared.bytes(for: req)
                     if let http = res as? HTTPURLResponse, http.statusCode != 200 {
+                        if ChatStreamStatus.canResume(http.statusCode) {
+                            throw URLError(.networkConnectionLost)
+                        }
                         if http.statusCode == 409 { throw Failure(message: "This permission expired. Ask again.") }
                         if http.statusCode == 401 { throw Failure(message: "Reconnect to Logios in Home.") }
                         if http.statusCode == 404 { throw RunGone() }

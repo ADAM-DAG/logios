@@ -1,6 +1,6 @@
 import Foundation
 
-// Compile with Shared/{Models,PhoneInvitation}.swift and Logios/Core/{ChatMail,Inbox}.swift.
+// Compile with Shared/{Models,PhoneInvitation}.swift and Logios/Core/{ChatMail,ChatStreamStatus,Inbox}.swift.
 @main
 struct Contracts {
     static func main() throws {
@@ -16,6 +16,8 @@ struct Contracts {
         }
         precondition(PhoneInvitation(String(payload.dropLast())) == nil)
         precondition(PhoneInvitation(payload + "|extra") == nil)
+        for status in [408, 429, 500, 502, 503, 504] { precondition(ChatStreamStatus.canResume(status)) }
+        for status in [400, 401, 403, 404, 409] { precondition(!ChatStreamStatus.canResume(status)) }
         let decoder = JSONDecoder()
         let snapshot = try decoder.decode(Snapshot.self, from: Data(#"""
         {
