@@ -306,7 +306,7 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
         installingSpeech = false
         guard !stopping, stackView === webView else { return }
         let state = result?["state"] ?? "error"
-        webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('logios:dictation',{detail:'\(state)'}))")
+        _ = try? await webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('logios:dictation',{detail:'\(state)'}))")
       }
       return "busy"
     }
