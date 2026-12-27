@@ -183,7 +183,24 @@ struct UnifiedTest {
     try await MacTest.capture(window, "ask-split")
     window.setContentSize(NSSize(width: 1100, height: 790))
     local.chat.draft = "Hello from the studio"
-    local.chat.send()
+    try await wait { (window.firstResponder as? NSTextView)?.string == local.chat.draft }
+    guard let editor = window.firstResponder as? NSTextView else {
+      throw AppFailure.generationFailed
+    }
+    func pressReturn(_ flags: NSEvent.ModifierFlags = []) {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+        keyCode: 36)!
+      window.sendEvent(event)
+    }
+    editor.setSelectedRange(NSRange(location: 5, length: 1))
+    pressReturn([.shift])
+    try await wait { local.chat.draft == "Hello\nfrom the studio" && local.chat.turns.isEmpty }
+    pressReturn()
+    try await wait { local.chat.draft.isEmpty && local.chat.turns.count == 1 }
+    print("Ask Shift-Return replaced the selection with a newline and Return submitted once.")
     local.chat.reply("Hello again")
     try await wait { !local.chat.busy }
     guard local.chat.turns.count == 2,

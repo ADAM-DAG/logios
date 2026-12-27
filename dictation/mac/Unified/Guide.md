@@ -5,7 +5,7 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Extract **Logios-Mac-Beta-51.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
+2. Extract **Logios-Mac-Beta-52.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.
@@ -96,7 +96,7 @@ To change providers, repeat the server check for that standalone installation an
 
 ## Change the Hermes model
 
-In **Ask**, click **Model** above the message field. Choose an available model for your next chat messages. The change takes effect without restarting Hermes. Choose **Default** to return to the dashboard’s chat route. Photos, mail processing and widgets keep their own routes. Connected mail and dashboard actions require the approved default chat route.
+In **Ask**, click the model name below the message field. The same menu opens **AI defaults**. Choose an available model for your next chat messages. The change takes effect without restarting Hermes. Choose **Default** to return to the dashboard’s chat route. Photos, mail processing and widgets keep their own routes. Connected mail and dashboard actions require the approved default chat route.
 
 To keep a choice across Mac restarts, select it under **Settings → AI defaults** and save. For questions about your inbox, select the same model for chat and mail and review its permissions.
 
@@ -122,6 +122,8 @@ Choose **Review Docker installation** or select a machine under **Review setup**
 
 Press **⌘1** for Home, **⌘2** for Mail, **⌘3** for Code and **⌘4** for Machines. **⌘K** finds actions. **⌘J** opens Ask next to your work in a wide window. **⌘R** refreshes the active dashboard.
 
+In **Ask**, use **+** to attach photos and the microphone to dictate when speech is connected. Return sends or queues a message. Shift-Return adds a line. Click the square to stop a response. The tabs follow the Mac’s Reduce Motion setting.
+
 **Edit Home** lets you hide, restore and reorder cards separately on each computer. Drag the handles or use the up and down buttons. Use **New widget** to create a widget. Click a pinned widget to edit or resize it. Removing it from Home keeps it in the gallery. Deleting it also removes the saved widget from the dashboard. Widgets are shared with other clients on this dashboard.
 
 In **Quick note**, type text, choose **Record**, or use the waveform button to transcribe a file up to 15 MB. Recordings go to the selected dashboard’s speech service when you choose **Transcribe**. Cancel discards the recording. Pin up to 300 characters or use the note menu to copy, clear or undo a clear.
@@ -140,15 +142,17 @@ Choose **Add inbox**. Pick a different provider or reuse a previous server. Ente
 
 Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
+In **Mail**, click the folder name at the top of the list to switch between Inbox, Sent, Drafts and other folders. Use the menu underneath to select an inbox or group. The pencil starts a message (⌘N). Click the chevron by the sender to see recipients and the full date. In narrow windows, **Back** returns to the list.
+
 **Mail** opens on **Needs you**. Direct requests and action alerts appear here. Newsletters and routine updates go to **FYI**. These local rules can make mistakes. Choose **Move to FYI** or **Needs you** on a message to correct it. **All** shows both. Reading a message keeps it in its tab. Choose **Done** to take it out of the inbox.
 
-Choose **Mail options → Manage groups → Create group**. Name the group and select its addresses. Use the inbox menu to choose a group, all inboxes or one address. An address can be in several groups. Groups belong to this dashboard and leave provider folders alone. **Focus**, **History** and chat use their own filters and access settings.
+Open the three dots next to the compose button and choose **Manage groups → Create group**. Name the group and select its addresses. Use the inbox menu to choose a group, all inboxes or one address. An address can be in several groups. Groups belong to this dashboard and leave provider folders alone. **Focus**, **History** and chat use their own filters and access settings.
 
 Choose **Select** to pick individual messages, then Shift-click to extend a range. Use **Done** to clear the selection from the inbox. Open the **Done** folder and choose **Reopen** to move messages back. **Undo** reverses the most recent batch. These changes stay in Logios. Moving a message to the provider’s Trash requires a separate confirmation.
 
 **All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Use ⌘F to focus search and the arrow keys to move through the message list. Unread, attachment and draft filters apply to loaded mail. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
 
-- Use commas between addresses. Use the **Cc** and **Bcc** fields for copies. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
+- Use commas between addresses. Choose **Cc & Bcc** to add copies. Saved copies appear automatically. You can include up to 50 people in total. **Message actions → Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
 - Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.
 - Choose **Attach files**, paste files or drop them into the message. Attach up to 20 files totaling 18 MiB. Provider limits may be lower. **Save draft** keeps files on this dashboard. Attachment contents stay out of chat.
 - The Mac review shows every recipient including Bcc, file names and sizes, and the message text with link destinations. Use the Mac to approve formatted messages, multiple recipients and files. The trusted iPhone can still approve simple plain-text replies.

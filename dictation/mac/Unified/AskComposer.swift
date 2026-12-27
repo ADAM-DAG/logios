@@ -60,9 +60,16 @@ struct AskComposer: View {
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
-        .onKeyPress(keys: [.return]) { key in
-          guard !key.modifiers.contains(.shift) else { return .ignored }
-          if !recording && store.canSubmit { submit() }
+        .onKeyPress(keys: [.return], phases: .down) { key in
+          let editor = board.view.window?.firstResponder as? NSTextView
+          if editor?.hasMarkedText() == true { return .ignored }
+          if key.modifiers.contains(.shift) || key.modifiers.contains(.option) {
+            guard let editor else { return .ignored }
+            // Let the field editor keep the insertion point, selection and undo history.
+            editor.insertText("\n", replacementRange: editor.selectedRange())
+          } else if !recording && store.canSubmit {
+            submit()
+          }
           return .handled
         }
       HStack(spacing: 4) {
