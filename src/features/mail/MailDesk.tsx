@@ -1,9 +1,13 @@
 import { InboxGroups, groupKey, type InboxGroup } from "./InboxGroups";
-import { MailEditor, Recipients, recipientsOK, upload } from "./MailEditor";
+import { Recipients, recipientsOK, upload } from "./Recipients";
+import { MailContext, statusPatch } from "./workspace";
+import { MessageWindow } from "./MessageWindow";
 import { Body, replyOthers, type MailContent } from "./MailContent";
 import type { JSONContent } from "@tiptap/react";
-import { Fragment, useState, useEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useSyncExternalStore, useMemo, useState, useEffect, useRef, type ReactNode } from "react";
 import {
+  Square,
+  SquareCheck,
   ArrowLeft,
   MessageCircle,
   SlidersHorizontal,
@@ -25,11 +29,13 @@ import { Avatar, Button, Card, Sheet, Segmented, IconButton } from "@/ui";
 import { usePhone } from "@/lib/media";
 import { settings } from "@/lib/services";
 import { useStore } from "@/lib/store";
-import { json, post } from "@/lib/api";
+import { api, json, post } from "@/lib/api";
 import { focusComposer } from "@/features/chat/bus";
 import { History } from "./History";
 import type { AI } from "@/app/Models";
 import type { Mailbox } from "@/app/MailboxSettings";
+
+const MailEditor = lazy(() => import("./MailEditor"));
 
 type Box = Mailbox & {
   canAutomate?: boolean;
@@ -38,7 +44,7 @@ type Box = Mailbox & {
   last?: string;
   cursor?: unknown;
 };
-type Row = MailContent & {
+export type Row = MailContent & {
   id: string;
   account: string;
   mailbox: string;
@@ -73,7 +79,7 @@ export type Draft = MailContent & {
   replyTo?: string;
   messageId?: string;
 };
-type Workspace = {
+export type Workspace = {
   boxes: Box[];
   groups?: InboxGroup[];
   rows: Row[];
@@ -117,15 +123,16 @@ function mailDay(at: number, today: Date) {
   return at >= cutoff.getTime() ? "Last 7 days" : "Older";
 }
 
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const messageTime = (at: number, day: string) =>
-  !at ? "" : day === "Today" || day === "Yesterday"
-    ? new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const request = (account = "", folder = "", offset = 0) =>
-  json<Workspace>(
-    "/api/mail/workspace?" +
-      new URLSearchParams({ account, folder, offset: String(offset) }),
-  );
+  !at ? "" : (day === "Today" || day === "Yesterday" ? timeFormat : dayFormat).format(at);
+type MailState = "open" | "done" | "waiting";
+async function setStatus(ids: string[], state: MailState) {
+  await api.setStatus(ids, state);
+  window.dispatchEvent(new CustomEvent("logios:mail-status", { detail: { ids, state } }));
+  void useStore.getState().refresh();
+}
 
 async function approve(
   action: "send" | "discard" | "trash",
@@ -179,7 +186,8 @@ export function MailDesk({
   const hermes = useStore(
     (s) => s.overview?.chatRoute?.split(":")[0] === "hermes",
   );
-  const [data, set] = useState<Workspace>();
+  const session = useContext(MailContext)!;
+  const data = useSyncExternalStore(session.subscribe, session.snapshot);
   const [filter, choose] = useState("");
   const [folder, select] = useState<Folder>("Inbox");
   const [query, search] = useState("");
@@ -202,12 +210,34 @@ export function MailDesk({
   const [draft, compose] = useState<Draft>();
   const [ai, assistant] = useState(false);
   const [error, warn] = useState("");
-  const [loading, wait] = useState(false);
+  const [term, find] = useState("");
+  const [fetching, wait] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const loading = fetching || saving;
+  const [checked, check] = useState<Set<string> | null>(null);
+  const anchor = useRef<string | null>(null);
+  function endSelection() {
+    check(null);
+    anchor.current = null;
+  }
+  useEffect(() => {
+    endSelection();
+    list.current?.scrollTo(0, 0);
+  }, [folder, filter, category, priority, query, term]);
+  useEffect(() => {
+    if (!checked || saving) return;
+    function cancel(event: KeyboardEvent) {
+      if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) endSelection();
+    }
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [!!checked, saving]);
   const [extra, extend] = useState<Row[]>([]);
   const [cursors, position] = useState<Record<string, unknown>>();
-  const [term, find] = useState("");
   const [gaps, setGaps] = useState<string[]>([]);
   const pending = useRef<AbortController | null>(null);
+  const pagePatches = useRef<Array<(rows: Row[]) => Row[]>>([]);
   function clearSearch() {
     pending.current?.abort();
     pending.current = null;
@@ -219,33 +249,27 @@ export function MailDesk({
   }
   const generation = useRef(0);
   const toast = useStore((s) => s.toast);
-  async function reload() {
+  async function reload(mode: "read" | "changed" | "fresh" = "changed") {
     const n = ++generation.current;
     try {
-      const result = await request();
-      if (generation.current === n) {
-        set(result);
-        warn("");
-      }
+      await session.load(mode);
+      if (generation.current === n) warn("");
     } catch (e) {
       if (generation.current === n) warn((e as Error).message);
     }
   }
   useEffect(() => {
-    void reload();
+    void reload("read");
     function statusChanged(event: Event) {
-      const { ids, state } = (event as CustomEvent<{ ids: string[]; state: string }>).detail;
-      const changed = new Set(ids);
-      const update = (rows: Row[]) => rows.map((row) =>
-        changed.has(row.id) ? { ...row, state } : row,
-      );
-      // History and older pages are outside the current workspace response.
-      extend(update);
-      set((current) => current && { ...current, rows: update(current.rows) });
-      void reload();
+      // Older and provider pages live outside the shared workspace.
+      const patch = statusPatch(event);
+      extend(patch);
+      if (pending.current) pagePatches.current.push(patch);
     }
     window.addEventListener("logios:mail-status", statusChanged);
-    const timer = setInterval(() => void reload(), 60000);
+    const timer = setInterval(() => {
+      if (!document.hidden) void reload("read");
+    }, 60000);
     return () => {
       pending.current?.abort();
       generation.current++;
@@ -264,10 +288,9 @@ export function MailDesk({
   useEffect(() => {
     if (!review) return;
     let cancelled = false;
-    request()
+    session.load()
       .then((result) => {
         if (cancelled) return;
-        set(result);
         const saved = result.drafts.find((d) => d.id === review);
         if (saved) {
           reset("Drafts", "");
@@ -291,6 +314,7 @@ export function MailDesk({
     };
   }, [review]);
   function reset(f: Folder, box = filter) {
+    endSelection();
     list.current?.scrollTo(0, 0);
     select(f);
     choose(box);
@@ -340,80 +364,153 @@ export function MailDesk({
   const isSent = folder === "Sent";
   const provider = ["All mail", "Archive"].includes(folder) || !!term;
   const showDrafts = folder === "Drafts";
-  const local = (showDrafts ? drafts : isSent ? (data?.sent ?? []) : []).filter(
-    (d) => matches(d.account),
-  );
-  const rows =
-    isSent || showDrafts || provider
-      ? []
-      : (data?.rows ?? []).filter((m) => matches(m.account));
-  const today = new Date();
-  const draftIds = new Set(drafts.map((d) => d.id));
-  const filtered = [
-    ...rows,
-    ...extra.filter((m) => matches(m.account) && !rows.some((r) => r.id === m.id)),
-  ]
-    .filter(
-      (m) =>
-        (isSent ||
-          provider ||
-          (folder === "Done" ? m.state !== "open" : m.state === "open")) &&
-        (isSent || category === "All" ||
-          (category === "unread" && m.unread) ||
-          (category === "files" && !!m.files?.length) ||
-          (category === "draft" && draftIds.has(m.id))),
-    );
+  // Fold each body at most once while typing. The weak keys disappear with
+  // their workspace or older page, and browsing without a query costs nothing.
+  const searchIndex = useMemo(() => new WeakMap<Row | Draft, string>(), [data?.boxes]);
   const showPriority = folder === "Inbox" && !query;
-  const needs = filtered.filter(m => m.bucket === "needs").length;
-  const items = filtered
-    .filter(m => !showPriority || priority === "All" || m.bucket === priority)
-    .map((m) => ({
-      id: m.id,
-      account: m.account,
-      from: m.from,
-      address: m.address,
-      title: m.subject,
-      body: m.body,
-      at: m.receivedAt,
-      row: m,
-      draft: undefined as Draft | undefined,
-    }));
-  const all = [
-    ...items,
-    ...local.map((d) => ({
-      id: d.id!,
-      account: d.account,
-      from: d.to || "No recipient",
-      address: d.to,
-      title: d.subject,
-      body: d.text,
-      at: d.at!,
-      row: undefined,
-      draft: d,
-    })),
-  ]
-    .filter(
-      (m) =>
-        (term && m.row) ||
-        [
-          m.title,
-          m.from,
-          m.address,
-          m.body,
-          m.account,
-          boxes.find((b) => b.id === m.account)?.label,
-          m.row?.mailbox,
-          m.row?.to,
-          m.draft?.cc,
-          m.draft?.bcc,
-          m.row?.cc,
-          ...((m.row ?? m.draft)?.files ?? []).map((f) => f.name),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-    )
-    .sort((a, b) => b.at - a.at);
+  const { all, needs, total, draftIds, rowIds } = useMemo(() => {
+    const local = (showDrafts ? drafts : isSent ? (data?.sent ?? []) : []).filter(
+      (d) => matches(d.account),
+    );
+    const rows =
+      isSent || showDrafts || provider
+        ? []
+        : (data?.rows ?? []).filter((m) => matches(m.account));
+    const today = new Date();
+    const draftIds = new Set(drafts.map((d) => d.id));
+    const rowIds = new Set(rows.map(m => m.id));
+    const filtered = [
+      ...rows,
+      ...extra.filter((m) => matches(m.account) && !rowIds.has(m.id)),
+    ]
+      .filter(
+        (m) =>
+          (isSent ||
+            provider ||
+            (folder === "Done" ? m.state !== "open" : m.state === "open")) &&
+          (isSent || category === "All" ||
+            (category === "unread" && m.unread) ||
+            (category === "files" && !!m.files?.length) ||
+            (category === "draft" && draftIds.has(m.id))),
+      );
+    const needs = filtered.filter(m => m.bucket === "needs").length;
+    const items = filtered
+      .filter(m => !showPriority || priority === "All" || m.bucket === priority)
+      .map((m) => ({
+        id: m.id,
+        account: m.account,
+        from: m.from,
+        address: m.address,
+        title: m.subject,
+        body: m.body,
+        at: m.receivedAt,
+        row: m,
+        draft: undefined as Draft | undefined,
+      }));
+    const needle = query.trim().toLowerCase();
+    const all = [
+      ...items,
+      ...local.map((d) => ({
+        id: d.id!,
+        account: d.account,
+        from: d.to || "No recipient",
+        address: d.to,
+        title: d.subject,
+        body: d.text,
+        at: d.at!,
+        row: undefined,
+        draft: d,
+      })),
+    ]
+      .filter(m => {
+        if (!needle || (term && m.row)) return true;
+        const item = m.row ?? m.draft!;
+        let text = searchIndex.get(item);
+        if (text === undefined) {
+          text = [
+            m.title, m.from, m.address, m.body, m.account,
+            boxes.find(b => b.id === m.account)?.label,
+            m.row?.mailbox, m.row?.to, m.draft?.cc, m.draft?.bcc, m.row?.cc,
+            ...(item.files ?? []).map(f => f.name),
+          ].join(" ").toLowerCase();
+          searchIndex.set(item, text);
+        }
+        return text.includes(needle);
+      })
+      .sort((a, b) => b.at - a.at);
+    let top = 0;
+    let previous = "";
+    const entries = all.map(item => {
+      const day = mailDay(item.at, today);
+      const heading = day !== previous ? day : "";
+      const height = 132 + (heading ? 32 : 0);
+      const entry = { ...item, day, heading, top, height };
+      top += height;
+      previous = day;
+      return entry;
+    });
+    return { all: entries, needs, total: filtered.length, draftIds, rowIds };
+  }, [data, filter, extra, category, priority, folder, term, query, searchIndex]);
+  const reopening = folder === "Done";
+  const eligible = useMemo(() => {
+    const matches = new Map<string, Row>();
+    for (const { row } of all) {
+      if (row && !isSent && !row.sent && (reopening ? row.state !== "open" : row.state === "open"))
+        matches.set(row.id, row);
+    }
+    return matches;
+  }, [all, isSent, reopening]);
+  const chosen = checked ? [...eligible.values()].filter(m => checked.has(m.id)) : [];
+  function toggle(id: string, range: boolean) {
+    const next = new Set(checked);
+    if (!eligible.has(id)) return;
+    const ids = [...eligible.keys()];
+    const start = range && anchor.current ? ids.indexOf(anchor.current) : -1;
+    const end = ids.indexOf(id);
+    if (start >= 0) {
+      for (const key of ids.slice(Math.min(start, end), Math.max(start, end) + 1)) next.add(key);
+    } else {
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      anchor.current = id;
+    }
+    check(next);
+  }
+  async function changeStatus(messages: Row[], state: "open" | "done") {
+    if (loading || !messages.length) return;
+    setSaving(true);
+    warn("");
+    const ids = messages.map(m => m.id);
+    try {
+      await setStatus(ids, state);
+      // Keep reading near the messages just filed instead of jumping to the top.
+      if (!provider && active && ids.includes(active.id)) {
+        const removed = new Set(ids);
+        const index = all.indexOf(active);
+        const next = all.slice(index + 1).find(m => !removed.has(m.id))
+          ?? all.slice(0, index).findLast(m => !removed.has(m.id));
+        pick(next?.id ?? null);
+      }
+      endSelection();
+      read(false);
+      const label = ids.length === 1 ? "1 message" : ids.length + " messages";
+      toast(label + (state === "done" ? " marked done" : " reopened"), async () => {
+        try {
+          // Done also contains waiting messages. Undo restores their exact status.
+          for (const prior of ["open", "done", "waiting"] as const) {
+            const restore = messages.filter(m => m.state === prior).map(m => m.id);
+            if (restore.length) await setStatus(restore, prior);
+          }
+        } catch {
+          toast("Couldn’t undo the change. Check Done and try again.");
+        }
+      });
+    } catch (e) {
+      warn("Couldn’t update mail. " + (e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
   const active = all.find((m) => m.id === selected) ?? all[0];
   const row = active?.row;
   const others = row ? replyOthers(row) : "";
@@ -442,6 +539,7 @@ export function MailDesk({
     if (!box || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
+    pagePatches.current = [];
     const queryText = newTerm ?? term;
     const firstPage = group ? Object.fromEntries(group.accounts.map(id => [id, null])) : undefined;
     const scope = isSent
@@ -472,6 +570,7 @@ export function MailDesk({
         }),
       });
       if (controller.signal.aborted) return;
+      for (const patch of pagePatches.current) result.rows = patch(result.rows);
       find(queryText);
       position(result.cursors);
       setGaps((prev) => [
@@ -570,7 +669,7 @@ export function MailDesk({
           <InboxGroups groups={data.groups} boxes={boxes} filter={filter} select={switchInbox}
             saved={(groups, key) => {
               generation.current++;
-              set(current => current && {...current, groups});
+              session.setGroups(groups);
               switchInbox(key);
             }}/>
         )}
@@ -594,15 +693,17 @@ export function MailDesk({
           </IconButton>
           <IconButton
             label="Refresh mail"
-            disabled={loading}
-            onClick={() =>
-              void run(async () => {
-                clearSearch();
-                await json("/api/mail/workspace?fresh=1");
-              })
-            }
+            disabled={loading || refreshing}
+            onClick={async () => {
+              clearSearch();
+              endSelection();
+              setRefreshing(true);
+              await reload("fresh");
+              setRefreshing(false);
+              void useStore.getState().refresh();
+            }}
           >
-            <RefreshCw size={15} />
+            <RefreshCw size={15} className={refreshing ? "motion-safe:animate-spin" : undefined} />
           </IconButton>
         </div>
       </header>
@@ -652,8 +753,8 @@ export function MailDesk({
                   }}
                   items={[
                     {value: "needs", label: "Needs you", count: needs},
-                    {value: "fyi", label: "FYI", count: filtered.length - needs},
-                    {value: "All", label: "All", count: filtered.length},
+                    {value: "fyi", label: "FYI", count: total - needs},
+                    {value: "All", label: "All", count: total},
                   ]}/>
               )}
               <div className="flex items-center gap-2 p-3 border-b border-line">
@@ -694,7 +795,34 @@ export function MailDesk({
                     <option value="draft">With draft</option>
                   </select>
                 )}
+                {(checked || !!eligible.size) && (
+                  <Button variant="ghost" className="px-1 text-t1" disabled={loading}
+                    title={checked ? "Cancel selection (Esc)" : "Select messages (⌘-click or Shift-click for a range)"}
+                    onClick={() => checked ? endSelection() : check(new Set())}>
+                    {checked ? "Cancel" : "Select"}
+                  </Button>
+                )}
               </div>
+              {checked && (
+                <div className="flex items-center px-3 py-2 gap-2 border-b border-line">
+                  <label className="flex items-center gap-2 text-sm mr-auto cursor-pointer">
+                    <input type="checkbox" className="size-4 accent-white"
+                      aria-label="Select all loaded matches" title="Select all loaded matches"
+                      disabled={loading || !eligible.size}
+                      ref={el => { if (el) el.indeterminate = !!chosen.length && chosen.length < eligible.size; }}
+                      checked={!!chosen.length && chosen.length === eligible.size}
+                      onChange={e => {
+                        anchor.current = null;
+                        check(new Set(e.target.checked ? eligible.keys() : []));
+                      }} />
+                    <span aria-live="polite">{chosen.length ? chosen.length + " selected" : "Select all"}</span>
+                  </label>
+                  <Button variant="solid" disabled={loading || !chosen.length}
+                    onClick={() => void changeStatus(chosen, reopening ? "open" : "done")}>
+                    {saving ? "Saving…" : reopening ? "Reopen" : "Mark done"}
+                  </Button>
+                </div>
+              )}
               {query.trim() && !showDrafts && !term && !pending.current && (
                 <button
                   className="text-sm text-left px-4 py-3 bg-card hover:bg-card-hover"
@@ -737,7 +865,7 @@ export function MailDesk({
               )}
               <div
                 ref={list}
-                className="overflow-y-auto flex-1 p-2"
+                className="relative overflow-y-auto flex-1 p-2"
                 onKeyDown={(e) => {
                   if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
                   const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-message]"));
@@ -746,7 +874,7 @@ export function MailDesk({
                   e.preventDefault();
                   const next = buttons[index + (e.key === "ArrowDown" ? 1 : -1)];
                   next?.focus();
-                  if (!phone) next?.click();
+                  if (!phone && !checked) next?.click();
                 }}
               >
                 {boxes
@@ -760,56 +888,64 @@ export function MailDesk({
                       {b.label} is offline. Check connection ↗
                     </button>
                   ))}
-                {all.map((item, index) => {
-                  const day = mailDay(item.at, today);
+                <MessageWindow entries={all}>{item => {
+                  const { day } = item;
                   const files = (item.row ?? item.draft)?.files;
                   const name = item.from || item.address;
+                  const selectable = eligible.has(item.id);
+                  const selected = !!checked?.has(item.id) && !!selectable;
                   return (
-                    <Fragment key={item.id}>
-                      {(!index || mailDay(all[index - 1].at, today) !== day) && (
-                        <h3 className="px-3 py-2 text-xs font-medium text-t2">{day}</h3>
-                      )}
-                      <button
-                        data-message=""
-                        onClick={() => {
-                          pick(item.id);
-                          read(true);
-                        }}
-                        aria-pressed={active?.id === item.id && !phone}
-                        className="w-full text-left px-2.5 py-3 rounded-xl hover:bg-card-hover aria-pressed:bg-fill-2 flex gap-2.5"
-                      >
-                        <Avatar name={name} size={32} className="mt-0.5" />
-                        <span className="min-w-0 flex-1 grid gap-0.5">
-                          <span className="flex items-center gap-1.5 min-w-0">
-                            {item.row?.unread && (
-                              <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-t1" />
-                            )}
-                            <span className="truncate font-semibold flex-1">{name}</span>
-                            {!!files?.length && <Paperclip aria-label="Attachments" size={13} className="text-t2" />}
-                            <span className="text-xs tabular-nums text-t2">{messageTime(item.at, day)}</span>
-                          </span>
-                          <span className="truncate">{item.title || "(no subject)"}</span>
-                          <span className="text-t2 text-sm line-clamp-2 break-words">{oneLine(item.body)}</span>
-                          <span className="text-xs text-t2 flex gap-2 items-center min-w-0 mt-1">
-                            <span className="truncate">
-                              {boxes.find((b) => b.id === item.account)?.label}
-                              {provider && item.row && " · " + item.row.folder}
-                            </span>
-                            {item.row && !item.row.sent && !isSent && (
-                              <span className="ml-auto shrink-0">
-                                {item.row.bucket === "needs" ? "Needs you" : "FYI"}
-                              </span>
-                            )}
-                            {item.draft?.by === "ai" && (
-                              <span className="flex gap-1 items-center"><Sparkles size={12} /> AI</span>
-                            )}
-                            {!showDrafts && draftIds.has(item.id) && <span className="text-warn">Draft</span>}
-                          </span>
+                    <button
+                      data-message=""
+                      disabled={!!checked && (!selectable || loading)}
+                      role={checked ? "checkbox" : undefined}
+                      aria-checked={checked ? selected : undefined}
+                      onClick={event => {
+                        if (checked || (selectable && !loading && (event.metaKey || event.ctrlKey))) {
+                          toggle(item.id, event.shiftKey);
+                          return;
+                        }
+                        pick(item.id);
+                        read(true);
+                      }}
+                      aria-pressed={checked ? undefined : active?.id === item.id && !phone}
+                      className="w-full h-[132px] text-left px-2.5 py-3 rounded-xl hover:bg-card-hover aria-pressed:bg-fill-2 aria-checked:bg-fill-2 disabled:opacity-50 flex gap-2.5"
+                    >
+                      {checked ? (
+                        <span className="size-8 mt-0.5 grid place-items-center shrink-0">
+                          {selected ? <SquareCheck size={19} /> : selectable && <Square size={19} className="text-t2" />}
                         </span>
-                      </button>
-                    </Fragment>
+                      ) : <Avatar name={name} size={32} className="mt-0.5" />}
+                      <span className="min-w-0 flex-1 grid content-start gap-0.5">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {item.row?.unread && (
+                            <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-t1" />
+                          )}
+                          <span className="truncate font-semibold flex-1">{name}</span>
+                          {!!files?.length && <Paperclip aria-label="Attachments" size={13} className="text-t2" />}
+                          <span className="text-xs tabular-nums text-t2">{messageTime(item.at, day)}</span>
+                        </span>
+                        <span className="truncate">{item.title || "(no subject)"}</span>
+                        <span className="text-t2 text-sm line-clamp-2 break-words">{oneLine(item.body)}</span>
+                        <span className="text-xs text-t2 flex gap-2 items-center min-w-0 mt-1">
+                          <span className="truncate">
+                            {boxes.find((b) => b.id === item.account)?.label}
+                            {provider && item.row && " · " + item.row.folder}
+                          </span>
+                          {item.row && !item.row.sent && !isSent && (
+                            <span className="ml-auto shrink-0">
+                              {provider && item.row.state !== "open" ? "Done" : item.row.bucket === "needs" ? "Needs you" : "FYI"}
+                            </span>
+                          )}
+                          {item.draft?.by === "ai" && (
+                            <span className="flex gap-1 items-center"><Sparkles size={12} /> AI</span>
+                          )}
+                          {!showDrafts && draftIds.has(item.id) && <span className="text-warn">Draft</span>}
+                        </span>
+                      </span>
+                    </button>
                   );
-                })}
+                }}</MessageWindow>
                 {!all.length && !loading && (
                   <p className="p-5 text-t2 text-sm">
                     {data
@@ -822,7 +958,7 @@ export function MailDesk({
                           : category !== "All"
                             ? "No matches in loaded mail. Try All or load older messages."
                             : showPriority && priority === "needs"
-                              ? "You’re caught up." + (filtered.length ? " See FYI for updates." : "")
+                              ? "You’re caught up." + (total ? " See FYI for updates." : "")
                               : "No messages here."
                       : "Loading mail…"}
                   </p>
@@ -857,7 +993,7 @@ export function MailDesk({
                   <span className="text-sm text-t2 break-all mr-auto">
                     {boxes.find((b) => b.id === active.account)?.user}
                   </span>
-                  {row && !row.sent && !isSent && (
+                  {!checked && row && !row.sent && !isSent && (
                     <>
                       <Button
                         disabled={loading}
@@ -872,12 +1008,7 @@ export function MailDesk({
                       </Button>
                       <Button
                         disabled={loading}
-                        onClick={() =>
-                          void action("status", {
-                            ids: [row.id],
-                            status: row.state !== "open" ? "open" : "done",
-                          })
-                        }
+                        onClick={() => void changeStatus([row], row.state !== "open" ? "open" : "done")}
                       >
                         <Check size={14} />
                         {row.state !== "open" ? "Reopen" : "Done"}
@@ -943,7 +1074,7 @@ export function MailDesk({
                       : undefined
                   }
                 />
-                {!isSent && !row?.sent && (
+                {!checked && !isSent && !row?.sent && (
                   <div className="mt-8 border-t border-line pt-5 flex flex-wrap gap-2">
                     {saved ? (
                       <Button
@@ -1005,7 +1136,7 @@ export function MailDesk({
                           {model &&
                             boxes.find((b) => b.id === row.account)
                               ?.canDraft !== false &&
-                            rows.some((r) => r.id === row.id) && (
+                            rowIds.has(row.id) && (
                               <Button
                                 size="md"
                                 disabled={loading}
@@ -1214,12 +1345,14 @@ function Composer({
           value={d.subject}
           onChange={(e) => edit({ ...d, subject: e.target.value })}
         />
-        <MailEditor
-          d={d}
-          busy={busy}
-          edit={(patch) => edit((prev) => ({ ...prev, ...patch }))}
-          warn={warn}
-        />
+        <Suspense fallback={<p role="status" className="py-4 text-t2">Loading editor…</p>}>
+          <MailEditor
+            d={d}
+            busy={busy}
+            edit={(patch) => edit((prev) => ({ ...prev, ...patch }))}
+            warn={warn}
+          />
+        </Suspense>
         <div className="mt-4 grid gap-2">
           {(d.to || d.cc || d.bcc) && !recipientsOK(d) && (
             <p className="text-warn text-sm">

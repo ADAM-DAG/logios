@@ -1,7 +1,8 @@
+import { MailContext, MailSession } from "@/features/mail/workspace";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Tooltip } from "radix-ui";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkeys } from "@/lib/hotkeys";
 import { page } from "@/lib/motion";
 import { useStore } from "@/lib/store";
@@ -51,6 +52,13 @@ export function App() {
   const route = useStore((s) => s.route);
   const go = useStore((s) => s.go);
   const View = views[route];
+  const mailConnected = useStore(s => !!(s.live && s.overview?.mailDesk && s.overview.services.some(x => x.id === "mail")));
+  const mail = useMemo(() => mailConnected ? new MailSession() : null, [mailConnected]);
+  useEffect(() => {
+    if (!mail) return;
+    window.addEventListener("logios:mail-status", mail.statusChanged);
+    return () => window.removeEventListener("logios:mail-status", mail.statusChanged);
+  }, [mail]);
 
   // Tabs slide in from the side they sit on, so moving right feels like moving right.
   const last = useRef(route);
@@ -79,7 +87,10 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <Tooltip.Provider delayDuration={450} skipDelayDuration={150}>
         <div className="flex h-dvh flex-col">
-          <TopBar preload={(tab) => void loaders[tab]().catch(() => {})} />
+          <TopBar preload={(tab) => {
+            void loaders[tab]().catch(() => {});
+            if (tab === "mail" && mail && !mail.snapshot()) void mail.load().catch(() => {});
+          }} />
           <ConnectionStatus />
           {live && (
             <>
@@ -97,7 +108,9 @@ export function App() {
                     >
                       <Boundary key={route}>
                         <Suspense fallback={null}>
-                          <View />
+                          <MailContext.Provider value={mail}>
+                            <View />
+                          </MailContext.Provider>
                         </Suspense>
                       </Boundary>
                     </motion.div>
