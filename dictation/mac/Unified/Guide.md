@@ -5,7 +5,7 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Open the **Mac Beta 41 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
+2. Open the **Mac Beta 42 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 **⌘,** opens **Logios → Settings…** for this Mac. The **Mac Settings** and **Shortcuts** buttons above every dashboard work even when a server is selected. In a narrow window look for the gear and keyboard. Settings inside a dashboard control the services on that machine.
@@ -149,6 +149,7 @@ Chat, email, photos and widgets start off. Discovery shows what is reachable. To
 
 - **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
 - **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
+- **Mark mail done** — Try “Mark all GitHub emails about Codex as done”. Review the matches and choose **Mark done**. Use **Undo** to reopen them or **Continue search** for older matches. This changes their status in Logios and leaves read flags, folders and drafts alone. Check **Ask → Chat access → Organize mail** if this is blocked.
 - **Mail in chat** — Choose **Ask Hermes** in Mail or use the normal chat. Try “What needs me in my inboxes?” or “Find email from Alex last week”. Logios shares matching excerpts with your chosen model in pages. Check coverage, expand results to read a message or thread, or choose **Continue search**. A request for all matches can review up to four pages at once. Choose a draft in chat to review it. Only you can send or delete. For optional background sorting, open **Mail → Inbox automation** and select an inbox. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight new items per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
 - **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
