@@ -2,7 +2,9 @@ import AVFoundation
 import AppKit
 @preconcurrency import ApplicationServices
 
+#if !LOGIOS_TEST
 @main
+#endif
 @MainActor
 final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   static func main() {
@@ -22,12 +24,26 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     withExtendedLifetime(controller) { app.run() }
   }
 
+  #if LOGIOS_UNIFIED
+  private static let recordings = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Caches/app.logios.mac.beta/Recordings", isDirectory: true)
+  #else
   private static let recordings = FileManager.default.temporaryDirectory.appendingPathComponent(
     "app.logios.dictation.mac", isDirectory: true)
-  #if LOGIOS_UNIFIED
-  private let hub = MacHub()
   #endif
-  private let prefs = UserDefaults.standard
+  #if LOGIOS_UNIFIED
+  lazy var hub = MacHub(self)
+  lazy var bindings = MacShortcuts(shortcut, defaults: prefs)
+  var busy: Bool { recorder != nil || task != nil }
+  private var keyHint: String {
+    if functionMonitor.installed { return "Hold Fn" }
+    if shortcutOK, let key = bindings.assigned[.dictate] { return key.display }
+    return "Start Dictation in the menu bar"
+  }
+  #else
+  private var keyHint: String { functionMonitor.installed ? "Hold Fn" : "⌃⇧Space" }
+  #endif
+  let prefs = UserDefaults.standard
   private let shortcut = Shortcut()
   private let hud = Indicator()
   private let menu = NSMenu()
@@ -35,22 +51,22 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var gesture = Gesture()
   private var shortcutOK = false
   private var recorder: Capture?
-  private var inputSelection: String { prefs.string(forKey: "microphone") ?? "auto" }
-  private var inputs: [Microphone] = []
+  var inputSelection: String { prefs.string(forKey: "microphone") ?? "auto" }
+  var inputs: [Microphone] = []
   private var timer: Timer?
   private var task: Task<Void, Never>?
   private var original: Insertion.Target?
-  private let functionMonitor = FunctionMonitor()
+  let functionMonitor = FunctionMonitor()
   private var fnSession = false
   private var observedFnFlag = false
-  private var fnEnabled: Bool { !prefs.bool(forKey: "disableFn") }
-  private var flowRunning: Bool {
+  var fnEnabled: Bool { !prefs.bool(forKey: "disableFn") }
+  var flowRunning: Bool {
     !NSRunningApplication.runningApplications(withBundleIdentifier: "com.electron.wispr-flow")
       .isEmpty
   }
-  private var pausedForFlow: Bool { flowRunning && !prefs.bool(forKey: "shareFn") }
-  private var pasteEnabled: Bool { !prefs.bool(forKey: "copyOnly") }
-  private var canPaste: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
+  var pausedForFlow: Bool { flowRunning && !prefs.bool(forKey: "shareFn") }
+  var pasteEnabled: Bool { !prefs.bool(forKey: "copyOnly") }
+  var canPaste: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
   private let library = Library()
   private let samples = TestSamples()
   private var recordingSession: String?
@@ -62,7 +78,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard let id else { return nil }
     return WritingStyle(rawValue: prefs.string(forKey: "style." + id) ?? "")
   }
-  private var route: Transcriber.Route {
+  var route: Transcriber.Route {
     if let saved = Transcriber.Route(rawValue: prefs.string(forKey: "route") ?? "") { return saved }
     #if LOGIOS_UNIFIED
     return .mac
@@ -73,8 +89,8 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var pairedEditor: ServerEditor? {
     route.usesPair ? ServerEditor.load() : nil
   }
-  private var language: String { prefs.string(forKey: "language") ?? "" }
-  private var style: WritingStyle {
+  var language: String { prefs.string(forKey: "language") ?? "" }
+  var style: WritingStyle {
     WritingStyle(rawValue: prefs.string(forKey: "writingStyle") ?? "")
       ?? (prefs.bool(forKey: "verbatim") ? .verbatim : .formatted)
   }
@@ -128,14 +144,13 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
     #if LOGIOS_UNIFIED
-    Dashboard.installMenus(main)
+    Dashboard.installMenus(main, hub: hub)
     #endif
     NSApp.mainMenu = main
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.menu = menu
     menu.delegate = self
-    shortcut.event = { [weak self] id, down in self?.key(id, down) }
-    shortcutOK = shortcut.install()
+    registerShortcuts()
     functionMonitor.action = { [weak self] action in
       DispatchQueue.main.async { self?.functionKey(action) }
     }
@@ -159,9 +174,15 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     }
     appearance()
+    #if LOGIOS_UNIFIED
+    if bindings.assigned.count != bindings.live.count {
+      hud.show("Shortcut busy • Check Mac Settings", "exclamationmark.triangle", duration: 4)
+    }
+    #else
     if !shortcutOK {
       hud.show("Shortcut busy • use the menu", "exclamationmark.triangle", duration: 4)
     }
+    #endif
     if CommandLine.arguments.contains("--diagnostics") {
       functionMonitor.enable(AXIsProcessTrusted() || CGPreflightListenEventAccess())
       let mic = Microphone.selected(inputSelection, devices: inputs)?.name ?? "unavailable"
@@ -203,11 +224,23 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   {
     #if LOGIOS_UNIFIED
     hub.show()
+    return false
     #else
     library.show()
-    #endif
     return true
+    #endif
   }
+
+  #if LOGIOS_UNIFIED
+  func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+    let dock = NSMenu()
+    dock.addItem(withTitle: "Open Dashboard", action: #selector(MacHub.show), keyEquivalent: "").target = hub
+    dock.addItem(withTitle: "Machines…", action: #selector(MacHub.machines), keyEquivalent: "").target = hub
+    dock.addItem(.separator())
+    hub.addSettings(to: dock)
+    return dock
+  }
+  #endif
 
   private func offerPasteAccess() {
     if pasteEnabled && !canPaste && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -218,8 +251,30 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
+  func registerShortcuts() {
+    shortcut.event = { [weak self] id, down in self?.key(id, down) }
+    #if LOGIOS_UNIFIED
+    bindings.changed = { [weak self] in
+      guard let self else { return }
+      self.shortcutOK = self.bindings.live[.dictate] != nil
+      self.gesture = Gesture()
+      self.refreshShortcuts()
+    }
+    bindings.start()
+    #else
+    shortcutOK = shortcut.install()
+    #endif
+  }
+
   @objc private func workspaceChanged(_ notification: Notification) { refreshShortcuts() }
-  private func refreshShortcuts() {
+  func refreshShortcuts() {
+    #if LOGIOS_UNIFIED
+    if bindings.recording != nil {
+      functionMonitor.enable(false)
+      appearance()
+      return
+    }
+    #endif
     functionMonitor.enable(
       fnEnabled && !pausedForFlow && (AXIsProcessTrusted() || CGPreflightListenEventAccess()))
     appearance()
@@ -231,6 +286,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func functionKey(_ action: FunctionHold.Action) {
+    #if LOGIOS_UNIFIED
+    if bindings.recording != nil { return }
+    #endif
     switch action {
     case .begin:
       guard fnEnabled, !pausedForFlow, recorder == nil else { return }
@@ -250,6 +308,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func appearance() {
+    guard item != nil else { return }
     let symbol =
       recorder != nil ? "record.circle.fill" : task != nil ? "ellipsis.circle" : "waveform"
     #if LOGIOS_UNIFIED
@@ -266,7 +325,10 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
     }
     item.button?.toolTip =
-      functionMonitor.installed ? "\(title) • Hold fn" : "\(title) • ⌃⇧Space"
+      "\(title) • \(keyHint)"
+    #if LOGIOS_UNIFIED
+    hub.objectWillChange.send()
+    #endif
     item.button?.contentTintColor = recorder == nil ? nil : .systemRed
     shortcut.cancellable(recorder != nil || task != nil)
   }
@@ -285,6 +347,13 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return entry
     }
     refreshShortcuts()
+    #if LOGIOS_UNIFIED
+    if task != nil { row("Transcribing…") }
+    if task == nil {
+      row(recorder == nil ? bindings.title(.dictate).replacingOccurrences(of: "Dictate", with: "Start Dictation") : "Finish Dictation", #selector(toggle)).image =
+        NSImage(systemSymbolName: recorder == nil ? "mic" : "stop.circle", accessibilityDescription: nil)
+    }
+    #else
     if recorder != nil {
       row("Listening…")
     } else if task != nil {
@@ -303,17 +372,26 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if task == nil {
       row(recorder == nil ? "Start Dictation" : "Finish Dictation", #selector(toggle))
     }
+    #endif
     if busy { row("Cancel", #selector(cancel)) }
     if !last.isEmpty { row("Copy Last Transcript", #selector(copyLast)) }
     if unformatted != last && !unformatted.isEmpty {
       row("Copy Before Formatting", #selector(copyOriginal))
     }
     menu.addItem(.separator())
+    #if LOGIOS_UNIFIED
+    row(bindings.title(.dictionary), #selector(openLibrary)).image = NSImage(
+      systemSymbolName: "book.closed", accessibilityDescription: nil)
+    let options = NSMenu()
+    row("Dictation Options").submenu = options
+    #else
     row("Dictionary & Snippets…", #selector(openLibrary)).image = NSImage(
       systemSymbolName: "book.closed", accessibilityDescription: nil)
+    let options = menu
+    #endif
     let styles = NSMenu()
     let override = appStyle(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
-    row("Text • " + (override ?? style).rawValue).submenu = styles
+    row("Text • " + (override ?? style).rawValue, in: options).submenu = styles
     if override != nil { row("Default style", in: styles) }
     for mode in WritingStyle.allCases {
       row(mode.rawValue, #selector(changeStyle(_:)), in: styles).state = style == mode ? .on : .off
@@ -333,7 +411,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       }
     }
     let editing = NSMenu()
-    row("English Context").submenu = editing
+    row("English Context", in: options).submenu = editing
     row("Contextual Editing", #selector(toggleContext), in: editing).state = contextual ? .on : .off
     if contextual {
       row("Use Nearby Code Names", #selector(toggleNearby), in: editing).state = nearby ? .on : .off
@@ -363,7 +441,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     let langs = [("", "Automatic"), ("en", "English"), ("nl", "Nederlands"), ("el", "Ελληνικά")]
     let sub = NSMenu()
-    row("Language • " + (langs.first(where: { $0.0 == language })?.1 ?? "Automatic")).submenu = sub
+    row("Language • " + (langs.first(where: { $0.0 == language })?.1 ?? "Automatic"), in: options).submenu = sub
     for (code, title) in langs {
       let choice = row(title, #selector(changeLanguage(_:)), in: sub)
       choice.representedObject = code
@@ -371,7 +449,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     let microphones = NSMenu()
     let selected = Microphone.selected(inputSelection, devices: inputs)
-    row("Mic • " + (selected?.name ?? "Unavailable")).submenu = microphones
+    row("Mic • " + (selected?.name ?? "Unavailable"), in: options).submenu = microphones
     for (code, title) in [("auto", "Automatic"), ("system", "System Default")]
       + inputs.map({ ($0.id, $0.name) })
     {
@@ -382,10 +460,10 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     microphones.addItem(.separator())
     row("Automatic prefers the built-in mic over Bluetooth", in: microphones)
     let engines = NSMenu()
-    row(route.rawValue).submenu = engines
+    row(route.rawValue, in: options).submenu = engines
     #if LOGIOS_UNIFIED
     if route == .mac && !Transcriber.offlineReady {
-      row("Mac only requires whisper-cli and ggml-small.bin", in: engines)
+      row("Set Up Whisper…", #selector(openDictation), in: engines)
     }
     if route == .dashboard { row(prefs.string(forKey: "speechProvider") ?? "", in: engines) }
     #endif
@@ -395,13 +473,14 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     if route.usesPair {
       let models = NSMenu()
-      row("Cohere Transcribe 2 • " + (accurate ? "2B" : "Nano")).submenu = models
+      row("Cohere Transcribe 2 • " + (accurate ? "2B" : "Nano"), in: options).submenu = models
       for (large, title) in [(false, "Nano"), (true, "2B")] {
         let choice = row(title, #selector(changeModel(_:)), in: models)
         choice.representedObject = large
         choice.state = large == accurate ? .on : .off
       }
     }
+    #if !LOGIOS_UNIFIED
     menu.addItem(.separator())
     let shortcuts = NSMenu()
     row("Shortcuts").submenu = shortcuts
@@ -416,9 +495,10 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if AVCaptureDevice.authorizationStatus(for: .audio) == .denied {
       row("Open Microphone Settings…", #selector(micSettings))
     }
-    menu.addItem(.separator())
+    #endif
+    options.addItem(.separator())
     let testing = NSMenu()
-    row(samples.enabled ? "Test Samples • On" : "Test Samples • Off").submenu = testing
+    row(samples.enabled ? "Test Samples • On" : "Test Samples • Off", in: options).submenu = testing
     row("Save Audio and Transcripts", #selector(toggleSamples), in: testing).state =
       samples.enabled ? .on : .off
     row("On this Mac only · Keep 7 days · 512 MB", in: testing)
@@ -434,6 +514,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     row("Show in Finder", #selector(showSamples), in: testing).isEnabled = exists
     row("Delete Saved Samples…", #selector(clearSamples), in: testing).isEnabled = exists
     #if LOGIOS_UNIFIED
+    menu.addItem(.separator())
+    hub.addSettings(to: menu)
+    menu.addItem(.separator())
     row("Quit Logios", #selector(quit))
     #else
     row("Quit Logios Dictation", #selector(quit))
@@ -442,6 +525,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc nonisolated private func refreshInputs(_ notification: Notification) {
     Task { @MainActor in
       self.inputs = Microphone.list()
+      #if LOGIOS_UNIFIED
+      self.hub.objectWillChange.send()
+      #endif
       if let rec = self.recorder, !self.inputs.contains(where: { $0.id == rec.microphone.id }) {
         self.finish(interrupted: true)
       }
@@ -474,13 +560,24 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func changeLanguage(_ item: NSMenuItem) {
     prefs.set(item.representedObject, forKey: "language")
   }
+  #if LOGIOS_UNIFIED
+  @objc private func openDictation() { hub.open(.dictation) }
+  #endif
   @objc private func changeRoute(_ item: NSMenuItem) {
+    if let route = Transcriber.Route(rawValue: item.title) { selectEngine(route) }
+  }
+  func selectEngine(_ engine: Transcriber.Route) {
     guard recorder == nil, task == nil else { return }
     #if LOGIOS_UNIFIED
-    if item.title == Transcriber.Route.dashboard.rawValue {
+    if engine == .dashboard {
       Task {
         guard let url = try? await Companion.bundled.speechProvider() else {
-          hud.show("Connect Dictation in dashboard settings first", "mic.slash", duration: 4)
+          let alert = NSAlert()
+          alert.messageText = "No speech service on this Mac"
+          alert.informativeText = "Connect a speech service on this Mac’s dashboard, then select it here. A server dashboard has its own settings."
+          alert.addButton(withTitle: "Open Dictation Settings")
+          alert.addButton(withTitle: "Cancel")
+          if alert.runModal() == .alertFirstButtonReturn { hub.dashboard.openLocal(.speech) }
           return
         }
         let alert = NSAlert()
@@ -491,12 +588,16 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if alert.runModal() == .alertSecondButtonReturn, recorder == nil, task == nil {
           prefs.set(url, forKey: "speechProvider")
           prefs.set(Transcriber.Route.dashboard.rawValue, forKey: "route")
+          hub.objectWillChange.send()
         }
       }
       return
     }
     #endif
-    prefs.set(item.title, forKey: "route")
+    prefs.set(engine.rawValue, forKey: "route")
+    #if LOGIOS_UNIFIED
+    hub.objectWillChange.send()
+    #endif
   }
   @objc private func changeStyle(_ item: NSMenuItem) {
     prefs.set(item.title, forKey: "writingStyle")
@@ -508,16 +609,16 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if pasteEnabled && !canPaste { authorizePaste() } else { authorizeFn() }
     }
   }
-  @objc private func toggleSharing() {
+  @objc func toggleSharing() {
     prefs.set(!prefs.bool(forKey: "shareFn"), forKey: "shareFn")
     refreshShortcuts()
   }
-  @objc private func authorizeFn() {
+  @objc func authorizeFn() {
     if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
     NSWorkspace.shared.open(
       URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
   }
-  @objc private func keyboardSettings() {
+  @objc func keyboardSettings() {
     NSWorkspace.shared.open(
       URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
   }
@@ -525,7 +626,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     Insertion.copy(unformatted)
     hud.show("Original copied", "doc.on.doc", duration: 1)
   }
-  @objc private func openLibrary() { library.show() }
+  @objc func openLibrary() { library.show() }
   @objc private func changeAppStyle(_ item: NSMenuItem) {
     if let id = item.representedObject as? String {
       prefs.set(WritingStyle(rawValue: item.title)?.rawValue, forKey: "style." + id)
@@ -540,6 +641,9 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc private func authorizePaste() {
     prefs.set(false, forKey: "copyOnly")
+    showAccessibility()
+  }
+  func showAccessibility() {
     requestPasteAccess()
     if !canPaste {
       NSWorkspace.shared.open(
@@ -547,7 +651,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
           string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
   }
-  private func requestPasteAccess() {
+  func requestPasteAccess() {
     let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
     if AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
       && !CGPreflightPostEventAccess()
@@ -555,7 +659,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       _ = CGRequestPostEventAccess()
     }
   }
-  @objc private func micSettings() {
+  @objc func micSettings() {
     NSWorkspace.shared.open(
       URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
   }
@@ -570,6 +674,21 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if down { cancel() }
       return
     }
+    #if LOGIOS_UNIFIED
+    guard let action = bindings.handle(id, down: down) else { return }
+    if action != .dictate {
+      if down {
+        switch action {
+        case .dictionary: openLibrary()
+        case .dashboard: hub.show()
+        case .proofread: hub.proofread()
+        case .improve: hub.improve()
+        case .dictate: break
+        }
+      }
+      return
+    }
+    #endif
     let now = ProcessInfo.processInfo.systemUptime
     if down {
       if gesture.press(now, active: recorder != nil) { toggle() }
@@ -584,6 +703,15 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
       finish()
       return
     }
+    #if LOGIOS_UNIFIED
+    guard bindings.recording == nil else { return }
+    if (route == .mac && !Transcriber.offlineReady)
+      || (route.usesPair && (route == .server || !Transcriber.offlineReady) && (try? Connection.load()) == nil)
+      || (route == .dashboard && prefs.string(forKey: "speechProvider") == nil) {
+      hub.open(.dictation)
+      return
+    }
+    #endif
     switch AVCaptureDevice.authorizationStatus(for: .audio) {
     case .notDetermined:
       AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -591,7 +719,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
           if granted { self.offerPasteAccess() }
           self.hud.show(
             granted
-              ? (self.functionMonitor.installed ? "Ready • hold fn" : "Ready • press ⌃⇧Space")
+              ? "Ready • \(self.keyHint)"
               : "Microphone access needed", "mic", duration: 3)
         }
       }
@@ -712,6 +840,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func applicationWillTerminate(_ notification: Notification) {
     #if LOGIOS_UNIFIED
+    bindings.stop()
     hub.stop()
     #endif
     functionMonitor.enable(false)
@@ -770,7 +899,11 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !Task.isCancelled else { return }
         let edited = review.text
         let text = library.vocabulary.apply(edited, style: style)
+        #if LOGIOS_UNIFIED
+        let recognizer = r.local ? "Whisper · Mac" : route == .dashboard ? "Dashboard service" : (accurate ? "Cohere 2B" : "Cohere Nano")
+        #else
         let recognizer = r.local ? "Whisper · Mac" : (accurate ? "Cohere 2B" : "Cohere Nano")
+        #endif
         if session != nil {
           sample.recognizer = recognizer
           sample.transcript = r.text
@@ -799,7 +932,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !Task.isCancelled else { return }
         let success = message == "Pasted" || message == "Inserted"
         let needsAccess = self.pasteEnabled && !self.canPaste && message.hasPrefix("Copied")
-        let title = needsAccess ? "Copied • Allow Auto-Paste in menu" : message
+        let title = needsAccess ? "Copied • Check Accessibility" : message
         self.hud.show(
           title + (r.local ? " • Mac" : ""), success ? "checkmark" : "doc.on.doc",
           duration: success ? 0.7 : 2.4)

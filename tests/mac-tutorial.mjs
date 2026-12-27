@@ -465,7 +465,7 @@ try {
   await click("Set up tools");
   await pick("Typo Bouncer", "provider");
   await click("Set up Typo Bouncer");
-  await dialog.getByText(/Proofread ·/).waitFor();
+  await dialog.getByText("Proofread a selection").waitFor();
   await shot("proofread");
   await click("Back to setup");
   await click("Remove Typo Bouncer");

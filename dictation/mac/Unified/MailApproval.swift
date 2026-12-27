@@ -41,7 +41,8 @@ final class MailApproval {
       login = (port, cookie.value)
       await view.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
       var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
-      parts?.fragment = fragment.hasSuffix("&models") ? "services/models" : nil
+      parts?.fragment = fragment.hasSuffix("&models") ? "services/models" :
+        fragment.hasSuffix("&speech") ? "services/speech" : nil
       if let target = parts?.url { view.load(URLRequest(url: target)) }
     } catch {
       // Never pass a Mac approval ticket to page scripts on a failed exchange.

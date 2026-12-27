@@ -19,12 +19,18 @@ struct Gesture {
 }
 
 final class Shortcut {
-  var hotKey: EventHotKeyRef?
+  private var keys: [UInt32: EventHotKeyRef] = [:]
+  private var nextID: UInt32 = 3
   var escape: EventHotKeyRef?
   private var handler: EventHandlerRef?
   var event: (UInt32, Bool) -> Void = { _, _ in }
   private let signature: OSType = 0x4C47_4453
   func install() -> Bool {
+    installHandler() && register(UInt32(kVK_Space), UInt32(controlKey | shiftKey), id: 1)
+  }
+
+  func installHandler() -> Bool {
+    if handler != nil { return true }
     let target = GetApplicationEventTarget()
     var kinds = [
       EventTypeSpec(
@@ -48,10 +54,33 @@ final class Shortcut {
         return noErr
       }, 2, &kinds, Unmanaged.passUnretained(self).toOpaque(), &handler)
     return status == noErr
-      && RegisterEventHotKey(
-        UInt32(kVK_Space), UInt32(controlKey | shiftKey),
-        EventHotKeyID(signature: signature, id: 1), target, 0, &hotKey) == noErr
   }
+
+  private func register(_ code: UInt32, _ flags: UInt32, id: UInt32) -> Bool {
+    var ref: EventHotKeyRef?
+    let options = id == 1 ? 0 : OptionBits(kEventHotKeyExclusive)
+    guard RegisterEventHotKey(code, flags, EventHotKeyID(signature: signature, id: id),
+      GetApplicationEventTarget(), options, &ref) == noErr, let ref else { return false }
+    keys[id] = ref
+    return true
+  }
+
+  func bind(_ code: UInt32, _ flags: UInt32) -> UInt32? {
+    nextID &+= 1
+    return register(code, flags, id: nextID) ? nextID : nil
+  }
+
+  func unbind(_ id: UInt32) {
+    if let ref = keys.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+  }
+
+  func stop() {
+    cancellable(false)
+    for id in Array(keys.keys) { unbind(id) }
+    if let handler { RemoveEventHandler(handler) }
+    handler = nil
+  }
+
   func cancellable(_ active: Bool) {
     if active && escape == nil {
       RegisterEventHotKey(

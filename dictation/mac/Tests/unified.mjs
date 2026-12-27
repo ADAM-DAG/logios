@@ -96,7 +96,7 @@ case "$2" in
   *) exit 11 ;;
 esac
 `, {mode:0o700});
-  const proc = spawn(runner, [helper, home], {stdio:"inherit", timeout:90000});
+  const proc = spawn(runner, [helper, home], {stdio:"inherit", timeout:process.env.TUTORIAL_SHOTS ? 150000 : 90000});
   const [code] = await once(proc, "exit");
   assert.equal(code, 0);
 } finally {

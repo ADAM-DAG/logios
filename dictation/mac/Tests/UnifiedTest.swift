@@ -13,7 +13,7 @@ struct UnifiedTest {
         try await check()
         exit(0)
       } catch {
-        print("Failed unified app check:", type(of: error))
+        print("Failed unified app check:", type(of: error), (error as NSError).domain, (error as NSError).code)
         exit(1)
       }
     }
@@ -22,7 +22,19 @@ struct UnifiedTest {
 
   static func wait(_ dashboard: Dashboard, for condition: String) async throws {
     for _ in 0..<120 {
-      if let web = dashboard.web, (try? await web.evaluateJavaScript(condition)) as? Bool == true {
+      // CSS animations pause when the display locks. Use the normal skip gesture
+      // on each hidden welcome screen, including setup re-entry.
+      if let web = dashboard.web, (try? await web.evaluateJavaScript("""
+        if (document.hidden && document.querySelector('[data-intro]')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))
+        }
+        if (document.hidden) {
+          for (const animation of document.getAnimations()) {
+            if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish()
+          }
+        }
+        (\(condition))
+        """)) as? Bool == true {
         return
       }
       // WebKit suspends sheet transitions when the test window is occluded.
@@ -54,7 +66,12 @@ struct UnifiedTest {
     precondition(menu.item(at: 1)?.submenu?.items.first?.keyEquivalent == "w")
     precondition(!HermesLogin.validURL("https://auth.openai.com/codex/device", for: "openai-codex"))
     precondition(!HermesLogin.validURL("https://x.ai@invalid.example", for: "xai-oauth"))
+    try await MacTest.recovery(helper)
     let dashboard = Dashboard(helper)
+    let controller = Dictation()
+    let hub = MacHub(controller, dashboard: dashboard)
+    controller.hub = hub
+    defer { withExtendedLifetime(controller) {} }
     defer { dashboard.stop() }
     precondition(Dashboard.isDashboard(URL(string: "http://127.0.0.1:123/")!, port: 123))
     precondition(!Dashboard.isDashboard(URL(string: "http://127.0.0.1:124/")!, port: 123))
@@ -147,9 +164,11 @@ struct UnifiedTest {
     guard let window = dashboard.web?.window else { throw AppFailure.generationFailed }
     window.performClose(nil)
     precondition(!window.isVisible)
-    dashboard.show()
+    _ = controller.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
     precondition(window.isVisible)
     try await snapshot("start")
+    try await MacTest.check(controller)
+    try await MacTest.capture(window, "welcome", web: dashboard.web)
     try await click("This Mac")
     try await snapshot("assistants")
     try await click("ChatGPT")
@@ -176,7 +195,8 @@ struct UnifiedTest {
     }
     guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
     try await checkMailApproval(server)
-    guard let share = server.superview?.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton })
+    try await MacTest.server(controller, server: server)
+    guard let share = server.superview?.superview?.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSButton })
       .first(where: { $0.title == "Share Mac stats" }) else { throw AppFailure.generationFailed }
     func readings(_ view: WKWebView) async throws -> Bool {
       try await view.callAsyncJavaScript(
@@ -273,7 +293,9 @@ struct UnifiedTest {
     try await panelButton("Save model and restart Hermes")
     try await wait(dashboard, for: "document.body.innerText.includes('Nous Portal connected')")
     print("Device challenge, model selection, recovery and Mac window controls passed.")
-    _ = try await dashboard.web?.evaluateJavaScript("document.querySelectorAll('[role=dialog] input[type=checkbox]').item(1).click()")
+    let startupOption = "Array.from(document.querySelectorAll('[role=dialog] label')).find(l => l.innerText.includes('Open this dashboard on launch'))?.querySelector('input')"
+    try await wait(dashboard, for: "!!" + startupOption)
+    _ = try await dashboard.web?.evaluateJavaScript("(() => { const box = " + startupOption + "; if (!box.checked) box.click() })()")
     try await panelButton("Open in Logios")
     for _ in 0..<120 {
       if let other = dashboard.stackView,

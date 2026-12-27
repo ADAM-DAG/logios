@@ -63,13 +63,19 @@ struct DictationResult: Identifiable {
         contentRect: NSRect(x: 0, y: 0, width: 580, height: 545),
         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
         defer: false)
+      #if LOGIOS_UNIFIED
+      w.title = "Dictionary & Snippets"
+      w.appearance = NSAppearance(named: .darkAqua)
+      #else
       w.title = "Logios Dictation"
+      #endif
       w.contentView = NSHostingView(rootView: LibraryView(library: self))
       w.isReleasedWhenClosed = false
       w.isRestorable = false
       w.center()
       window = w
     }
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
   }
