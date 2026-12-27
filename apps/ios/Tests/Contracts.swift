@@ -3,7 +3,23 @@ import Foundation
 // Compile with Shared/{Models,PhoneInvitation,ConnectionPolicy}.swift and Logios/Core/{ChatMail,ChatStreamStatus,Inbox}.swift.
 @main
 struct Contracts {
-    static func main() throws {
+    @MainActor static func main() async throws {
+        let loads = MailDetailLoads()
+        var reads = [String]()
+        let preview = loads.request("first") { reads.append("preview") }
+        let reader = loads.request("first") { reads.append("duplicate") }
+        let other = loads.request("second") { reads.append("other") }
+        precondition(preview == reader && preview != other)
+        await reader.value
+        await other.value
+        precondition(reads.sorted() == ["other", "preview"])
+        await loads.request("first") { reads.append("retry") }.value
+        precondition(reads.last == "retry")
+        let queued = loads.request("third") { reads.append("disconnected") }
+        loads.cancelAll()
+        await queued.value
+        precondition(queued.isCancelled && reads.count == 3)
+
         let origin = "https://lab.example.ts.net:8444"
         let code = String(repeating: "a", count: 64)
         let payload = "logios-pair:1|\(origin)|\(code)"

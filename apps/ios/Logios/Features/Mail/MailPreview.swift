@@ -43,7 +43,7 @@ struct MailPreview: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card)
         .animation(Motion.smooth, value: mail?.loaded)
-        .task { await store.loadMail(id) }
+        .task(id: store.live) { await store.loadMail(id) }
     }
 
     private var header: some View {

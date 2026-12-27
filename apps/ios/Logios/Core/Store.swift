@@ -164,7 +164,7 @@ final class AppStore {
             WidgetCenter.shared.reloadTimelines(ofKind: "LogiosStatus")
         }
     }
-    @ObservationIgnored private var mailLoads: Set<String> = []
+    private let mailLoads = MailDetailLoads()
     @ObservationIgnored private var digestPending = false
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -190,6 +190,7 @@ final class AppStore {
     }
 
     func disconnect() {
+        mailLoads.cancelAll()
         for work in draftWork.values { work.cancel() }
         for follow in follows.values { follow.task.cancel() }
         widgets.disconnect()
@@ -426,11 +427,15 @@ final class AppStore {
     }
 
     func loadMail(_ id: String) async {
-        guard live, let m = mail(id), m.loaded != true, !mailLoads.contains(id) else { return }
-        mailLoads.insert(id)
-        defer { mailLoads.remove(id) }
+        guard !Task.isCancelled, live, let m = mail(id), m.loaded != true else { return }
+        await mailLoads.request(id) { [self] in await fetchMail(id) }.value
+    }
+
+    private func fetchMail(_ id: String) async {
         do {
             let d = try await api.mail(id)
+            guard !Task.isCancelled, api.pairing.current else { return }
+            failedLoads.remove(id)
             patch(id) { m in
                 m.loaded = true
                 m.messages = d.messages ?? []
@@ -440,6 +445,7 @@ final class AppStore {
                 if m.draft == nil { m.draft = d.draft }
             }
         } catch {
+            guard !Task.isCancelled else { return }
             patch(id) { $0.loaded = false }
             failedLoads.insert(id)
         }

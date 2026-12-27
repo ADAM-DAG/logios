@@ -85,13 +85,6 @@ struct BriefingCard: View {
             autoAsked = true
             await store.refreshDigest()
         }
-        .task(id: "\(store.live)\(store.digest?.at ?? 0)") {
-            // Load the conversations behind the briefing so a long press shows the messages.
-            guard store.live else { return }
-            for item in store.digestItems.prefix(9) where !Task.isCancelled {
-                await store.loadMail(item.id)
-            }
-        }
     }
 
     private var header: some View {
@@ -156,7 +149,8 @@ private struct BriefingRow: View {
 
     var body: some View {
         let loaded = store.mail(item.id) != nil
-        let hasDraft = !(store.mail(item.id)?.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasDraft = store.draft(forMail: item.id) != nil ||
+            !(store.mail(item.id)?.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         Button(action: open) {
             if compact { compactRow } else { fullRow }
         }

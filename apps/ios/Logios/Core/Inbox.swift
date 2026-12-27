@@ -67,6 +67,27 @@ struct Inbox: Decodable, Sendable {
     }
 }
 
+/// A preview can become a reader before the server answers. Keep one request
+/// per opened conversation alive across that transition, owned by the pairing.
+@MainActor
+final class MailDetailLoads {
+    private var pending: [String: Task<Void, Never>] = [:]
+
+    func request(_ id: String, fetch: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        if let task = pending[id] { return task }
+        let task = Task {
+            defer { pending[id] = nil }
+            if !Task.isCancelled { await fetch() }
+        }
+        pending[id] = task
+        return task
+    }
+
+    func cancelAll() {
+        for task in pending.values { task.cancel() }
+    }
+}
+
 /// The phone may create one plain text draft. Sending always requires a second, signed request.
 struct NewMail: Encodable, Equatable, Sendable {
     var account = ""
