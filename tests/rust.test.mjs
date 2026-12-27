@@ -49,7 +49,9 @@ async function board(t, settings = {}, overrides = {}) {
 
 native("Rust pairs one phone independently of the web dashboard", async (t) => {
   const host = "board.example.ts.net:8444";
-  const { run, api, home } = await board(t, {}, { LOGIOS_PHONE_HOST: host });
+  const user = "studio@example.invalid";
+  const accounts = [{ host: "127.0.0.1", user, label: "Studio" }];
+  const { run, api, home } = await board(t, { accounts }, { LOGIOS_PHONE_HOST: host });
   const pair = () => {
     const invite = JSON.parse(run("phone-pair"));
     assert.equal(invite.origin, "https://" + host);
@@ -86,6 +88,26 @@ native("Rust pairs one phone independently of the web dashboard", async (t) => {
   for (const path of ["snapshot", "mail/workspace", "chat/models"]) {
     assert.equal((await mobile(path, token)).status, 200);
   }
+  const account = hash(JSON.stringify([accounts[0].host, user])).slice(0, 20);
+  const input = { account, to: "team@example.invalid", subject: "Notes", text: "Friday at 10?" };
+  assert.equal((await mobile("mail/compose", token, input)).status, 404);
+  assert.equal((await mobile("mail/new", null, input)).status, 401);
+  assert.equal((await mobile("mail/new", token, { ...input, account: "f".repeat(20) })).status, 409);
+  for (const change of [{ id: "1".repeat(32) }, { replyTo: "1".repeat(32) }, { subject: "x\nBcc: y" },
+    { files: [] }, { doc: {} }, { to: input.to + ",two@example.invalid" }, { cc: "two@example.invalid" },
+    { action: "send" }, { text: " " }, { text: "x".repeat(64001) }]) {
+    assert.equal((await mobile("mail/new", token, { ...input, ...change })).status, 422);
+  }
+  const created = await mobile("mail/new", token, input);
+  assert.equal(created.status, 200);
+  const { draft } = JSON.parse(created.data);
+  assert.equal(draft.kind, "new");
+  assert.equal(draft.mailbox, user);
+  for (const [key, value] of Object.entries(input)) assert.equal(draft[key], value);
+  const path = "mail/drafts/" + draft.id;
+  assert.equal((await mobile(path, token, { action: "send", base: draft.base })).status, 403);
+  const saved = JSON.parse((await mobile("drafts", token)).data).drafts;
+  assert.deepEqual(saved, [draft]);
   const expired = pair();
   const state = join(home, "phone.json");
   const saved = JSON.parse(readFileSync(state, "utf8"));
