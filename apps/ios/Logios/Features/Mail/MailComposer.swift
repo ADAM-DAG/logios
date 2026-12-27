@@ -35,7 +35,7 @@ struct MailComposer: View {
     private var mail: Mail? {
         switch target {
         case .reply(let id): store.mail(id)
-        case .draft: draft.flatMap { $0.kind == .reply ? store.mail($0.conversation) : nil }
+        case .draft: draft.flatMap { $0.kind == .reply ? $0.conversation.flatMap(store.mail) : nil }
         }
     }
 
@@ -79,17 +79,27 @@ struct MailComposer: View {
             VStack(alignment: .leading, spacing: 0) {
                 field("To:", draft?.to ?? mail?.address ?? "")
                 Hairline()
-                if let cc = draft?.cc, !cc.isEmpty {
+                if let cc = draft?.cc?.addresses, !cc.isEmpty {
                     field("Cc:", cc.joined(separator: ", "))
                     Hairline()
                 }
-                if let from = draft?.from {
+                if let bcc = draft?.bcc?.addresses, !bcc.isEmpty {
+                    field("Bcc:", bcc.joined(separator: ", "))
+                    Hairline()
+                }
+                if let from = draft?.from ?? draft?.mailbox {
                     field("From:", from)
                     Hairline()
                 }
-                field("Subject:", draft?.shownSubject ?? Self.reSubject(mail?.subject ?? ""), clip: draft?.attachments == true)
+                field("Subject:", draft?.shownSubject ?? Self.reSubject(mail?.subject ?? ""), clip: draft?.hasFiles == true)
                 Hairline()
-                editor
+                if draft?.needsMac == true {
+                    Text("Review and send this draft on your Mac.")
+                        .font(.footnote).foregroundStyle(Palette.t2).padding(16)
+                    Text(text).textSelection(.enabled).padding(.horizontal, 16)
+                } else {
+                    editor
+                }
                 if let quoted = quoted {
                     QuotedMessage(message: quoted, fallbackSender: mail?.from ?? "")
                         .padding(.horizontal, 16)
@@ -101,13 +111,13 @@ struct MailComposer: View {
         .navigationTitle(draft?.kind == .new ? "New Message" : "Reply")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .safeAreaInset(edge: .bottom, spacing: 0) { hermes }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if draft?.needsMac != true { hermes } }
         .animation(Motion.smooth, value: hermesBusy)
         .task {
             if let m = mail {
                 await store.loadMail(m.id)
-            } else if let d = draft, d.kind == .reply {
-                fetched = try? await API.mail(d.conversation).messages
+            } else if let d = draft, d.kind == .reply, let conversation = d.conversation {
+                fetched = try? await API.mail(conversation).messages
             }
         }
         .onAppear {
@@ -165,19 +175,21 @@ struct MailComposer: View {
                 Button(draft == nil ? "Delete draft" : "Discard changes", role: .destructive) { discard() }
             }
         }
-        ToolbarItem(placement: .confirmationAction) {
-            Button(action: send) {
-                if working {
-                    Spinner(size: 12, color: .black)
-                } else {
-                    Image(systemName: "arrow.up").fontWeight(.bold)
+        if draft?.needsMac != true {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: send) {
+                    if working {
+                        Spinner(size: 12, color: .black)
+                    } else {
+                        Image(systemName: "arrow.up").fontWeight(.bold)
+                    }
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(.white)
+                .foregroundStyle(.black)
+                .disabled(isEmpty || hermesBusy || working)
+                .accessibilityLabel("Send")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.white)
-            .foregroundStyle(.black)
-            .disabled(isEmpty || hermesBusy || working)
-            .accessibilityLabel("Send")
         }
     }
 

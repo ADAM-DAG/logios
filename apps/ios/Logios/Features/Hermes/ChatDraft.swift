@@ -48,6 +48,9 @@ struct ChatDraftCard: View {
             if let d = store.draft(id) {
                 if let exit = store.leavingDrafts[id] {
                     leaving(d, exit)
+                } else if d.needsMac {
+                    Button("Review on Mac · " + d.shownSubject) { store.composing = .draft(d.id) }
+                        .padding(16)
                 } else {
                     live(d)
                 }
@@ -81,10 +84,10 @@ struct ChatDraftCard: View {
             header(d)
                 .padding(.bottom, 14)
             field("To", d.to)
-            if let cc = d.cc, !cc.isEmpty {
+            if let cc = d.cc?.addresses, !cc.isEmpty {
                 field("Cc", cc.joined(separator: ", "))
             }
-            if let from = d.from {
+            if let from = d.from ?? d.mailbox {
                 field("From", from)
             }
             Text(d.shownSubject)

@@ -55,6 +55,7 @@ enum Push {
 
     /// Every launch, once allowed: tokens can change, and the board may have dropped one.
     static func registerIfAllowed() {
+        guard Pairing.token != nil else { return }
         Task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             if [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
@@ -112,7 +113,7 @@ extension AppStore {
         case .draft(let id): openDraft(id)
         case .mail(let id):
             mailTab = .needs
-            projectFilter = nil
+            inboxFilter = nil
             open(.mail)
             guard let id else { return }
             mailPath = [.mail(id)]

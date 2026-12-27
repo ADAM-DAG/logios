@@ -27,6 +27,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var images: [String]?
     /// Sent while Hermes was still answering; goes out when that reply ends.
     var queued: Bool?
+    var mail: ChatMail?
 }
 
 /// One conversation with Hermes. `session` is the board's name for it; nil is
@@ -89,7 +90,10 @@ final class AppStore {
     var tabBeforeHermes: AppTab = .home
     var mailTab: MailTab = .needs
     var codeSection: CodeSection = .threads
-    var projectFilter: String?
+    var inbox = Inbox(boxes: [])
+    var inboxFilter: Inbox.Filter?
+    private var movingMail: Set<String> = []
+
     var homePath: [Route] = []
     var mailPath: [Route] = []
     var codePath: [Route] = []
@@ -289,10 +293,51 @@ final class AppStore {
     func mail(_ id: String) -> Mail? { mails.first { $0.id == id } }
     func machine(_ id: String?) -> Machine? { id.flatMap { id in machines.first { $0.id == id } } }
 
+    func loadInbox() async {
+        guard let latest = try? await API.inbox(), !Task.isCancelled else { return }
+        inbox = latest
+        if inbox.name(inboxFilter) == nil { inboxFilter = nil }
+    }
+
+    func filteredMail(_ bucket: MailBucket) -> [Mail] {
+        openMails(bucket).filter { inbox.includes($0, in: inboxFilter) }
+    }
+
+    func filteredCount(_ bucket: MailBucket) -> Int {
+        inboxFilter == nil ? mailCount(bucket) : filteredMail(bucket).count
+    }
+
+    func moveMail(_ mail: Mail) {
+        guard movingMail.insert(mail.id).inserted else { return }
+        let target: MailBucket = mail.bucket == .needs ? .fyi : .needs
+        Task {
+            defer { movingMail.remove(mail.id) }
+            do {
+                try await API.label(mail.id, as: target)
+                if self.mail(mail.id)?.bucket == mail.bucket {
+                    patch(mail.id) { $0.bucket = target }
+                    if target == .needs {
+                        mailCounts?.needs += 1
+                        mailCounts?.fyi -= 1
+                    } else {
+                        mailCounts?.needs -= 1
+                        mailCounts?.fyi += 1
+                    }
+                }
+                Haptics.success()
+                show(target == .needs ? "Moved to Need you" : "Moved to FYI")
+                await refresh()
+            } catch {
+                Haptics.error()
+                show("Couldn’t move this message. Try again.")
+            }
+        }
+    }
+
     /// The mails the list shows, in order: open mail of the tab, filtered, grouped by day.
     func visibleMails() -> [Mail] {
         guard mailTab == .needs || mailTab == .fyi else { return [] }
-        return openMails(mailTab == .fyi ? .fyi : .needs).filter { projectFilter == nil || $0.project == projectFilter }
+        return filteredMail(mailTab == .fyi ? .fyi : .needs)
     }
 
     func patch(_ id: String, _ change: (inout Mail) -> Void) {
@@ -338,7 +383,14 @@ final class AppStore {
         let list = Array(target)
         Push.clear(mails: list)
         Task {
-            do { try await API.setStatus(list, "done") } catch { show("Logios refused the change: \(error.localizedDescription)") }
+            do { try await API.setStatus(list, "done") } catch {
+                for id in list {
+                    closed[id] = nil
+                    patch(id) { $0.state = .open }
+                }
+                show("Logios refused the change: \(error.localizedDescription)")
+                await refresh()
+            }
         }
         show(message) { [weak self] in
             guard let self else { return }
@@ -587,6 +639,7 @@ final class AppStore {
     func loadChatModels() async {
         guard let m = try? await API.chatModels() else { return }
         chatModels = m
+        if let effort = chatEffort, !m.efforts.contains(effort) { chatEffort = nil }
         // A pick that's no longer offered falls back to Hermes's default.
         if let pick = chatModel, !m.models.contains(where: { $0.id == pick }) { chatModel = nil }
     }
@@ -596,6 +649,23 @@ final class AppStore {
         guard let m = chatModels else { return nil }
         let id = chatModel ?? m.current
         return m.models.first { $0.id == id }
+    }
+
+    /// Only a tap on the latest completed review can grant permission.
+    func approve(_ message: ChatMessage) {
+        guard chat.last?.id == message.id, let id = message.runId,
+              !hermesStreaming, !message.error, let action = chat.last?.mail?.approvalTitle else { return }
+        chat.append(ChatMessage(role: .me, text: action))
+        startReply(action, images: [], approval: id)
+    }
+
+    func cancelReview(_ message: ChatMessage) async {
+        guard chat.last?.id == message.id, let id = message.runId else { return }
+        do {
+            try await API.stopReply(id)
+            edit(id) { $0.mail?.confirm = false; $0.mail?.more = false }
+            saveChats()
+        } catch { show("Couldn’t cancel the review. Try again.") }
     }
 
     /// Send now, or, while Hermes is still answering, show it in the chat and send
@@ -632,9 +702,13 @@ final class AppStore {
         startReply(texts.joined(separator: "\n\n"), images: Array(images.prefix(4)))
     }
 
-    private func startReply(_ text: String, images: [String]) {
+    private func startReply(_ text: String, images: [String], approval: String? = nil) {
+        let last = chat.last { $0.role == .hermes && $0.runId != nil }
+        let previous = approval ?? (last?.error == false ? last?.runId : nil)
+        let model = images.isEmpty || chatModels?.routes == nil ? chatModel : chatModels?.routes?.vision
         let runId = UUID().uuidString.lowercased()
-        let label = activeChatModel.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
+        let selected = images.isEmpty ? activeChatModel : chatModels?.models.first { $0.id == model }
+        let label = selected.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
         // A chat's first message gives it its own session on the board.
         // (His message is already in the chat here, so look for an answer, not for an empty chat.)
         if chatThread.session == nil && !chat.contains(where: { $0.role == .hermes && !$0.id.hasPrefix("feed-") }) {
@@ -643,7 +717,7 @@ final class AppStore {
         chat.append(ChatMessage(role: .hermes, text: "", streaming: true, model: label, runId: runId))
         saveChats()
         HermesLive.start(prompt: text.isEmpty ? (images.count > 1 ? "Photos" : "Photo") : text, runId: runId, model: label)
-        follow(runId, API.sendChat(text, images: images, id: runId, session: chatThread.session, label: label, model: chatModel, effort: chatEffort))
+        follow(runId, API.sendChat(text, images: images, id: runId, session: chatThread.session, label: label, model: model, effort: chatEffort, previous: previous, confirm: approval != nil))
     }
 
     /// Pick up every reply still being written, in this chat and the earlier ones:
@@ -696,7 +770,7 @@ final class AppStore {
     func stopChat() {
         guard let m = streamingReply, let id = m.runId else { return }
         Task {
-            await API.stopReply(id)
+            try? await API.stopReply(id)
             // The stream brings the stop back; if the board can't be reached, stop here.
             try? await Task.sleep(for: .seconds(3))
             guard chat.contains(where: { $0.runId == id && $0.streaming }) else { return }
@@ -763,6 +837,12 @@ final class AppStore {
                         attempt = 0
                         if apply(event, to: id) { unfollow(id, token); return }
                     }
+                } catch let failure as API.Failure {
+                    guard !Task.isCancelled else { return }
+                    edit(id) { $0.text = failure.message; $0.error = true }
+                    settle(id, failed: true, stopped: false)
+                    unfollow(id, token)
+                    return
                 } catch is API.RunGone {
                     guard !Task.isCancelled else { return }
                     // Restarted, or the reply is older than the dozen the board keeps.
@@ -805,6 +885,7 @@ final class AppStore {
                 m.tool = s.tool
                 m.steps = s.steps
                 m.error = s.failed
+                m.mail = s.mail
             }
             if s.done { settle(id, failed: s.failed, stopped: s.stopped == true); return true }
         case .delta(let t):
@@ -814,7 +895,7 @@ final class AppStore {
         case .error(let message):
             edit(id) { $0.error = true; $0.text = message }
         case .done(let s):
-            if let s { edit(id) { $0.text = s.text; $0.error = s.failed } }
+            if let s { edit(id) { $0.text = s.text; $0.error = s.failed; $0.mail = s.mail } }
             settle(id, failed: s?.failed ?? false, stopped: s?.stopped == true)
             return true
         case .beat:
@@ -828,11 +909,21 @@ final class AppStore {
     private func settle(_ id: String, failed: Bool, stopped: Bool) {
         edit(id) { m in
             m.streaming = false
+            if stopped || failed { m.mail = nil }
+            if failed { m.error = true }
             m.activity = nil
             m.tool = nil
             if stopped && m.text.isEmpty { m.text = "Stopped." }
         }
         if let m = message(id) {
+            if let mail = m.mail {
+                if let change = mail.statusChange, change.state == "open" {
+                    for key in change.ids { closed[key] = nil }
+                }
+                if mail.statusChange != nil || mail.labels != nil || mail.drafts?.isEmpty == false {
+                    Task { await refresh() }
+                }
+            }
             HermesLive.end(id, message: m, stopped: stopped)
             if !stopped { if failed { Haptics.error() } else { Haptics.success() } }
         }

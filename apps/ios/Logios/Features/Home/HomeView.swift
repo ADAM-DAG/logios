@@ -8,7 +8,7 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
     @State private var widgetSheet: WidgetSheetTarget?
-    @State private var connecting = Pairing.token == nil
+    @State private var connecting = false
     @State private var adding = false
     /// The visible height, so the empty spot below the cards can be held to edit Home.
     @State private var viewport: CGFloat = 0

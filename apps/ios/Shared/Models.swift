@@ -47,6 +47,7 @@ struct Mail: Codable, Hashable, Identifiable, Sendable {
     var tag: MailTag?
     var bucket: MailBucket
     var state: MailState
+    var account: String?
     var mailbox: String?
     var project: String?
     var url: String?
@@ -68,12 +69,33 @@ struct Mail: Codable, Hashable, Identifiable, Sendable {
 struct MailDraft: Codable, Hashable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable { case reply, new }
     var id: String
-    var conversation: String
+    var conversation: String?
     var kind: Kind
     var to: String
     var toName: String?
     var service: Bool?
-    var cc: [String]?
+    struct Recipients: Codable, Hashable, Sendable {
+        var addresses: [String]
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let list = try? value.decode([String].self) {
+                addresses = list
+            } else {
+                addresses = try value.decode(String.self).split(separator: ",").map {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var value = encoder.singleValueContainer()
+            try value.encode(addresses)
+        }
+    }
+
+    var cc: Recipients?
+    var bcc: Recipients?
     var from: String?
     var mailbox: String?
     var project: String?
@@ -83,7 +105,16 @@ struct MailDraft: Codable, Hashable, Identifiable, Sendable {
     var at: Millis
     /// hermes (an agent wrote it), app (he saved it here), nil (typed in Logios).
     var by: String?
+    struct File: Codable, Hashable, Sendable { var name: String? }
+    var files: [File]?
+    var formatting: String?
     var attachments: Bool?
+
+    var hasFiles: Bool { attachments == true || files?.isEmpty == false }
+    var needsMac: Bool {
+        hasFiles || formatting != nil || to.contains(",") ||
+            cc?.addresses.isEmpty == false || bcc?.addresses.isEmpty == false
+    }
     var url: String?
 
     var byHermes: Bool { by == "hermes" || by == "agent" }

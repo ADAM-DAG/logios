@@ -379,7 +379,9 @@ private struct HermesReply: View {
         let full = message.text
         let caughtUp = shown.map { $0 >= full.count } ?? true
         // Drafts Hermes links become cards under the reply, the mail itself.
-        let drafts = message.error ? [] : ChatDrafts.split(full).ids
+        var seen = Set<String>()
+        let linked = ChatDrafts.split(full).ids
+        let drafts = message.error ? [] : (linked + (message.mail?.drafts?.map(\.id) ?? [])).filter { seen.insert($0).inserted }
         VStack(alignment: .leading, spacing: 10) {
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: caughtUp)) { ctx in
                 card(caughtUp ? full : Self.balanced(String(full.prefix(shown ?? full.count))))
@@ -423,6 +425,9 @@ private struct HermesReply: View {
                 Text(message.text).font(.subheadline).foregroundStyle(Palette.t3)
             } else if case let shown = ChatDrafts.split(text).text, !shown.isEmpty {
                 MarkdownText(text: shown)
+            }
+            if let mail = message.mail, !message.error, !message.streaming, text == message.text {
+                ChatMailActions(message: message, mail: mail)
             }
             if message.streaming {
                 ActivityLine(label: message.activity, hasText: !message.text.isEmpty)
@@ -503,22 +508,23 @@ private struct ModelMenu: View {
                 }
                 .pickerStyle(.inline)
 
-                // A row of its own that opens the three levels, like "Sort By" in Files.
-                Picker(selection: Binding(
-                    get: { store.chatEffort ?? "medium" },
-                    set: { new in
-                        Haptics.selection()
-                        store.chatEffort = new == "medium" ? nil : new
+                if !models.efforts.isEmpty {
+                    Picker(selection: Binding(
+                        get: { store.chatEffort ?? "medium" },
+                        set: { new in
+                            Haptics.selection()
+                            store.chatEffort = new == "medium" ? nil : new
+                        }
+                    )) {
+                        ForEach(models.efforts, id: \.self) { e in
+                            Text(e.capitalized).tag(e)
+                        }
+                    } label: {
+                        Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+                        Text((store.chatEffort ?? "medium").capitalized)
                     }
-                )) {
-                    ForEach(models.efforts, id: \.self) { e in
-                        Text(e.capitalized).tag(e)
-                    }
-                } label: {
-                    Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
-                    Text((store.chatEffort ?? "medium").capitalized)
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
             }
         } label: {
             HStack(spacing: 6) {

@@ -17,6 +17,7 @@ struct MailContent: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var confirmAll = false
+    @State private var editingGroup: Inbox.Group?
 
     private static let projectOrder = ["Personal"]
 
@@ -27,7 +28,15 @@ struct MailContent: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar { toolbar }
             .safeAreaInset(edge: .top, spacing: 0) { picker.background(Palette.bg) }
-            .refreshable { await store.refresh() }
+            .sheet(item: $editingGroup) { group in
+                InboxGroupEditor(inbox: store.inbox, group: group)
+                    .presentationDetents([.medium, .large])
+            }
+            .task { await store.loadInbox() }
+            .refreshable {
+                await store.refresh()
+                await store.loadInbox()
+            }
             .confirmationDialog("Mark all \(store.visibleMails().count) as done?", isPresented: $confirmAll, titleVisibility: .visible) {
                 Button("Mark all done") {
                     let list = store.visibleMails()
@@ -39,8 +48,8 @@ struct MailContent: View {
     private var picker: some View {
         @Bindable var store = store
         return Picker("Mail", selection: $store.mailTab) {
-            Text("Need you \(store.mailCount(.needs))").tag(MailTab.needs)
-            Text("FYI \(store.mailCount(.fyi))").tag(MailTab.fyi)
+            Text("Need you \(store.filteredCount(.needs))").tag(MailTab.needs)
+            Text("FYI \(store.filteredCount(.fyi))").tag(MailTab.fyi)
             Text(store.visibleDrafts.isEmpty ? "Drafts" : "Drafts \(store.visibleDrafts.count)").tag(MailTab.drafts)
             Text("Handled").tag(MailTab.handled)
         }
@@ -56,9 +65,31 @@ struct MailContent: View {
         if store.mailTab == .needs || store.mailTab == .fyi {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("Project", selection: Binding(get: { store.projectFilter }, set: { store.projectFilter = $0; Haptics.selection() })) {
-                        Text("All").tag(String?.none)
-                        ForEach(projects, id: \.self) { p in Text(p).tag(String?.some(p)) }
+                    Picker("Inbox", selection: Binding(get: { store.inboxFilter }, set: { store.inboxFilter = $0; Haptics.selection() })) {
+                        Text("All inboxes").tag(Inbox.Filter?.none)
+                        ForEach(store.inbox.groups ?? []) { group in
+                            Text(group.name).tag(Inbox.Filter?.some(.group(group.id)))
+                        }
+                        ForEach(store.inbox.boxes) { box in
+                            Text(box.user).tag(Inbox.Filter?.some(.box(box.id)))
+                        }
+                        if store.inbox.boxes.isEmpty {
+                            ForEach(projects, id: \.self) { p in Text(p).tag(Inbox.Filter?.some(.project(p))) }
+                        }
+                    }
+                    if let groups = store.inbox.groups, !store.inbox.boxes.isEmpty {
+                        Divider()
+                        Button("Create group", systemImage: "folder.badge.plus") {
+                            let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+                            editingGroup = Inbox.Group(id: id, name: "", accounts: [])
+                        }
+                        if !groups.isEmpty {
+                            Menu("Edit group", systemImage: "folder") {
+                                ForEach(groups) { group in
+                                    Button(group.name) { editingGroup = group }
+                                }
+                            }
+                        }
                     }
                     if store.mailTab == .fyi {
                         Divider()
@@ -71,7 +102,7 @@ struct MailContent: View {
                         Button("Mark all done", systemImage: "checkmark.circle") { confirmAll = true }
                     }
                 } label: {
-                    Image(systemName: store.projectFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    Image(systemName: store.inboxFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityLabel("Filter")
             }
@@ -92,7 +123,7 @@ struct MailContent: View {
         } else {
             let list = store.visibleMails()
             if list.isEmpty {
-                EmptyMail(text: store.projectFilter.map { "No \($0) mail here." } ?? (store.mailTab == .fyi ? "Nothing else to read." : "Nothing needs you."))
+                EmptyMail(text: store.inbox.name(store.inboxFilter).map { "No \($0) mail here." } ?? (store.mailTab == .fyi ? "Nothing else to read." : "Nothing needs you."))
             } else {
                 MailList(list: list)
             }
@@ -104,6 +135,13 @@ private struct MailList: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     var list: [Mail]
+
+    private var showProject: Bool {
+        switch store.inboxFilter {
+        case nil, .group: true
+        case .project, .box: false
+        }
+    }
 
     private static let groups = ["Today", "Yesterday", "This week", "Older"]
 
@@ -120,7 +158,7 @@ private struct MailList: View {
     var body: some View {
         let grouped = Dictionary(grouping: list, by: { group($0.receivedAt) })
         let bucket: MailBucket = store.mailTab == .fyi ? .fyi : .needs
-        let capped = store.live && store.projectFilter == nil ? store.mailCount(bucket) - store.openMails(bucket).count : 0
+        let capped = store.live && store.inboxFilter == nil ? store.mailCount(bucket) - store.openMails(bucket).count : 0
 
         List {
             if let feed = store.source(.mail) {
@@ -131,7 +169,7 @@ private struct MailList: View {
                 if let mails = grouped[g], !mails.isEmpty {
                     Section {
                         ForEach(mails) { m in
-                            NavigationLink(value: Route.mail(m.id)) { MailRow(mail: m, showProject: store.projectFilter == nil, hasDraft: store.draft(forMail: m.id) != nil) }
+                            NavigationLink(value: Route.mail(m.id)) { MailRow(mail: m, showProject: showProject, hasDraft: store.draft(forMail: m.id) != nil) }
                                 .navigationLinkIndicatorVisibility(.hidden)
                                 .listRowBackground(Palette.bg)
                                 .listRowSeparatorTint(Palette.line)
@@ -149,6 +187,9 @@ private struct MailList: View {
                                         PeekAction(title: "Done", icon: "checkmark") { store.resolve(m.id, .archived) },
                                         PeekAction(title: "Waiting on them", icon: "clock") { store.resolve(m.id, .snoozed) },
                                     ]
+                                    if m.account != nil {
+                                        list.append(PeekAction(title: m.bucket == .needs ? "Move to FYI" : "Move to Need you", icon: "tray") { store.moveMail(m) })
+                                    }
                                     if let url = m.url.flatMap(URL.init(string:)) {
                                         list.append(PeekAction(title: "Open in Logios", icon: "arrow.up.forward.app") { openURL(url) })
                                     }

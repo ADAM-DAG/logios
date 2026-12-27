@@ -18,3 +18,18 @@ In the server's private configuration directory, place your Apple APNs signing k
 Use **Services → iPhone app → Send iPhone test** to check Apple acceptance. WidgetKit subscriptions, Live Activity updates, scheduled briefing alerts and workflow failure notices also use your Apple credentials. Test delivery on a physical device. A reply preview can appear on the lock screen. Keep notifications private if your messages are sensitive.
 
 The server supports text and photo chat, rendered Home widgets, multiple inboxes, scheduled briefings and signed replies. Widgets render a limited set of text tags. The app can be built directly from Xcode. No App Store or TestFlight upload is needed to test on your own device.
+
+## Mail and Hermes on iPhone
+
+A fresh installation opens the connection form before starting dashboard requests. Use the dashboard’s private HTTPS origin and enter your access key on the phone. The Mac app’s local SSH tunnel is only accessible from the Mac.
+
+In Mail, use the filter button to switch inboxes and create or edit shared groups. Long-press a message to move it between Need you and FYI. Open formatted drafts, files and multi-recipient drafts on the Mac to make changes or send.
+
+Expand a Hermes search result to read a message or thread, draft a reply, or mark mail done. Only the latest reply can request a one-time approval. Review the listed messages before confirming a status change. Search context and approvals expire on the server.
+
+For the offline compatibility checks, run these commands from this directory on the Mac.
+
+```sh
+swiftc -swift-version 6 Shared/Models.swift Logios/Core/ChatMail.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
+"${TMPDIR:-/tmp}/logios-contracts"
+```
