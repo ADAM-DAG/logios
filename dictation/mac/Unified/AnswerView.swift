@@ -94,7 +94,7 @@ struct AnswerView: View {
                   .borderless)
               }
               ScrollView(.horizontal) { Text(verbatim: body).font(.callout.monospaced()) }
-            }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
           case .table(let grid):
             ScrollView(.horizontal) {
               Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {

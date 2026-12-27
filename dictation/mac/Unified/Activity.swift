@@ -43,7 +43,7 @@ struct CodeView: View {
         HStack {
           Text("Code").font(.title.bold())
           Spacer()
-          Button("Plans & limits") { board.plans = true }
+          Button("Plans & limits") { board.plans = true }.boardAction()
         }
         if !snapshot["sources"]["t3"]["ok"].flag {
           Label(
@@ -71,13 +71,13 @@ struct CodeView: View {
           }
         }
         HStack {
-          TextField("Search threads and projects", text: $query).textFieldStyle(.roundedBorder)
+          BoardSearch("Search threads and projects", text: $query)
           Picker("Provider", selection: $provider) {
             Text("All").tag("")
             ForEach(
               Set(threads.map { $0["provider"].text }.filter { !$0.isEmpty }).sorted(), id: \.self
             ) { Text($0) }
-          }.frame(maxWidth: 200)
+          }.labelsHidden().fixedSize().accessibilityLabel("Provider").buttonBorderShape(.capsule)
         }
         if filtered.isEmpty {
           ContentUnavailableView(
@@ -116,10 +116,14 @@ struct CodeView: View {
   }
   private var activity: some View {
     BoardCard("Activity", "chart.bar") {
-      Picker("Period", selection: $days) {
-        Text("7 days").tag(7)
-        Text("14 days").tag(14)
-      }.pickerStyle(.segmented)
+      HStack(spacing: 1) {
+        ForEach([7, 14], id: \.self) { period in
+          Button("\(period) days") { days = period }
+            .buttonStyle(ToolButtonStyle(inset: 10, active: days == period))
+            .selectionTab(period, active: days == period)
+        }
+      }.slidingSelection(days)
+        .accessibilityElement(children: .contain).accessibilityLabel("Period")
       UsageChart(days: Array(snapshot["usage"].list.suffix(days)))
     }
   }
@@ -186,9 +190,9 @@ struct FleetView: View {
         HStack {
           Text("Machines").font(.title.bold())
           Spacer()
-          Button("Connect & share…") { board.settings(.machines) }
+          Button("Connect & share…") { board.settings(.machines) }.boardAction()
         }
-        TextField("Find a device", text: $query).textFieldStyle(.roundedBorder)
+        BoardSearch("Find a device", text: $query)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 16)], spacing: 16) {
           ForEach(
             board.snapshot["machines"].list.filter {

@@ -256,7 +256,7 @@ struct SetupView: View {
         Spacer()
         Image(systemName: "chevron.right").foregroundStyle(.secondary)
       }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(
-        .white.opacity(0.085), in: RoundedRectangle(cornerRadius: 14)
+        .white.opacity(0.085), in: RoundedRectangle(cornerRadius: 18, style: .continuous)
       ).contentShape(Rectangle())
     }.buttonStyle(.plain)
   }

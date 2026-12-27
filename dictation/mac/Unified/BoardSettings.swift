@@ -63,7 +63,7 @@ struct ServiceBrowser: View {
     } else {
       VStack(spacing: 16) {
         HStack {
-          TextField("Search services", text: $query).textFieldStyle(.roundedBorder)
+          BoardSearch("Search services", text: $query)
           Picker("Show", selection: $scope) {
             ForEach(["All services", "Connected", "Available"], id: \.self) { Text($0) }
           }.labelsHidden().fixedSize()
@@ -89,7 +89,10 @@ struct ServiceBrowser: View {
                     HealthDot(up: item["status"] == "up")
                   }
                 }.padding(14).frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-                  .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+                  .background(
+                    .white.opacity(0.075),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                  )
                   .contentShape(Rectangle())
               }.buttonStyle(.plain)
             }

@@ -71,7 +71,7 @@ struct HomeView: View {
               systemImage: board.editHome ? "checkmark" : "slider.horizontal.3"
             ) {
               board.editHome.toggle()
-            }
+            }.boardAction()
           }
           if board.editHome {
             widgetGallery
@@ -117,19 +117,21 @@ struct HomeView: View {
                 if hidden { $0.hidden.removeAll { $0 == title } } else { $0.hidden.append(title) }
               }
             }.help(hidden ? "Show on Home" : "Remove from Home")
-          }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            .dropDestination(for: String.self) { values, _ in
-              guard
-                let from = layout.order.firstIndex(where: { dragScope + name + $0 == values.first }
-                ),
-                from != index
-              else { return false }
-              board.arrange(name) {
-                let item = $0.order.remove(at: from)
-                $0.order.insert(item, at: index)
-              }
-              return true
+          }.padding(12).background(
+            .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+          )
+          .dropDestination(for: String.self) { values, _ in
+            guard
+              let from = layout.order.firstIndex(where: { dragScope + name + $0 == values.first }
+              ),
+              from != index
+            else { return false }
+            board.arrange(name) {
+              let item = $0.order.remove(at: from)
+              $0.order.insert(item, at: index)
             }
+            return true
+          }
         } else if !hidden {
           card(title)
         }
@@ -160,8 +162,8 @@ struct HomeView: View {
               defer { briefing = false }
               self.board.snapshot["digest"] = try await self.board.api.call("digest", "POST")
             }
-          }.disabled(briefing)
-          Button("Schedule") { board.settings(.preferences) }
+          }.disabled(briefing).boardAction()
+          Button("Schedule") { board.settings(.preferences) }.boardAction()
         }
       }
     case "Queue" where mail:
@@ -179,7 +181,7 @@ struct HomeView: View {
             value: message["receivedAt"].when
           ) { board.inbox.open(message.id) }
         }
-        Button("Open Mail") { board.go(.mail) }
+        Button("Open Mail") { board.go(.mail) }.boardAction()
       }
     case "Connections", "Monitoring":
       let side = ["kuma", "restic", "proxmox", "homeassistant"]
@@ -202,8 +204,10 @@ struct HomeView: View {
             }
           }
           HStack {
-            if !panel["href"].text.isEmpty { Button("Open") { board.open(panel["href"].text) } }
-            Button("Manage") { board.settings(.services, service: key) }
+            if !panel["href"].text.isEmpty {
+              Button("Open") { board.open(panel["href"].text) }.boardAction()
+            }
+            Button("Manage") { board.settings(.services, service: key) }.boardAction()
           }
         }
       }
@@ -223,7 +227,9 @@ struct HomeView: View {
             BoardRow(title: app.title, detail: "Installed · Finish setup", symbol: "gearshape") {
               board.settings(.services, service: app.id)
             }
-            if !app["url"].text.isEmpty { Button("Open") { board.open(app["url"].text) } }
+            if !app["url"].text.isEmpty {
+              Button("Open") { board.open(app["url"].text) }.boardAction()
+            }
           }
         }
         ForEach(overview["services"].list, id: \.id) { service in
@@ -246,8 +252,8 @@ struct HomeView: View {
           }
         }
         HStack {
-          Button("Add services", systemImage: "plus") { board.settings(.services) }
-          Button("Set up with AI", systemImage: "sparkles") { board.setupTools() }
+          Button("Add services", systemImage: "plus") { board.settings(.services) }.boardAction()
+          Button("Set up with AI", systemImage: "sparkles") { board.setupTools() }.boardAction()
         }
       }
     case "Quick note":
@@ -314,7 +320,7 @@ struct HomeView: View {
             }
           }
         }
-        Button("Connect a machine") { board.settings(.machines) }
+        Button("Connect a machine") { board.settings(.machines) }.boardAction()
       }
     case "Shortcuts":
       BoardCard(title, "command") {
@@ -355,12 +361,12 @@ struct HomeView: View {
     case "Limits":
       BoardCard("Usage limits", "gauge.with.dots.needle.67percent") {
         ForEach(snap["subscriptions"].list, id: \.id) { sub in LimitSummary(sub: sub) }
-        Button("Manage plans") { board.plans = true }
+        Button("Manage plans") { board.plans = true }.boardAction()
       }
     case "Usage" where overview["reports"].flag:
       BoardCard("Token usage", "chart.bar") {
         UsageChart(days: snap["usage"].list)
-        Button("View Code") { board.go(.code) }
+        Button("View Code") { board.go(.code) }.boardAction()
       }
     case "Inbox" where mail:
       BoardCard("Inbox", "envelope") {

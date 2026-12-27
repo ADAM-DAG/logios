@@ -427,11 +427,41 @@ struct BoardCard<Content: View>: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 13) {
-      Label(title, systemImage: icon).font(.headline)
+      Label(title, systemImage: icon).font(.system(size: 14, weight: .semibold))
       content()
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color(white: 0.068), in: RoundedRectangle(cornerRadius: 14))
-      .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.06)))
+      .boardSurface()
+  }
+}
+
+extension View {
+  func boardAction() -> some View {
+    buttonStyle(ToolButtonStyle(inset: 12, active: true))
+      .background(.white.opacity(0.078), in: Capsule())
+  }
+
+  func boardSurface(white: Double = 0.068) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+    return background(Color(white: white), in: shape)
+      .overlay { shape.strokeBorder(.white.opacity(0.075)).allowsHitTesting(false) }
+  }
+}
+
+struct BoardRowStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var hovering = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .padding(.horizontal, 9).padding(.vertical, 5)
+      .background(
+        .white.opacity(configuration.isPressed ? 0.11 : hovering ? 0.065 : 0),
+        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+      )
+      .contentShape(Rectangle())
+      .onHover { hovering = $0 }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+      .padding(.horizontal, -9).padding(.vertical, -5)
   }
 }
 
@@ -454,7 +484,7 @@ struct BoardRow: View {
         if !value.isEmpty { Text(value).monospacedDigit().foregroundStyle(.secondary) }
         Image(systemName: symbol).font(.caption).foregroundStyle(.secondary)
       }.contentShape(Rectangle())
-    }.buttonStyle(.plain)
+    }.buttonStyle(BoardRowStyle())
   }
 }
 

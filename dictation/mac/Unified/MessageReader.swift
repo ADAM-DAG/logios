@@ -72,6 +72,7 @@ final class ReaderState {
   var complete: Payload?
   var formatted: AttributedString?
   var plain = false
+  var expanded = false
   var busy = false
   var summary = ""
 }
@@ -83,76 +84,19 @@ struct MessageReader: View {
   let compact: Bool
   let detail: ReaderState
   @State private var scroll = ScrollPosition(edge: .top)
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var item: Payload { detail.complete ?? row.item }
   var saved: Payload? { store.workspace["drafts"].list.first { $0.id == row.id } }
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
-        if compact { Button("Back", systemImage: "chevron.left") { store.reading = false } }
-        if let saved {
-          Button("Edit draft") { store.compose(saved) }
-        } else if !row.outgoing {
-          Button("Reply", systemImage: "arrowshape.turn.up.left") {
-            store.compose(row.reply(all: false))
-          }.keyboardShortcut("r", modifiers: [.command, .shift])
-          if !row.reply(all: true)["cc"].text.isEmpty {
-            Button("Reply all") { store.compose(row.reply(all: true)) }
-          }
-        }
-        Spacer()
-        if detail.busy { ProgressView().controlSize(.small) }
-        if !row.outgoing {
-          let open = item["state"] == "open"
-          Button(open ? "Done" : "Reopen", systemImage: open ? "checkmark" : "arrow.uturn.backward")
-          {
-            Task { await store.change([row], to: open ? "done" : "open") }
-          }.disabled(store.saving)
-          Menu {
-            Button(item["bucket"] == "needs" ? "Move to FYI" : "Needs you") { store.label(row) }
-            Button("Summarize") { generate(false) }
-            Button("Draft a reply") { generate(true) }.disabled(saved != nil)
-            Button("Ask about mail") { board.ask("Find mail about " + row.subject) }
-            if item["folder"].text.uppercased().or("INBOX") == "INBOX" {
-              Divider()
-              Button("Move to Trash…", role: .destructive) {
-                board.execute {
-                  if try await board.dashboard?.approve("trash", item: item, board: board) == true {
-                    store.clearPage()
-                    await store.load(fresh: true)
-                  }
-                }
-              }
-            }
-          } label: {
-            Label("Message actions", systemImage: "ellipsis.circle")
-          }.labelStyle(.iconOnly).fixedSize()
-        }
-      }.disabled(detail.busy).padding(.horizontal, 16).frame(height: 46)
-      Divider()
+      actions
+      Divider().padding(.horizontal, 18)
       ScrollView {
-        VStack(alignment: .leading, spacing: 15) {
-          Text(row.subject).font(.title2.bold()).textSelection(.enabled)
-          HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-              Text(row.sender).font(.headline)
-              if !item["address"].text.isEmpty {
-                Text(item["address"].text).foregroundStyle(.secondary)
-              }
-              if !item["mailbox"].text.isEmpty {
-                Text(item["mailbox"].text).foregroundStyle(.secondary)
-              }
-            }
-            Spacer()
-            if row.date > 0 {
-              Text(Date(timeIntervalSince1970: row.date / 1000).formatted()).font(.callout)
-                .foregroundStyle(.secondary)
-            }
-          }
-          ForEach(["to", "cc", "bcc"], id: \.self) { key in
-            if !item[key].text.isEmpty {
-              Text(key.capitalized + "  " + item[key].text).foregroundStyle(.secondary)
-            }
-          }
+        VStack(alignment: .leading, spacing: 20) {
+          Text(row.subject).font(.system(size: compact ? 21 : 23, weight: .semibold))
+            .fixedSize(horizontal: false, vertical: true)
+          sender
+          Divider()
           if !detail.summary.isEmpty { BoardCard("Summary", "sparkles") { Text(detail.summary) } }
           if item["partial"].flag {
             if detail.complete == nil {
@@ -168,13 +112,6 @@ struct MessageReader: View {
               Text("Message truncated. Open the original in your provider.")
             }
           }
-          ForEach(Array(item["files"].list.enumerated()), id: \.offset) { i, file in
-            Button(file["name"].text + " · " + file["size"].bytes, systemImage: "arrow.down.circle")
-            {
-              board.download(row.attachment(file, at: i), name: file["name"].text)
-            }
-          }
-          Divider()
           if let formatted = detail.formatted {
             Button(detail.plain ? "Show formatted message" : "Show plain text") {
               detail.plain.toggle()
@@ -185,16 +122,164 @@ struct MessageReader: View {
           if detail.formatted == nil || detail.plain {
             Text(verbatim: item["body"].text.or(item["text"].text)).lineSpacing(4)
           }
-        }.font(.system(size: 14)).textSelection(.enabled).padding(22).frame(
-          maxWidth: .infinity, alignment: .leading)
+          if !item["files"].list.isEmpty {
+            attachments
+          }
+        }.font(.system(size: 15)).textSelection(.enabled)
+          .frame(maxWidth: 740, alignment: .leading)
+          .padding(compact ? 20 : 28)
+          .frame(maxWidth: .infinity, alignment: .center)
       }.scrollPosition($scroll).onChange(of: row.id) { scroll.scrollTo(edge: .top) }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 12)
     }.task(id: row.id + item["html"].text) {
       if !item["html"].text.isEmpty {
         detail.formatted = await MessageText.formatted(item["html"].text)
       }
     }
   }
+  private var actions: some View {
+    HStack(spacing: 5) {
+      if compact {
+        Button("Back", systemImage: "chevron.left") { store.reading = false }
+          .keyboardShortcut("[")
+        Button("Compose", systemImage: "square.and.pencil") { store.compose() }
+          .labelStyle(.iconOnly).keyboardShortcut("n").help("Compose  ⌘N")
+        Button("Find", systemImage: "magnifyingglass") {
+          store.reading = false
+          store.searchFocus = true
+        }.labelStyle(.iconOnly).keyboardShortcut("f").help("Find  ⌘F")
+      } else if !item["mailbox"].text.isEmpty {
+        Label(item["mailbox"].text, systemImage: "tray").lineLimit(1)
+          .truncationMode(.middle).foregroundStyle(.secondary)
+          .help(item["mailbox"].text).padding(.leading, 7)
+      }
+      Spacer(minLength: 0)
+      if detail.busy { ProgressView().controlSize(.small) }
+      if let saved {
+        Button("Edit draft", systemImage: "square.and.pencil") { store.compose(saved) }
+      } else if !row.outgoing {
+        Button("Reply", systemImage: "arrowshape.turn.up.left") {
+          store.compose(row.reply(all: false))
+        }.keyboardShortcut("r", modifiers: [.command, .shift])
+          .help("Reply  ⇧⌘R")
+      }
+      if !row.outgoing {
+        let open = item["state"] == "open"
+        Button(open ? "Done" : "Reopen", systemImage: open ? "checkmark" : "arrow.uturn.backward") {
+          Task { await store.change([row], to: open ? "done" : "open") }
+        }.buttonStyle(ToolButtonStyle(inset: 12, active: true))
+          .background(.white.opacity(0.10), in: Capsule())
+          .disabled(store.saving)
+        Menu {
+          if saved == nil && !row.reply(all: true)["cc"].text.isEmpty {
+            Button("Reply all", systemImage: "arrowshape.turn.up.left.2") {
+              store.compose(row.reply(all: true))
+            }
+            Divider()
+          }
+          Button(item["bucket"] == "needs" ? "Move to FYI" : "Needs you") { store.label(row) }
+          Button("Summarize") { generate(false) }
+          Button("Draft a reply") { generate(true) }.disabled(saved != nil)
+          Button("Ask about mail") { board.ask("Find mail about " + row.subject) }
+          if item["folder"].text.uppercased().or("INBOX") == "INBOX" {
+            Divider()
+            Button("Move to Trash…", role: .destructive) {
+              board.execute {
+                if try await board.dashboard?.approve("trash", item: item, board: board) == true {
+                  store.clearPage()
+                  await store.load(fresh: true)
+                }
+              }
+            }
+          }
+        } label: {
+          Label("Message actions", systemImage: "ellipsis").labelStyle(.iconOnly)
+        }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(ToolButtonStyle())
+          .help("Message actions")
+      }
+    }.buttonStyle(ToolButtonStyle(inset: 7)).font(.system(size: 13, weight: .medium))
+      .lineLimit(1).disabled(detail.busy).padding(.horizontal, 14).frame(height: 58)
+  }
+
+  private var sender: some View {
+    let name = row.sender.prefix(100).split(whereSeparator: \.isWhitespace)
+    let initials = name.prefix(2).compactMap(\.first)
+    let address = item["address"].text
+    let time = Date(timeIntervalSince1970: row.date / 1000)
+    return VStack(alignment: .leading, spacing: 14) {
+      HStack(spacing: 11) {
+        Text(String(initials).uppercased()).font(.system(size: 14, weight: .semibold))
+          .frame(width: 40, height: 40).background(.white.opacity(0.095), in: Circle())
+          .accessibilityHidden(true).textSelection(.disabled)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(row.sender).font(.system(size: 14, weight: .semibold)).lineLimit(
+            detail.expanded ? nil : 1)
+          if !address.isEmpty && address != row.sender {
+            Text(address).font(.system(size: 13)).foregroundStyle(.secondary)
+              .lineLimit(detail.expanded ? nil : 1).truncationMode(.middle)
+          }
+        }
+        Spacer(minLength: 0)
+        if row.date > 0 {
+          Text(row.stamp).font(.callout).foregroundStyle(.secondary)
+            .help(time.formatted()).fixedSize()
+        }
+        Button {
+          withAnimation(reduceMotion ? nil : .snappy(duration: 0.2, extraBounce: 0)) {
+            detail.expanded.toggle()
+          }
+        } label: {
+          Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+            .rotationEffect(.degrees(detail.expanded ? 180 : 0))
+        }.buttonStyle(ToolButtonStyle()).accessibilityLabel(
+          detail.expanded ? "Hide details" : "Show details"
+        )
+        .help("Message details").padding(.trailing, -7)
+      }
+      if detail.expanded {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+          ForEach(["mailbox", "to", "cc", "bcc", "reply"], id: \.self) { key in
+            if !item[key].text.isEmpty {
+              GridRow(alignment: .firstTextBaseline) {
+                Text(key == "reply" ? "Reply to" : key.capitalized).foregroundStyle(.secondary)
+                Text(item[key].text)
+              }
+            }
+          }
+          if row.date > 0 {
+            GridRow {
+              Text("Date").foregroundStyle(.secondary)
+              Text(time.formatted(date: .long, time: .shortened))
+            }
+          }
+        }.font(.system(size: 13))
+      }
+    }
+  }
+
+  private var attachments: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(Array(item["files"].list.enumerated()), id: \.offset) { i, file in
+        let name = file["name"].text
+        Button {
+          board.download(row.attachment(file, at: i), name: name)
+        } label: {
+          HStack(spacing: 8) {
+            Image(systemName: "paperclip")
+            Text(name).lineLimit(1).truncationMode(.middle)
+            Text(file["size"].bytes).foregroundStyle(.secondary).fixedSize()
+            Image(systemName: "arrow.down.to.line").font(.system(size: 11, weight: .medium))
+              .padding(.leading, 4)
+          }
+        }.font(.system(size: 13, weight: .medium))
+          .buttonStyle(ToolButtonStyle(inset: 12, active: true))
+          .background(.white.opacity(0.065), in: Capsule()).help("Download " + name)
+          .accessibilityLabel("Download " + name)
+      }
+    }
+  }
+
   func generate(_ draft: Bool) {
     detail.busy = true
     board.execute {
@@ -217,11 +302,7 @@ struct FocusMail: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
-        Picker("Focus", selection: $bucket) {
-          Text("Needs you").tag("needs")
-          Text("FYI").tag("fyi")
-          Text("Handled").tag("handled")
-        }.pickerStyle(.segmented)
+        MailPriorities(bucket: $bucket, includeHandled: true)
         if bucket == "handled" {
           ForEach(board.snapshot["handled"].list, id: \.id) { group in
             BoardCard(group.title, "checkmark.circle") {
@@ -403,7 +484,7 @@ struct ImportedMail: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
         if current == .null {
-          TextField("Search conversations", text: $q).textFieldStyle(.roundedBorder)
+          BoardSearch("Search conversations", text: $q)
           HStack {
             Picker("Status", selection: $status) {
               Text("All").tag("")

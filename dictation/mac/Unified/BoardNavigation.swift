@@ -31,20 +31,53 @@ private enum NavigationItem: Hashable {
   case ask
 }
 
-private struct TabBounds: PreferenceKey {
-  static let defaultValue: [NavigationItem: Anchor<CGRect>] = [:]
+private struct TabBounds<Item: Hashable>: PreferenceKey {
+  static var defaultValue: [Item: Anchor<CGRect>] { [:] }
   static func reduce(
-    value: inout [NavigationItem: Anchor<CGRect>], nextValue: () -> [NavigationItem: Anchor<CGRect>]
+    value: inout [Item: Anchor<CGRect>], nextValue: () -> [Item: Anchor<CGRect>]
   ) {
     value.merge(nextValue()) { _, new in new }
+  }
+}
+
+extension View {
+  func selectionTab<Item: Hashable>(_ item: Item, active: Bool) -> some View {
+    accessibilityAddTraits(active ? .isSelected : [])
+      .anchorPreference(key: TabBounds<Item>.self, value: .bounds) { [item: $0] }
+  }
+
+  func slidingSelection<Item: Hashable>(_ current: Item) -> some View {
+    modifier(SlidingSelection(current: current))
+  }
+}
+
+private struct SlidingSelection<Item: Hashable>: ViewModifier {
+  let current: Item
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  func body(content: Content) -> some View {
+    content.backgroundPreferenceValue(TabBounds<Item>.self) { bounds in
+      GeometryReader { proxy in
+        if let anchor = bounds[current] {
+          let frame = proxy[anchor]
+          Capsule().fill(.white.opacity(contrast == .increased ? 0.25 : 0.13))
+            .overlay { Capsule().strokeBorder(.white.opacity(0.055)) }
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
+            .animation(
+              reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0), value: current
+            )
+            .accessibilityHidden(true)
+        }
+      }.allowsHitTesting(false)
+    }
   }
 }
 
 struct BoardNavigation: View {
   let board: NativeBoard
   var windowWidth: CGFloat
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.colorSchemeContrast) private var contrast
   private var compact: Bool { windowWidth < 630 }
   private var split: Bool { board.canSplitAsk(width: windowWidth) }
   private var current: NavigationItem {
@@ -85,21 +118,7 @@ struct BoardNavigation: View {
         .keyboardShortcut("j").help("Ask  ⌘J")
       }
       .font(.system(size: 13, weight: .medium))
-      .backgroundPreferenceValue(TabBounds.self) { bounds in
-        GeometryReader { proxy in
-          if let anchor = bounds[current] {
-            let frame = proxy[anchor]
-            Capsule().fill(.white.opacity(contrast == .increased ? 0.25 : 0.13))
-              .overlay { Capsule().strokeBorder(.white.opacity(0.055)) }
-              .frame(width: frame.width, height: frame.height)
-              .offset(x: frame.minX, y: frame.minY)
-              .animation(
-                reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0), value: current
-              )
-              .accessibilityHidden(true)
-          }
-        }.allowsHitTesting(false)
-      }
+      .slidingSelection(current)
     }
   }
 
@@ -115,7 +134,55 @@ struct BoardNavigation: View {
     }
     .buttonStyle(ToolButtonStyle(inset: compact ? 9 : 12, active: selected))
     .accessibilityLabel(title)
-    .accessibilityAddTraits(selected ? .isSelected : [])
-    .anchorPreference(key: TabBounds.self, value: .bounds) { [item: $0] }
+    .selectionTab(item, active: selected)
+  }
+}
+
+struct BoardSearch<Accessory: View>: View {
+  let title: String
+  @Binding var query: String
+  @Binding var focusRequested: Bool
+  let clear: () -> Void
+  let accessory: () -> Accessory
+  @FocusState private var searching: Bool
+
+  init(
+    _ title: String, text: Binding<String>, focus: Binding<Bool> = .constant(false),
+    onClear: @escaping () -> Void = {},
+    @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() }
+  ) {
+    self.title = title
+    _query = text
+    _focusRequested = focus
+    clear = onClear
+    self.accessory = accessory
+  }
+
+  var body: some View {
+    HStack(spacing: 7) {
+      Button("Find", systemImage: "magnifyingglass") { searching = true }
+        .keyboardShortcut("f").labelStyle(.iconOnly).buttonStyle(.plain)
+        .foregroundStyle(.secondary).help("Find  ⌘F")
+      TextField(title, text: $query).focused($searching).textFieldStyle(.plain)
+      if !query.isEmpty {
+        Button("Clear", systemImage: "xmark.circle.fill") {
+          query = ""
+          searching = true
+          clear()
+        }.buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.secondary)
+      }
+      accessory()
+    }.padding(.leading, 12).padding(.trailing, Accessory.self == EmptyView.self ? 12 : 5)
+      .frame(height: 34)
+      .background(.white.opacity(0.075), in: Capsule())
+      .overlay {
+        Capsule().strokeBorder(.white.opacity(searching ? 0.35 : 0.045)).allowsHitTesting(false)
+      }
+      .onChange(of: focusRequested, initial: true) {
+        if focusRequested {
+          searching = true
+          focusRequested = false
+        }
+      }
   }
 }

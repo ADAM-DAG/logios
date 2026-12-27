@@ -148,7 +148,7 @@ final class MailStore {
   var draft: Payload?
   var groupEditor = false
   var automation = false
-  var searchFocus = 0
+  var searchFocus = false
   var historyEdits = [String: String]()
   var boxes: [Payload] { workspace["boxes"].list }
   var groups: [Payload] { workspace["groups"].list }

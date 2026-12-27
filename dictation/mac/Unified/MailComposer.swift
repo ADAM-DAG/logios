@@ -211,6 +211,8 @@ struct MailComposer: View {
   @State private var editor = DraftTextView()
   @State private var link = ""
   @State private var addingLink = false
+  @State private var showCopies = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var instruction = ""
   @State private var busy = false
   @State private var error = ""
@@ -220,17 +222,30 @@ struct MailComposer: View {
     self.store = store
     _draft = State(initialValue: initial)
     _saved = State(initialValue: initial)
+    _showCopies = State(initialValue: !initial["cc"].text.isEmpty || !initial["bcc"].text.isEmpty)
   }
   private func binding(_ key: String) -> Binding<String> {
-    Binding(get: { draft[key].text }, set: { draft[key] = .string($0) })
+    Binding(
+      get: { draft[key].text },
+      set: { value in
+        let line =
+          key == "subject" ? value.components(separatedBy: .newlines).joined(separator: " ") : value
+        draft[key] = .string(line)
+      })
   }
+  private var hasCopies: Bool { !draft["cc"].text.isEmpty || !draft["bcc"].text.isEmpty }
+  private var fields: [String] {
+    showCopies || hasCopies ? ["to", "cc", "bcc", "subject"] : ["to", "subject"]
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(draft["kind"] == "reply" ? "Reply" : "New message").font(.title2.bold())
+        Text(draft["kind"] == "reply" ? "Reply" : "New message").font(
+          .system(size: 19, weight: .semibold))
         Spacer()
         Text(store.board?.name ?? "").foregroundStyle(.secondary)
-        Button("Close") {
+        Button("Close", systemImage: "xmark") {
           if draft == saved && editor.string == DraftDocument.decode(saved).string
             && editor.undoManager?.canUndo != true
             || confirmAction(
@@ -238,26 +253,46 @@ struct MailComposer: View {
           {
             dismiss()
           }
-        }.keyboardShortcut(.cancelAction)
+        }.labelStyle(.iconOnly).buttonStyle(ToolButtonStyle())
+          .keyboardShortcut(.cancelAction).help("Close  Esc")
       }
-      Picker("From", selection: binding("account")) {
-        ForEach(store.boxes, id: \.id) {
-          Text($0["user"].text + ($0["sending"].flag ? "" : " · Drafts only")).tag($0.id)
-        }
-      }.disabled(!draft.id.isEmpty || draft["kind"] == "reply")
-      Grid(alignment: .leading) {
-        ForEach(["to", "cc", "bcc", "subject"], id: \.self) { key in
-          GridRow {
-            Text(key.capitalized).foregroundStyle(.secondary)
-            if key == "to" {
-              TextField("To", text: binding(key)).focused($recipient)
-            } else {
-              TextField(key.capitalized, text: binding(key))
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 8) {
+          fieldLabel("From")
+          Picker("From", selection: binding("account")) {
+            ForEach(store.boxes, id: \.id) {
+              Text($0["user"].text + ($0["sending"].flag ? "" : " · Drafts only")).tag($0.id)
             }
-          }
+          }.labelsHidden().disabled(!draft.id.isEmpty || draft["kind"] == "reply")
+            .buttonStyle(.plain)
+        }.frame(height: 34)
+        ForEach(fields, id: \.self) { key in
+          Divider()
+          HStack(spacing: 8) {
+            fieldLabel(key.capitalized)
+            if key == "to" {
+              TextField("Recipients", text: binding(key)).focused($recipient).accessibilityLabel(
+                "To")
+              if !hasCopies {
+                Button(showCopies ? "Hide Cc & Bcc" : "Cc & Bcc") {
+                  withAnimation(reduceMotion ? nil : .snappy(duration: 0.21, extraBounce: 0)) {
+                    showCopies.toggle()
+                  }
+                }.buttonStyle(ToolButtonStyle(inset: 7)).font(.callout)
+              }
+            } else if key == "subject" {
+              TextField("Add a subject", text: binding(key), axis: .vertical)
+                .lineLimit(1...3).padding(.vertical, 7).accessibilityLabel("Subject")
+            } else {
+              TextField("Recipients", text: binding(key))
+                .accessibilityLabel(key.capitalized)
+            }
+          }.frame(minHeight: 34)
         }
-      }
-      HStack(spacing: 12) {
+      }.textFieldStyle(.plain).padding(.horizontal, 14).padding(.vertical, 4)
+        .background(
+          .white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+      HStack(spacing: 3) {
         ForEach(
           [
             ("bold", "bold"), ("italic", "italic"), ("underline", "underline"),
@@ -276,7 +311,7 @@ struct MailComposer: View {
           panel.allowsMultipleSelection = true
           if panel.runModal() == .OK { attach(panel.urls) }
         }.help("Attach files")
-      }.buttonStyle(.borderless).labelStyle(.iconOnly)
+      }.buttonStyle(ToolButtonStyle()).labelStyle(.iconOnly)
       if addingLink {
         HStack {
           TextField("https://", text: $link)
@@ -295,7 +330,7 @@ struct MailComposer: View {
         }
       }
       DraftEditor(editor: editor, attach: attach).frame(minHeight: 120).clipShape(
-        RoundedRectangle(cornerRadius: 8))
+        RoundedRectangle(cornerRadius: 14, style: .continuous))
       if !draft["files"].list.isEmpty {
         ScrollView(.horizontal) {
           HStack {
@@ -311,8 +346,10 @@ struct MailComposer: View {
       }
       if draft["replyTo"] != .null || !draft.id.isEmpty {
         HStack {
-          TextField("Instructions for the mail model", text: $instruction)
-          Button("Suggest text") { suggest() }
+          TextField("Instructions for the mail model", text: $instruction).textFieldStyle(.plain)
+            .padding(.horizontal, 12).frame(height: 30).background(
+              .white.opacity(0.05), in: Capsule())
+          Button("Suggest text") { suggest() }.boardAction()
         }
       }
       if !error.isEmpty { Text(error).foregroundStyle(.orange).lineLimit(4) }
@@ -320,8 +357,9 @@ struct MailComposer: View {
         if !saved.id.isEmpty { Button("Discard…", role: .destructive) { finish("discard") } }
         if busy { ProgressView().controlSize(.small) }
         Spacer()
-        Button("Save draft") { finish("save") }.keyboardShortcut("s")
+        Button("Save draft") { finish("save") }.keyboardShortcut("s").boardAction()
         Button("Review & send…") { finish("send") }.buttonStyle(.borderedProminent)
+          .buttonBorderShape(.capsule).controlSize(.large)
           .disabled(!store.boxes.contains { $0.id == draft["account"].text && $0["sending"].flag })
       }
     }.padding(20).frame(minWidth: 480, idealWidth: 630, minHeight: 455, idealHeight: 570)
@@ -336,6 +374,10 @@ struct MailComposer: View {
         recipient = draft["to"].text.isEmpty
       }
   }
+  private func fieldLabel(_ name: String) -> some View {
+    Text(name).foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+  }
+
   private func attach(_ urls: [URL]) {
     guard !busy else { return }
     let prior = draft["files"].list

@@ -398,6 +398,28 @@ extension MacTest {
     try await capture(window, "mail-compact")
     store.select(1)
     try await capture(window, "reader-compact")
+    if ProcessInfo.processInfo.environment["TUTORIAL_SHOTS"] != nil {
+      let example = store.rows[1].item.with([
+        "address": "alexandra.from.the.long.address.for.design.reviews@example.invalid",
+        "from": "Alexandra Chen and the archive working group",
+        "mailbox": "a.very.long.mailbox.for.the.whole.design.studio@example.invalid",
+        "subject": "A longer subject for the design review and the new shared project archive",
+        "cc": "other@example.invalid, team@example.invalid",
+        "bcc": "archive@example.invalid",
+      ])
+      let detail = ReaderState()
+      detail.expanded = true
+      try await dialog(
+        MessageReader(
+          row: MailEntry(example), store: store, board: fixture, compact: true, detail: detail),
+        "mail-details", size: NSSize(width: 370, height: 620))
+      try await dialog(
+        MailComposer(store: store, initial: example), "compose-copies",
+        size: NSSize(width: 500, height: 580))
+      store.reading = false
+      window.setContentSize(NSSize(width: 720, height: 620))
+      try await capture(window, "mail-split")
+    }
     window.setContentSize(NSSize(width: 1100, height: 790))
     precondition(fixture.error.isEmpty)
     print(

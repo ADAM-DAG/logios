@@ -232,7 +232,7 @@ struct AskView: View {
                 if !turn.photos.isEmpty { AskThumbnails(photos: turn.photos) }
                 if !turn.text.isEmpty {
                   Text(turn.text).textSelection(.enabled).padding(12).background(
-                    .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                    .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 }
               }.frame(maxWidth: .infinity, alignment: .trailing)
               if !turn.answer.isEmpty {
