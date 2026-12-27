@@ -176,6 +176,7 @@ private struct Composer: View {
     /// dictation after the field is cleared, which put the message back in it.
     @State private var sent: (text: String, at: Date)?
     @State private var dictation = Dictation()
+    @Environment(\.scenePhase) private var phase
     @State private var picking = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var shooting = false
@@ -297,6 +298,8 @@ private struct Composer: View {
             .ignoresSafeArea()
         }
         .onDisappear { dictation.stop() }
+        .onChange(of: phase) { _, value in if value == .background { dictation.stop() } }
+        .onChange(of: store.chatThread.id) { _, _ in dictation.stop() }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .padding(.top, 6)
@@ -317,14 +320,18 @@ private struct Composer: View {
             store.chatAttachments = []
         } else {
             let base = store.chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            let thread = store.chatThread.id
             Task {
+                guard store.chatThread.id == thread, store.tab == .hermes else { return }
                 let failure = await dictation.start(onText: { spoken in
+                    guard store.chatThread.id == thread, store.tab == .hermes else { return }
                     store.chatDraft = base.isEmpty ? spoken : base + " " + spoken
                 }, onSilentFail: {
                     store.show("Dictation stopped before it heard anything. Try again.")
                 })
                 switch failure {
                 case .denied: store.show("Allow the microphone and speech recognition for Logios in Settings.")
+                case .needsLocalRecognition: store.show("On-device dictation isn’t available for this language.")
                 case .unavailable: store.show("Dictation isn't available right now.")
                 case nil: break
                 }

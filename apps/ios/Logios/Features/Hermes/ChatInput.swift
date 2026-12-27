@@ -106,48 +106,60 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 // MARK: - Voice
 
-/// Speech to text into the composer, live as he talks. On the phone when it can be.
+/// Speech stays on the iPhone. The composer only sends text after the user taps Send.
 @MainActor @Observable
 final class Dictation {
     private(set) var recording = false
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
-    /// Bumped on every start and stop, so late results from a finished session are dropped.
-    @ObservationIgnored private var session = 0
+    /// Also covers permission prompts. Closing the composer invalidates a pending start.
+    @ObservationIgnored private var session: UUID?
     @ObservationIgnored private var heard = false
 
-    enum Failure { case denied, unavailable }
+    enum Failure { case denied, unavailable, needsLocalRecognition }
 
     /// Starts listening. `onText` gets the whole transcript so far each time it changes;
     /// `onSilentFail` runs when recognition gave up before hearing anything.
     func start(onText: @escaping @MainActor (String) -> Void, onSilentFail: @escaping @MainActor () -> Void = {}) async -> Failure? {
-        guard !recording else { return nil }
-        guard await Self.authorize() else { return .denied }
-        guard let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(), recognizer.isAvailable else { return .unavailable }
+        guard session == nil, !Task.isCancelled else { return nil }
+        let current = UUID()
+        session = current
+        defer { if !recording && session == current { session = nil } }
+        let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+        }
+        guard session == current, !Task.isCancelled else { return nil }
+        guard speech else { return .denied }
+        guard let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(),
+              recognizer.supportsOnDeviceRecognition else { return .needsLocalRecognition }
+        let microphone = await AVAudioApplication.requestRecordPermission()
+        guard session == current, !Task.isCancelled, UIApplication.shared.applicationState != .background else { return nil }
+        guard microphone else { return .denied }
+        guard recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { return .unavailable }
 
         let audio = AVAudioSession.sharedInstance()
         do {
-            try audio.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try audio.setActive(true, options: .notifyOthersOnDeactivation)
+            try audio.setCategory(.record, mode: .measurement)
+            try audio.setActive(true)
         } catch { return .unavailable }
+        defer { if !recording { try? audio.setActive(false, options: .notifyOthersOnDeactivation) } }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
-        // On the phone when it can; Apple's servers when the on-device model isn't there.
-        request.requiresOnDeviceRecognition = false
+        request.requiresOnDeviceRecognition = true
 
         let input = engine.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0), block: Self.tap(request))
+        let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else { return .unavailable }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(request))
         engine.prepare()
         do { try engine.start() } catch {
             input.removeTap(onBus: 0)
             return .unavailable
         }
 
-        session += 1
-        let current = session
         self.request = request
         heard = false
         task = recognizer.recognitionTask(with: request, resultHandler: Self.results { [weak self] text, ended in
@@ -165,7 +177,7 @@ final class Dictation {
     }
 
     func stop() {
-        session += 1
+        session = nil
         guard recording else { return }
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
@@ -186,11 +198,4 @@ final class Dictation {
         { result, error in deliver(result?.bestTranscription.formattedString, result?.isFinal == true || error != nil) }
     }
 
-    nonisolated private static func authorize() async -> Bool {
-        let speech = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
-        }
-        guard speech else { return false }
-        return await AVAudioApplication.requestRecordPermission()
-    }
 }
