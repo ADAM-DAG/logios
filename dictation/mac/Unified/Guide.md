@@ -19,8 +19,10 @@ Use ⌘W to close the dashboard, click Logios in the Dock to reopen it, or use �
 
 ### Set up with AI
 
+Already connected? Open **Ask → Set up Logios with AI**, or type a request and choose **Use this for setup** before sending it. You can also type `/setup Set up Gmail` and press Return. Use the dashboard that should store the connection. For Hermes on Linux, open the server dashboard first.
+
 1. Choose **ChatGPT → Use ChatGPT on this Mac → Continue with ChatGPT** and approve in your browser. For [ChatGPT on Linux](#use-chatgpt-on-linux), choose **Use ChatGPT on a server**. For **Hermes** or **Ollama**, choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing**. Use only a trusted Hermes profile with tools disabled.
-2. Pick a setup model and choose **Choose tools**. You can also describe a goal and choose **Suggest setup**. Review the draft, then continue. No goal is required.
+2. Pick a setup model, describe what you want and choose **Create setup plan**. For example, try “Set up Gmail for summaries and track my GitHub pull requests”. Open each step to check the details, sign in privately and save. Select **Mail summaries and drafts** only if you want to send mail text to the provider when you ask for help. Choose **Review and edit** for installations. You can also skip the goal and choose tools yourself.
 3. Pick your services, choose **Review setup**, and check the machine for each install. Use **Add instructions** for preferences such as “I already run Gitea”. Choose **Ask ChatGPT to set up** or the corresponding button for your provider.
 4. Review the plan. Logios can fill empty chat and mail defaults on this Mac. Mail is opt-in. Choose **Approve and set up** and confirm the checks and installation on each machine. Existing installations are left alone. If a check fails, review the machine and retry.
 5. Under **Needs your input**, enter private sign-ins or complete device permissions. **Open in Logios** opens a running Docker dashboard so you can claim accounts there. The Mac and Docker dashboards keep separate settings.

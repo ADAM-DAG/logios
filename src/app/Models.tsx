@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { ArrowDownToLine, MessageCircle } from "lucide-react";
 import { Button } from "@/ui";
-import { macApp } from "@/lib/services";
+import { macApp, setupWithAI } from "@/lib/services";
 import { ChatGPTPlan, PlanUsage, type PlanAccount } from "./ChatGPTPlan";
 
 const tasks = {
@@ -138,6 +138,12 @@ export function Models({
   );
   return (
     <>
+      {!focus &&
+        ai.models.some((m) => !(ai.needsStarter && m.id === "hermes")) && (
+          <Button size="md" onClick={() => setupWithAI({ model: routes.chat })}>
+            Set up services with AI
+          </Button>
+        )}
       {(!preferred || provider === "hermes") &&
         ai.needsStarter &&
         ai.starterTag && (

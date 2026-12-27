@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
 import { useStore } from "@/lib/store";
+import { setupWithAI } from "@/lib/services";
 import { livePrompts, prompts } from "./bus";
 import { send as sendOrQueue } from "./send";
 
@@ -33,11 +34,10 @@ const COMMANDS: SlashCommand[] = [
 ];
 
 /** Live mode: real prompts for the real agent instead of the canned commands. */
-const LIVE_COMMANDS: SlashCommand[] = livePrompts.map((p) => ({
-  name: p.name,
-  label: p.text,
-  text: p.text,
-}));
+const LIVE_COMMANDS: SlashCommand[] = [
+  { name: "setup", label: "Set up Logios with AI", text: "/setup" },
+  ...livePrompts.map((p) => ({ name: p.name, label: p.text, text: p.text })),
+];
 
 const LINE = 20;
 const MAX_LINES = 6;
@@ -121,7 +121,16 @@ export const Composer = forwardRef<
     if (!value.startsWith("/")) setMenuDismissed(false);
   }, [slash?.[1], value.startsWith("/")]);
 
+  const setup = (text: string) =>
+    setupWithAI({
+      model: useStore.getState().model,
+      goal: text.trim().replace(/^\/setup(?:\s+|$)/i, ""),
+    });
   const send = (text = value) => {
+    if (live && connected && !image && /^\/setup(?:\s|$)/i.test(text.trim())) {
+      setup(text);
+      return;
+    }
     if (missingModel) {
       useStore.getState().toast("Choose a model in AI defaults before sending.");
       return;
@@ -192,6 +201,11 @@ export const Composer = forwardRef<
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
+      {live && connected && !image && (
+        <button type="button" className="mb-2 rounded-lg bg-card border border-line px-3 py-1.5 text-sm text-t1 hover:bg-card-hover" onClick={() => setup(value)}>
+          {value.trim() ? "Use this for setup" : "Set up Logios with AI"}
+        </button>
+      )}
       {image && (
         <p className="text-xs text-t2 mb-2">
           {photoModel ? "Photo · " + photoModel.label : "Choose a photo model in AI defaults."}

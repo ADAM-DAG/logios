@@ -7,15 +7,25 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { page } from "@/lib/motion";
+import { macApp } from "@/lib/services";
+import { SetupActions, type SetupEditor } from "./SetupActions";
 import { Button, Card } from "@/ui";
 import { SetupProviders, setupModels } from "./SetupProviders";
 import { ServerInstall } from "./ServerInstall";
 import { ChatGPTPlan } from "./ChatGPTPlan";
 import type { AI } from "./Models";
-import { prepare, suggestedPlan, type Plan, type Tool } from "./agentPlan";
+import {
+  prepare,
+  privateDraft,
+  hasSetupSecret,
+  suggestedPlan,
+  type Plan,
+  type Tool,
+} from "./agentPlan";
 import { AgentAdvice } from "./SetupBrief";
 
 const samples = [
+  "Set up Gmail",
   "Two inboxes with AI summaries",
   "Chat and dictation",
   "Track tasks and pull requests",
@@ -24,6 +34,10 @@ const samples = [
 export function SetupAssistant({
   ai,
   initialProvider,
+  initialGoal,
+  initialModel,
+  editor,
+  done,
   reviewing,
   useModel,
   catalog,
@@ -38,6 +52,10 @@ export function SetupAssistant({
 }: {
   ai: AI;
   initialProvider: string;
+  initialGoal?: string;
+  initialModel?: string;
+  editor: SetupEditor;
+  done: () => void;
   reviewing: boolean;
   useModel: (id: string) => void;
   catalog: Tool[];
@@ -51,8 +69,8 @@ export function SetupAssistant({
   apply: (id: string, chat: boolean, mail: boolean) => Promise<void>;
 }) {
   const [provider, pick] = useState(initialProvider);
-  const [model, select] = useState("");
-  const [goal, edit] = useState("");
+  const [model, select] = useState(initialModel ?? "");
+  const [goal, edit] = useState(initialGoal ?? "");
   const [confirmed, confirm] = useState(false);
   const [issue, warn] = useState("");
   const [busy, wait] = useState(false);
@@ -90,6 +108,12 @@ export function SetupAssistant({
   }
   async function ask() {
     if (!selected || !ready || busy) return;
+    if (hasSetupSecret(goal)) {
+      warn(
+        "Remove credentials from your request. Enter them only in the private connection form.",
+      );
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     wait(true);
@@ -102,8 +126,16 @@ export function SetupAssistant({
         selected.id,
         controller.signal,
       );
-      if (!controller.signal.aborted)
-        preview(suggestedPlan(plan, catalog, features, selected.id));
+      if (!controller.signal.aborted) {
+        const next = suggestedPlan(plan, catalog, features, selected.id);
+        if (!macApp) {
+          delete next.choices.writing;
+          if (next.choices.speech) next.choices.speech = "existing";
+        }
+        if (!prepare(next, catalog).selected.length)
+          throw Error("No matching services here. Try a different goal.");
+        preview(privateDraft(next, goal));
+      }
     } catch (e) {
       if (!controller.signal.aborted)
         warn(
@@ -201,19 +233,13 @@ export function SetupAssistant({
                       <h2 className="text-xl font-medium tracking-tight">
                         Your draft setup
                       </h2>
-                      <Card flush className="divide-y divide-line">
-                        {prepare(draft, catalog).selected.map((t) => (
-                          <div
-                            key={t.id}
-                            className="px-4 py-3 flex justify-between gap-2 flex-wrap"
-                          >
-                            <span>{t.name}</span>
-                            <span className="text-t2 text-sm">
-                              {t.method.label}
-                            </span>
-                          </div>
-                        ))}
-                      </Card>
+                      <SetupActions
+                        draft={draft}
+                        catalog={catalog}
+                        editor={editor}
+                        ai={ai}
+                        busy={busy}
+                      />
                       {(offerChat || offerMail) && selected && (
                         <fieldset
                           disabled={busy}
@@ -265,9 +291,13 @@ export function SetupAssistant({
                           disabled={busy}
                           onClick={approve}
                         >
-                          {chat || mail
-                            ? "Save AI defaults and review"
-                            : "Review and edit"}{" "}
+                          {macApp
+                            ? chat || mail
+                              ? "Save AI defaults and review"
+                              : "Review and edit"
+                            : chat || mail
+                              ? "Save AI defaults"
+                              : "Done"}{" "}
                           <ArrowRight size={15} />
                         </Button>
                         <Button
@@ -281,6 +311,11 @@ export function SetupAssistant({
                         >
                           Revise goal
                         </Button>
+                        {macApp && !chat && !mail && (
+                          <Button size="md" variant="ghost" onClick={done}>
+                            Done
+                          </Button>
+                        )}
                       </div>
                     </>
                   ) : !models.length ? (
@@ -299,18 +334,22 @@ export function SetupAssistant({
                             }
                           >
                             <ChatGPTPlan
-                              setup
+                              setup={macApp}
                               account={ai.plan}
                               refresh={refresh}
                             />
-                            <div className="border-t border-line" />
-                            <ServerInstall
-                              name="ChatGPT"
-                              chatGPT
-                              host={plan.server ? plan.host : ""}
-                              disabled={busy}
-                              existing={() => pick("hermes")}
-                            />
+                            {macApp && (
+                              <>
+                                <div className="border-t border-line" />
+                                <ServerInstall
+                                  name="ChatGPT"
+                                  chatGPT
+                                  host={plan.server ? plan.host : ""}
+                                  disabled={busy}
+                                  existing={() => pick("hermes")}
+                                />
+                              </>
+                            )}
                           </div>
                         </Card>
                       ) : (
@@ -349,7 +388,7 @@ export function SetupAssistant({
                           ))}
                         </select>
                       </label>
-                      {provider === "chatgpt" && (
+                      {macApp && provider === "chatgpt" && (
                         <ServerInstall
                           name="ChatGPT"
                           chatGPT
@@ -371,26 +410,8 @@ export function SetupAssistant({
                           with tools can take actions.
                         </label>
                       )}
-                      <Button
-                        size="md"
-                        className="h-11"
-                        variant="solid"
-                        disabled={
-                          !selected ||
-                          busy ||
-                          (provider === "hermes" && !confirmed)
-                        }
-                        onClick={() => selected && useModel(selected.id)}
-                      >
-                        {reviewing ? "Continue to setup" : "Choose tools"}{" "}
-                        <ArrowRight size={16} />
-                      </Button>
-                      <p className="text-sm text-t2">
-                        Pick the services you want. Your assistant can plan the
-                        installation and Logios will run the steps you approve.
-                      </p>
-                      <label className="grid gap-2 text-base font-medium mt-2 border-t border-line pt-4">
-                        Or describe what you need
+                      <label className="grid gap-2 text-base font-medium">
+                        What should I set up?
                         <textarea
                           rows={3}
                           maxLength={600}
@@ -398,24 +419,27 @@ export function SetupAssistant({
                           value={goal}
                           onChange={(e) => edit(e.target.value)}
                           className="min-w-0 w-full bg-card border border-line-2 rounded-xl text-base p-3 font-normal"
-                          placeholder="Describe your goals. Leave out keys, addresses and private details."
+                          placeholder="Set up Gmail, draft replies and track my GitHub pull requests…"
                         />
                       </label>
                       <div className="flex gap-2 flex-wrap">
-                        {samples.map((s) => (
-                          <Button
-                            disabled={busy}
-                            className="whitespace-normal h-auto py-2"
-                            key={s}
-                            onClick={() => edit(s)}
-                          >
-                            {s}
-                          </Button>
-                        ))}
+                        {samples
+                          .filter((s) => macApp || !s.includes("dictation"))
+                          .map((s) => (
+                            <Button
+                              disabled={busy}
+                              className="whitespace-normal h-auto py-2"
+                              key={s}
+                              onClick={() => edit(s)}
+                            >
+                              {s}
+                            </Button>
+                          ))}
                       </div>
                       <p className="text-sm text-t2">
-                        Sends your goal and a list of Logios features to this
-                        model. Provider fees or plan limits may apply.
+                        Only your request and the Logios feature list go to this
+                        model. Leave out passwords, keys and private details.
+                        Review changes before saving.
                       </p>
                       {issue && (
                         <p role="alert" className="text-sm text-warn">
@@ -425,17 +449,40 @@ export function SetupAssistant({
                       <Button
                         size="md"
                         className="h-11"
+                        variant="solid"
                         disabled={!ready || busy}
                         onClick={ask}
                       >
-                        {busy ? "Asking model…" : "Suggest setup"}
+                        {busy ? "Preparing setup…" : "Create setup plan"}
                         <ArrowRight size={16} />
                       </Button>
+                      {macApp && (
+                        <>
+                          <Button
+                            size="md"
+                            className="h-11"
+                            variant="soft"
+                            disabled={
+                              !selected ||
+                              busy ||
+                              (provider === "hermes" && !confirmed)
+                            }
+                            onClick={() => selected && useModel(selected.id)}
+                          >
+                            {reviewing ? "Continue to setup" : "Choose tools"}{" "}
+                            <ArrowRight size={16} />
+                          </Button>
+                          <p className="text-sm text-t2">
+                            Or pick services yourself and ask your model to plan
+                            the setup.
+                          </p>
+                        </>
+                      )}
                     </>
                   )}
                 </motion.div>
               )}
-              <AgentAdvice />
+              {macApp && <AgentAdvice />}
             </div>
           </motion.section>
         </div>

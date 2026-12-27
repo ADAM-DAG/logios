@@ -17,6 +17,9 @@ export type Plan = {
   host: string;
   starter: boolean;
   hermesProvider?: string;
+  inboxUser?: string;
+  githubRepo?: string;
+  inboxPreset?: "gmail" | "icloud" | "fastmail";
 };
 export const emptyPlan: Plan = {
   choices: {},
@@ -283,6 +286,11 @@ export function chooseTool(
     }
   }
   const next = { ...plan, choices };
+  if (!value && id === "mail") {
+    delete next.inboxPreset;
+    delete next.inboxUser;
+  }
+  if (!value && id === "github") delete next.githubRepo;
   if (!prepare(next, catalog).ai) next.starter = false;
   return next;
 }
@@ -441,6 +449,9 @@ export function suggestedPlan(
   const provider = model.split(":")[0];
   const route = provider === "local" ? "ollama" : provider;
   const choices = { ...plan.choices };
+  const inboxes = (["gmail", "icloud", "fastmail"] as const).filter((key) =>
+    features.includes(key + "-inbox"),
+  );
   for (const feature of features) {
     const id =
       feature === "chat"
@@ -451,7 +462,8 @@ export function suggestedPlan(
             ? "writing"
             : feature === "dictation"
               ? "speech"
-              : feature === "inbox"
+              : feature === "inbox" ||
+                  inboxes.some((key) => feature === key + "-inbox")
                 ? "mail"
                 : feature;
     const tool = catalog.find((t) => t.id === id);
@@ -464,7 +476,57 @@ export function suggestedPlan(
       choices[id] = initialMethod(plan, tool);
     }
   }
-  return { ...plan, choices };
+  return {
+    ...plan,
+    choices,
+    ...(inboxes.length === 1 ? { inboxPreset: inboxes[0] } : {}),
+  };
+}
+
+// Personal values stay in the local draft. Never turn model output into a
+// credential destination, an arbitrary service URL or a repository name.
+const emailAddress = /[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/gi;
+const githubSlug =
+  /\b(?:https?:\/\/github\.com\/|github\s+)([a-z0-9-]+\/[\w.-]+)/gi;
+const domains: Record<string, Plan["inboxPreset"]> = {
+  "gmail.com": "gmail",
+  "googlemail.com": "gmail",
+  "icloud.com": "icloud",
+  "me.com": "icloud",
+  "fastmail.com": "fastmail",
+};
+
+export function setupGoal(goal: string) {
+  return goal
+    .replace(
+      emailAddress,
+      (_, domain: string) => domains[domain.toLowerCase()] ?? "my inbox",
+    )
+    .replace(githubSlug, "GitHub repository");
+}
+export function privateDraft(plan: Plan, goal: string) {
+  const next = { ...plan };
+  const addresses = Array.from(goal.matchAll(emailAddress));
+  if ((plan.choices.mail || plan.choices.email) && addresses.length === 1) {
+    const [user, domain] = addresses[0];
+    next.inboxUser = user;
+    next.inboxPreset = domains[domain.toLowerCase()] ?? next.inboxPreset;
+  }
+  if (plan.choices.mail && !next.inboxPreset && !addresses.length) {
+    const named = (["gmail", "icloud", "fastmail"] as const).filter((key) =>
+      new RegExp("\\b" + key + "\\b", "i").test(goal),
+    );
+    if (named.length === 1) next.inboxPreset = named[0];
+  }
+  const repos = Array.from(goal.matchAll(githubSlug));
+  if (plan.choices.github && repos.length === 1)
+    next.githubRepo = repos[0][1].replace(/\.$/, "");
+  return next;
+}
+export function hasSetupSecret(text: string) {
+  return /\b(password|passcode|secret|api[ _-]?key|token)\s*(?:[:=]|is\s+)|\b(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]{10,}/i.test(
+    text,
+  );
 }
 
 // Setup sends just these public tool IDs and modes. The model never chooses

@@ -13,6 +13,7 @@ export type Mailbox = {
 
 const providers = [
   {
+    id: "gmail",
     name: "Gmail",
     host: "imap.gmail.com",
     smtp: "smtp.gmail.com",
@@ -20,6 +21,7 @@ const providers = [
     url: "https://support.google.com/accounts/answer/185833",
   },
   {
+    id: "icloud",
     name: "iCloud Mail",
     host: "imap.mail.me.com",
     smtp: "",
@@ -27,6 +29,7 @@ const providers = [
     url: "https://support.apple.com/en-us/102525",
   },
   {
+    id: "fastmail",
     name: "Fastmail",
     host: "imap.fastmail.com",
     smtp: "smtp.fastmail.com",
@@ -39,15 +42,26 @@ const field =
 const caption = "grid min-w-0 gap-1.5 text-sm text-t2";
 
 type Props = {
+  preset?: string;
+  initialUser?: string;
+  assist?: () => void;
   replies?: boolean;
   boxes: Mailbox[];
   change: (path: string, body: object, method: string) => Promise<unknown>;
   refresh: () => Promise<void>;
 };
 
-export function MailboxSettings({ boxes, change, refresh, replies }: Props) {
+export function MailboxSettings({
+  boxes,
+  change,
+  refresh,
+  replies,
+  preset,
+  initialUser,
+  assist,
+}: Props) {
   const [form, setForm] = useState<"new" | Mailbox | null>(() =>
-    boxes.length ? null : "new",
+    boxes.length && (!preset || boxes.length >= 20) ? null : "new",
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,6 +95,11 @@ export function MailboxSettings({ boxes, change, refresh, replies }: Props) {
   }
   return (
     <div className="grid gap-4 px-4 pb-5">
+      {assist && (
+        <Button className="justify-self-start" onClick={assist}>
+          Set up mail with AI
+        </Button>
+      )}
       {boxes.length > 0 && (
         <div className="divide-y divide-line border-y border-line">
           {boxes.map((box) => (
@@ -137,6 +156,12 @@ export function MailboxSettings({ boxes, change, refresh, replies }: Props) {
       )}
       {form ? (
         <InboxForm
+          initialHost={
+            form === "new"
+              ? providers.find((p) => p.id === preset)?.host
+              : undefined
+          }
+          initialUser={form === "new" ? initialUser : undefined}
           replies={replies && form === "new"}
           boxes={boxes}
           editing={form === "new" ? undefined : form}
@@ -177,6 +202,8 @@ export function MailboxSettings({ boxes, change, refresh, replies }: Props) {
 }
 
 function InboxForm({
+  initialHost,
+  initialUser,
   replies = false,
   boxes,
   editing,
@@ -185,6 +212,8 @@ function InboxForm({
   cancel,
   error,
 }: {
+  initialHost?: string;
+  initialUser?: string;
   boxes: Mailbox[];
   replies?: boolean;
   editing?: Mailbox;
@@ -193,11 +222,13 @@ function InboxForm({
   cancel: () => void;
   error: string;
 }) {
-  const [preset, choose] = useState(editing?.host ?? "");
+  const [preset, choose] = useState(editing?.host ?? initialHost ?? "");
   const [custom, setCustom] = useState("");
   const [label, setLabel] = useState(editing?.label ?? "");
-  const [user, setUser] = useState(editing?.user ?? "");
-  const [outgoing, setOutgoing] = useState(replies);
+  const [user, setUser] = useState(editing?.user ?? initialUser ?? "");
+  const [outgoing, setOutgoing] = useState(
+    replies && initialHost !== "imap.mail.me.com",
+  );
   const [smtp, setSmtp] = useState("");
   const host = preset || custom.trim().toLowerCase();
   const provider = providers.find((p) => p.host === preset);

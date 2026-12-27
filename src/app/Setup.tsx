@@ -16,6 +16,8 @@ import {
   linuxBeta,
   macApp,
   selectedSection,
+  setupWithAI,
+  type AssistantRequest,
 } from "@/lib/services";
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
@@ -34,6 +36,8 @@ import {
   canInstall,
   validHost,
   type Plan,
+  setupGoal,
+  emptyPlan,
 } from "./agentPlan";
 import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
@@ -80,6 +84,7 @@ function Connection({
   n8nPort,
   inline,
   install,
+  mailAssist,
   existing,
   preferServer,
   host,
@@ -92,6 +97,7 @@ function Connection({
   preferServer?: boolean;
   host?: string;
   install?: () => void;
+  mailAssist?: () => void;
 }) {
   const [open, setOpen] = useState(() => selectedSection() === item.id);
   const [error, setError] = useState("");
@@ -133,6 +139,7 @@ function Connection({
       <ServiceButton item={item} open={open} toggle={() => setOpen(!open)} />
       {open && mail && (
         <MailboxSettings
+          assist={mailAssist}
           boxes={item.mailboxes ?? []}
           change={change}
           refresh={refresh}
@@ -170,6 +177,7 @@ export function Setup() {
   );
   const tour = route === "welcome" ? "start" : route;
   const [previous, setPrevious] = useState<TourStart | null>(null);
+  const [intent, setIntent] = useState<AssistantRequest>();
   const [assistant, setAssistant] = useState("");
   const [provider, setProvider] = useState("");
   const [preferred, setPreferred] = useState("");
@@ -197,6 +205,7 @@ export function Setup() {
     };
   }, [screen, tour]);
   function suggest(id = "") {
+    setIntent(undefined);
     setPrevious(tour === "suggest" ? null : tour);
     setProvider(id);
     setTour("suggest");
@@ -310,12 +319,21 @@ export function Setup() {
       setError("");
       void load(true);
     }
+    function assist(event: Event) {
+      setIntent((event as CustomEvent<AssistantRequest>).detail);
+      setPrevious(null);
+      setTour("suggest");
+      setError("");
+      void load(true);
+    }
     handleHash();
+    window.addEventListener("logios:assist", assist);
     window.addEventListener("logios:setup", openSetup);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {
       pending.current?.abort();
+      window.removeEventListener("logios:assist", assist);
       window.removeEventListener("logios:setup", openSetup);
       window.removeEventListener("hashchange", handleHash);
       window.removeEventListener("logios:settings", handleHash);
@@ -393,7 +411,14 @@ export function Setup() {
       </div>
     );
   }
-  const setup = screen === "services" && macApp ? tour : null;
+  const setup =
+    screen === "services" && (macApp || tour === "suggest") ? tour : null;
+  const available =
+    ai?.models.filter((m) => !ai.needsStarter || m.id !== "hermes") ?? [];
+  const initialModel =
+    available.find((m) => m.id === intent?.model) ??
+    available.find((m) => m.id === ai?.routes.chat) ??
+    (available.length === 1 ? available[0] : undefined);
   const suggesting = setup === "suggest";
   const touring = !suggesting && setup !== "start" && setup;
   const plan = agentPlan ?? {
@@ -431,6 +456,7 @@ export function Setup() {
     id: string,
     navigate: (id: string) => void,
     saved: () => void,
+    draft = plan,
   ) {
     const refresh = () => load(true);
     if (
@@ -448,7 +474,7 @@ export function Setup() {
                 ? "chat"
                 : undefined
           }
-          provider={id === "chatgpt" ? "chatgpt" : plan.choices[id]}
+          provider={id === "chatgpt" ? "chatgpt" : draft.choices[id]}
           ai={ai}
           options={prefs}
           openService={(target) =>
@@ -471,15 +497,24 @@ export function Setup() {
         <MailboxSettings
           boxes={item.mailboxes ?? []}
           change={change}
-          replies={plan.choices.mail === "send"}
-          refresh={refresh}
+          replies={draft.choices.mail === "send"}
+          preset={draft.inboxPreset}
+          initialUser={draft.inboxUser}
+          refresh={async () => {
+            await refresh();
+            saved();
+          }}
         />
       );
-    const method = plan.choices[id] ?? "setup";
+    const method = draft.choices[id] ?? "setup";
     if (item.form)
       return (
         <Integration
-          item={item}
+          item={
+            id === "github" && draft.githubRepo && !configured(item)
+              ? { ...item, target: { repo: draft.githubRepo } }
+              : item
+          }
           items={items}
           inline={method}
           adding={0}
@@ -497,9 +532,9 @@ export function Setup() {
         inline
         existing={method === "existing"}
         preferServer={
-          method === "ssh" || (method === "setup" && plan.defaultServer)
+          method === "ssh" || (method === "setup" && draft.defaultServer)
         }
-        host={plan.host}
+        host={draft.host}
         refresh={() => {
           saved();
           return refresh();
@@ -592,7 +627,7 @@ export function Setup() {
             {ai && (
               <SetupGuide
                 items={items}
-                assist={() => suggest()}
+                assist={() => setupWithAI()}
                 ai={ai}
                 first={first}
                 resume={
@@ -715,6 +750,14 @@ export function Setup() {
                         />
                       ) : (
                         <Connection
+                          mailAssist={
+                            available.length
+                              ? () =>
+                                  setupWithAI({
+                                    goal: "Connect my inbox and help me summarize email and draft replies.",
+                                  })
+                              : undefined
+                          }
                           preferServer={
                             plan.choices[item.id] === "ssh" ||
                             (!plan.choices[item.id] && plan.defaultServer)
@@ -827,8 +870,27 @@ export function Setup() {
         <SetupAssistant
           ai={ai}
           catalog={tools(items)}
-          plan={plan}
-          initialProvider={provider}
+          plan={
+            intent
+              ? {
+                  ...emptyPlan,
+                  host: plan.host,
+                  server: plan.server,
+                  defaultServer: plan.defaultServer,
+                }
+              : plan
+          }
+          initialProvider={
+            intent
+              ? ((initialModel ?? available[0])?.id
+                  .split(":")[0]
+                  .replace(/^local$/, "ollama") ?? "")
+              : provider
+          }
+          initialModel={intent ? initialModel?.id : undefined}
+          initialGoal={intent?.goal}
+          editor={editor}
+          done={() => showSettings()}
           reviewing={previous === "configure"}
           useModel={(id) => {
             setAssistant(id);
@@ -836,6 +898,7 @@ export function Setup() {
           }}
           back={() => setTour(previous)}
           manual={() => {
+            if (!macApp) return showSettings();
             setAssistant("");
             setTour("tools");
           }}
@@ -859,7 +922,7 @@ export function Setup() {
             const response = await fetch("/api/models/setup", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ goal, id }),
+              body: JSON.stringify({ goal: setupGoal(goal), id }),
               signal,
             });
             const data = await response.json();
@@ -869,6 +932,7 @@ export function Setup() {
           }}
           apply={saveDefaults}
           accept={(draft, id) => {
+            if (!macApp) return showSettings();
             setAssistant(id);
             setAgentPlan(draft);
             setTour("configure");

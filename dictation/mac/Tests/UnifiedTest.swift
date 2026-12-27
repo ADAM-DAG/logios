@@ -232,7 +232,7 @@ struct UnifiedTest {
     try await click("Other provider")
     try await click("Chat and dictation")
     try await snapshot("goal")
-    try await click("Suggest setup")
+    try await click("Create setup plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Your draft setup')")
     try await snapshot("draft")
     try await click("Back")

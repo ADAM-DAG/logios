@@ -8,6 +8,9 @@ import {
   initialMethod,
   currentPlan,
   suggestedPlan,
+  privateDraft,
+  setupGoal,
+  hasSetupSecret,
   loginAddress,
   validHost,
   chooseTool,
@@ -367,8 +370,14 @@ test("server Hermes has its own provider and never pulls implicit local models",
   assert.equal(prepareStack(shared).hermes, hosted.hermes);
   assert.equal(prepareStack(shared).sharePlan, true);
   assert.equal(hosted.sharePlan, false);
-  assert.match(prompt(shared), /Plan sharing privately.*portal.nousresearch.com/);
-  assert.doesNotMatch(prompt(shared), /--provider nous-chatgpt|openai-codex|--starter-models/);
+  assert.match(
+    prompt(shared),
+    /Plan sharing privately.*portal.nousresearch.com/,
+  );
+  assert.doesNotMatch(
+    prompt(shared),
+    /--provider nous-chatgpt|openai-codex|--starter-models/,
+  );
   const local = prepareStack({ ...values, hermesProvider: "ollama" });
   assert.match(local.install, /--services voice,ai --starter-models/);
   assert.equal(local.hermes, undefined);
@@ -378,4 +387,29 @@ test("server Hermes has its own provider and never pulls implicit local models",
   });
   assert.match(both.check, /--services ai --starter-models/);
   assert.equal(both.hermes, undefined);
+});
+
+test("Setup keeps account details in the draft and limits inbox presets", () => {
+  const goal = "Use me+dev@iCloud.com and https://github.com/demo/private.";
+  assert.equal(setupGoal(goal), "Use icloud and GitHub repository");
+  const plan = suggestedPlan(emptyPlan, catalog, ["inbox", "github"], "hermes");
+  const draft = privateDraft(plan, goal);
+  assert.equal(draft.inboxUser, "me+dev@iCloud.com");
+  assert.equal(draft.inboxPreset, "icloud");
+  assert.equal(draft.githubRepo, "demo/private");
+  assert.equal(privateDraft(plan, "Set up Gmail").inboxPreset, "gmail");
+  assert.equal(privateDraft(plan, "user@example.org").inboxPreset, undefined);
+  assert.equal(
+    privateDraft(plan, "a@gmail.com b@gmail.com").inboxUser,
+    undefined,
+  );
+  assert.equal(privateDraft(emptyPlan, goal).githubRepo, undefined);
+  assert.equal(
+    suggestedPlan(emptyPlan, catalog, ["unknown-inbox"], "hermes").choices.mail,
+    undefined,
+  );
+  assert.equal(chooseTool(draft, catalog, "mail", "").inboxUser, undefined);
+  assert.ok(hasSetupSecret("My password is fake"));
+  assert.ok(hasSetupSecret("API key=fixture"));
+  assert.ok(!hasSetupSecret("Help me create an app password"));
 });

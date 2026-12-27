@@ -543,6 +543,9 @@ const FEATURES: &[&str] = &[
     "chat",
     "email-summaries-and-drafts",
     "inbox",
+    "gmail-inbox",
+    "icloud-inbox",
+    "fastmail-inbox",
     "dictation",
     "proofreading",
     "notifications",
@@ -677,7 +680,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
         }
         // A separate owner action may fill empty routes only. A stale draft
         // must never replace a choice made in another window.
-        ("PUT", ["models", "setup"]) if a.local_plan => {
+        ("PUT", ["models", "setup"]) => {
             let id = st(&v["id"]);
             let tasks = ["chat", "mail"]
                 .into_iter()
@@ -731,7 +734,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             };
             reply(json!({"actions":actions}))
         }
-        ("POST", ["models", "setup"]) if a.local_plan => {
+        ("POST", ["models", "setup"]) => {
             let goal = st(&v["goal"]).trim();
             let id = st(&v["id"]);
             if id.is_empty() || goal.is_empty() || goal.chars().count() > 600 {
@@ -745,7 +748,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             };
             // No chat thread, saved settings, service addresses or mail in this prompt.
             let prompt = format!(
-                "Suggest a Logios setup. Do not use tools or perform actions. Return only a JSON array of feature IDs from this list, in priority order. Include only requested features. Return [] if none match. {}\nGoal: {}",
+                "Suggest a Logios setup. Do not use tools or perform actions. Return only a JSON array of feature IDs from this list, in priority order. Include only requested features. For mail choose gmail-inbox, icloud-inbox or fastmail-inbox if the provider is specified, otherwise inbox. Include email-summaries-and-drafts only for requested mail AI. Return [] if none match. {}\nGoal: {}",
                 FEATURES.join(", "),
                 goal
             );

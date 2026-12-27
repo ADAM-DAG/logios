@@ -245,6 +245,8 @@ Direct model requests use one turn at a time. Hermes handles its own chat sessio
 
 ### Connect your tools
 
+With a model connected, open **Ask → Set up Logios with AI** on the dashboard where you want the connections. Type a request such as “Connect my iCloud inbox and GitHub”, then choose **Create setup plan**. You can also start from **Settings → Set up with AI** or type `/setup` followed by a goal in chat. Open each step to review the suggested settings, enter credentials privately and save. The assistant can fill unused chat and mail defaults with your approval. Existing routes stay in place. Use the Mac setup planner to review Docker installations.
+
 Open **Settings → Your services**, then search or choose a category. Select a service and follow its instructions, or use **Copy agent instructions**. These optional connections read an existing account or server and add cards to the web dashboard, including the Home Screen web app. For a new local service, use [Optional apps](#install-optional-apps) first.
 
 #### Start with [Enkrio](https://enkrio.com/)

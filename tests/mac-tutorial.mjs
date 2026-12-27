@@ -970,9 +970,9 @@ try {
     await click("Two inboxes with AI summaries");
     await shot("goal");
     assert.equal(calls.length, 0);
-    await click("Suggest setup");
+    await click("Create setup plan");
     await page.getByText(/No usable suggestions/).waitFor();
-    await click("Suggest setup");
+    await click("Create setup plan");
     await heading("Your draft setup");
     await shot("draft");
     assert.equal(calls.length, 2);

@@ -17,6 +17,9 @@ import type { AI } from "./Models";
 import {
   prepare,
   resolveSetup,
+  setupGoal,
+  privateDraft,
+  hasSetupSecret,
   setupTasks,
   type Plan,
   type Tool,
@@ -105,6 +108,13 @@ export function SetupRun({
   }
   async function ask() {
     if (asking || saving) return;
+    if (hasSetupSecret(note)) {
+      show(true);
+      warn(
+        "Remove credentials from your instructions and enter them privately in the connection form.",
+      );
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     show(true);
@@ -119,12 +129,16 @@ export function SetupRun({
       const res = await fetch("/api/models/setup-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: model.id, tasks, note: note.trim() }),
+        body: JSON.stringify({
+          id: model.id,
+          tasks,
+          note: setupGoal(note.trim()),
+        }),
         signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) throw Error(data.error || "Couldn’t create a plan.");
-      const next = resolveSetup(plan, tasks, data.actions);
+      const next = privateDraft(resolveSetup(plan, tasks, data.actions), note);
       if (!prepare(next, catalog).valid)
         throw Error("Check the selected machine and services.");
       if (!controller.signal.aborted) setDraft(next);
