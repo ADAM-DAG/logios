@@ -55,7 +55,8 @@ final class MailApproval {
     let action, id, account, mailbox, to, subject: String
     let base, text, kind, cc, bcc, formatting: String?
     let files: [FileReview]?
-    let uid, validity: UInt32?
+    let uid, validity: UInt64?
+    let gmailId: String?
     var at: Int64?
   }
 

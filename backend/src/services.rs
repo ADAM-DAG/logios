@@ -17,7 +17,7 @@ pub static CATALOG: LazyLock<V> = LazyLock::new(|| {
         ),
         ("n8n", "n8n", "Workflow automation", "/healthz"),
         ("speech", "Dictation", "Speech to text", "/health"),
-        ("mail", "Mail", "Read your inbox over IMAP", ""),
+        ("mail", "Mail", "Connect Gmail, Hostinger Mail or other IMAP inboxes", ""),
     ] {
         m[id] = json!({"name":name,"detail":detail,"path":path});
     }

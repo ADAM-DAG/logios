@@ -166,7 +166,7 @@ pub(super) fn format_body(v: &V) -> Result<(String, V)> {
     ))
 }
 
-fn filename(name: &str) -> String {
+pub(super) fn filename(name: &str) -> String {
     let clean: String = name
         .chars()
         .filter(|c| {
@@ -238,7 +238,7 @@ pub(super) fn prune(a: &App, removed: &V) {
         }
     }
 }
-fn download(name: &str, data: Vec<u8>) -> Result<Response> {
+pub(super) fn download(name: &str, data: Vec<u8>) -> Result<Response> {
     let name = percent_encoding::utf8_percent_encode(name, percent_encoding::NON_ALPHANUMERIC);
     Ok(Response::builder()
         .header(hdr::CONTENT_TYPE, "application/octet-stream")
@@ -346,6 +346,9 @@ pub(super) fn detail(m: &mail_parser::Message<'_>, partial: bool, preview: bool)
 // visible row. Never issue STORE or implicitly mark the message as read.
 pub(super) async fn incoming(a: &App, i: &Input, account_id: &str, id: &str) -> Result<Response> {
     let acc = account(&a.data(), account_id)?;
+    if acc["google"].is_string() {
+        return gmail::incoming(a, &acc, i, id).await;
+    }
     let sent = i.q("folder") == "sent";
     let uid = i.q("uid").parse::<u32>()?;
     let validity = i.q("validity").parse::<u32>()?;

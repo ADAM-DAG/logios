@@ -18,6 +18,7 @@ export type Plan = {
   starter: boolean;
   hermesProvider?: string;
   inboxUser?: string;
+  inboxUsers?: string[];
   githubRepo?: string;
   inboxPreset?: "gmail" | "hostinger" | "icloud" | "fastmail";
 };
@@ -115,7 +116,7 @@ const shortDescriptions: Record<string, string> = {
   ollama: "Run models locally.",
   hermes: "Use an AI agent.",
   compatible: "LM Studio, llama.cpp or an API.",
-  mail: "Connect your IMAP inbox.",
+  mail: "Connect Gmail or add one or more IMAP inboxes.",
   github: "Review open pull requests.",
   gitea: "Track self-hosted repositories.",
   restic: "Check your last backup.",
@@ -289,6 +290,7 @@ export function chooseTool(
   if (!value && id === "mail") {
     delete next.inboxPreset;
     delete next.inboxUser;
+    delete next.inboxUsers;
   }
   if (!value && id === "github") delete next.githubRepo;
   if (!prepare(next, catalog).ai) next.starter = false;
@@ -429,6 +431,8 @@ export function instructions(
       !has("email") &&
       "Connect the inbox without enabling AI for mail.",
     has("mail") &&
+      "For Gmail, guide me through Connect Gmail with Google. For several IMAP inboxes on one provider, prepare a list of addresses only for Add multiple inboxes. Never ask for a password, token or Google JSON.",
+    has("mail") &&
       "Do not send mail during setup. Sending requires Mac or trusted iPhone approval.",
     has("restic") &&
       "Do not stop services or run backups without separate confirmation.",
@@ -496,6 +500,14 @@ const domains: Record<string, Plan["inboxPreset"]> = {
   "fastmail.com": "fastmail",
 };
 
+export function mailAddresses(source: string) {
+  const found = new Map<string, string>();
+  for (const [address] of source.matchAll(emailAddress)) {
+    const key = address.toLowerCase();
+    if (!found.has(key)) found.set(key, address);
+  }
+  return [...found.values()];
+}
 export function setupGoal(goal: string) {
   return goal
     .replace(
@@ -507,6 +519,23 @@ export function setupGoal(goal: string) {
 export function privateDraft(plan: Plan, goal: string) {
   const next = { ...plan };
   const addresses = Array.from(goal.matchAll(emailAddress));
+  if (plan.choices.mail || plan.choices.email) {
+    const users = mailAddresses(goal);
+    if (/\bhostinger\b/i.test(goal) && !/\bgmail\b/i.test(goal))
+      next.inboxPreset = "hostinger";
+    if (
+      next.inboxPreset !== "gmail" &&
+      next.inboxPreset !== "icloud" &&
+      !users.some((u) => /(@gmail\.com|@googlemail\.com)$/i.test(u)) &&
+      (users.length > 1 ||
+        /\b(multiple|bulk|several|\d+)\s+(?:hostinger\s+)?(?:email\s+)?(?:mailboxes|inboxes|addresses|accounts)\b/i.test(
+          goal,
+        ))
+    ) {
+      next.inboxUsers = users;
+      delete next.inboxUser;
+    }
+  }
   if ((plan.choices.mail || plan.choices.email) && addresses.length === 1) {
     const [user, domain] = addresses[0];
     next.inboxUser = user;

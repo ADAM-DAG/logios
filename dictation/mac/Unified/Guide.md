@@ -108,11 +108,15 @@ Choose **Review** on a Docker row or pick a machine under **Review and install**
 
 ## Add your inboxes
 
-In **Settings → Mail**, choose Gmail, Hostinger Mail, iCloud Mail, Fastmail or manual IMAP. For Gmail use a Google app password if available. For Hostinger Mail use the full address and mailbox password. For a manual setup, enter the host without a port. Use a distinct label such as Work, enter your login and app password privately, then choose **Test and save**. The account must allow password-based IMAP over TLS on port 993. OAuth-only accounts are unsupported.
+In **Settings → Mail**, choose **Connect Gmail with Google**. Follow the links to create a personal Google Desktop app client and enable Gmail API. Select the downloaded JSON in Logios, choose your permissions and sign in through your browser with the Google account that created the client. Keep the Mac app connected to the selected dashboard. You can start read-only. To change access later, choose **Edit** and sign in again. Mail AI has its own permission. Disconnecting requests revocation from Google and keeps saved drafts.
+
+For several Hostinger Mail accounts, choose **Add multiple inboxes**. Paste a list or AI output containing only mailbox addresses. Review the destination, enter each mailbox’s app password and choose **Test and connect**. Successful accounts stay connected if one fails. Fix that row and choose **Retry remaining**. Skip forwarding aliases. Never paste passwords or a Google JSON file into chat.
+
+For single IMAP accounts, choose Hostinger Mail, iCloud Mail, Fastmail, an eligible Gmail app password or manual IMAP. For manual setup, enter the host without a port. Enter your login and app password privately, then choose **Test and save**. IMAP uses TLS on port 993.
 
 Choose **Add another inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
 
-Outgoing mail is optional on each account. Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
+Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
 Choose **All inboxes** for a combined view or one account to load earlier mail and provider Sent. Search covers loaded mail. Drafts and sorting stay on the dashboard.
 

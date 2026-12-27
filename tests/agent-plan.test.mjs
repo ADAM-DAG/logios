@@ -399,6 +399,10 @@ test("Setup keeps account details in the draft and limits inbox presets", () => 
   assert.equal(draft.githubRepo, "demo/private");
   assert.equal(privateDraft(plan, "Set up Hostinger Mail").inboxPreset, "hostinger");
   assert.equal(suggestedPlan(emptyPlan, catalog, ["hostinger-inbox"], "hermes").inboxPreset, "hostinger");
+  const batch = "Set up Hostinger inboxes, a@example.org, b@example.org, A@example.org";
+  assert(!setupGoal(batch).includes("@"));
+  assert.deepEqual(privateDraft(plan,batch).inboxUsers,["a@example.org","b@example.org"]);
+  assert.deepEqual(privateDraft(plan,"Add 15 Hostinger inboxes").inboxUsers,[]);
   assert.equal(privateDraft(plan, "Set up Gmail").inboxPreset, "gmail");
   assert.equal(privateDraft(plan, "user@example.org").inboxPreset, undefined);
   assert.equal(

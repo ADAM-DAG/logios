@@ -41,6 +41,7 @@ type Row = MailContent & {
   unread: boolean;
   messageId?: string;
   uid: number;
+  gmailId?: string;
   validity: number;
 };
 export type Draft = MailContent & {
@@ -101,6 +102,7 @@ async function approve(
           subject: item.subject,
           to: item.address,
           uid: item.uid,
+          gmailId: item.gmailId,
           validity: item.validity,
         }
       : {
@@ -570,24 +572,26 @@ export function MailDesk({
                         <Check size={14} />
                         {folder === "Done" ? "Reopen" : "Done"}
                       </Button>
-                      {data?.mac && (
-                        <IconButton
-                          label="Move to Trash"
-                          disabled={loading}
-                          onClick={() =>
-                            void run(async () => {
-                              if (await approve("trash", row)) {
-                                extend([]);
-                                end(false);
-                                read(false);
-                                toast("Moved to Trash");
-                              }
-                            })
-                          }
-                        >
-                          <Trash2 size={16} />
-                        </IconButton>
-                      )}
+                      {data?.mac &&
+                        (!row.gmailId ||
+                          boxes.find((b) => b.id === row.account)?.sending) && (
+                          <IconButton
+                            label="Move to Trash"
+                            disabled={loading}
+                            onClick={() =>
+                              void run(async () => {
+                                if (await approve("trash", row)) {
+                                  extend([]);
+                                  end(false);
+                                  read(false);
+                                  toast("Moved to Trash");
+                                }
+                              })
+                            }
+                          >
+                            <Trash2 size={16} />
+                          </IconButton>
+                        )}
                     </>
                   )}
                 </div>
@@ -615,6 +619,7 @@ export function MailDesk({
                         "?" +
                         new URLSearchParams({
                           uid: String(row.uid),
+                          gmailId: row.gmailId ?? "",
                           validity: String(row.validity),
                           folder: isSent ? "sent" : "inbox",
                         })
@@ -680,32 +685,34 @@ export function MailDesk({
                               Reply all
                             </Button>
                           )}
-                          {model && rows.some((r) => r.id === row.id) && (
-                            <Button
-                              size="md"
-                              disabled={loading}
-                              onClick={() =>
-                                void run(async () => {
-                                  const result = await post<{ draft: string }>(
-                                    "/api/mail/" + row.id + "/write",
-                                    {},
-                                  );
-                                  compose({
-                                    kind: "reply",
-                                    account: row.account,
-                                    to: row.reply || row.address,
-                                    subject: subject(row.subject),
-                                    replyTo: row.id,
-                                    messageId: row.messageId,
-                                    text: result.draft,
-                                  });
-                                })
-                              }
-                            >
-                              <Sparkles size={15} />
-                              {loading ? "Working…" : "Draft with AI"}
-                            </Button>
-                          )}
+                          {model &&
+                            boxes.find((b) => b.id === row.account)
+                              ?.aiAllowed !== false &&
+                            rows.some((r) => r.id === row.id) && (
+                              <Button
+                                size="md"
+                                disabled={loading}
+                                onClick={() =>
+                                  void run(async () => {
+                                    const result = await post<{
+                                      draft: string;
+                                    }>("/api/mail/" + row.id + "/write", {});
+                                    compose({
+                                      kind: "reply",
+                                      account: row.account,
+                                      to: row.reply || row.address,
+                                      subject: subject(row.subject),
+                                      replyTo: row.id,
+                                      messageId: row.messageId,
+                                      text: result.draft,
+                                    });
+                                  })
+                                }
+                              >
+                                <Sparkles size={15} />
+                                {loading ? "Working…" : "Draft with AI"}
+                              </Button>
+                            )}
                         </>
                       )
                     )}
@@ -1100,11 +1107,19 @@ function Actions({
           size="md"
           variant="solid"
           className="h-10"
-          disabled={!model || busy || !box?.online}
+          disabled={!model || busy || !box?.online || box.aiAllowed === false}
           onClick={() => void perform("run")}
         >
           {busy ? "Working…" : "Sort and draft up to 8 recent messages"}
         </Button>
+        {box?.aiAllowed === false && (
+          <button
+            className="text-sm text-warn text-left"
+            onClick={() => settings("mail")}
+          >
+            Mail AI is off for this Gmail account. Edit inbox permissions ↗
+          </button>
+        )}
         <div className="border-t border-line pt-4 flex gap-4 items-center">
           <span className="flex-1">
             <span className="block font-medium">New mail</span>
@@ -1115,7 +1130,11 @@ function Actions({
             </span>
           </span>
           <Button
-            disabled={busy || (!box?.auto && (!model || !box?.online))}
+            disabled={
+              busy ||
+              (!box?.auto &&
+                (!model || !box?.online || box.aiAllowed === false))
+            }
             onClick={() => void perform(box?.auto ? "stop" : "enable")}
           >
             {box?.auto ? "Stop automation" : "Turn on automation"}

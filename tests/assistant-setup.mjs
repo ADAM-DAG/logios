@@ -21,7 +21,7 @@ const gateway = createServer(async (req, res) => {
       choices: [
         {
           message: {
-            content: '["gmail-inbox","email-summaries-and-drafts","github"]',
+            content: calls.length > 1 ? '["hostinger-inbox"]' : '["gmail-inbox","email-summaries-and-drafts","github"]',
           },
         },
       ],
@@ -128,6 +128,7 @@ try {
     await dialog.getByLabel("Mail provider").inputValue(),
     "imap.gmail.com",
   );
+  await dialog.getByRole("button",{name:"Use an app password instead"}).click();
   assert.equal(
     await dialog.getByLabel("Username").inputValue(),
     "reader@gmail.com",
@@ -178,6 +179,18 @@ try {
   await page.locator("#setting-mail > button").click();
   await btn("Set up mail with AI").click();
   assert.match(await goal.inputValue(), /inbox/);
+  await goal.fill("Connect Hostinger inboxes sales@example.org, desk@example.org");
+  await page.getByLabel(/disabled tools/).check();
+  await btn("Create setup plan").click();
+  await page.getByText("Your draft setup").waitFor();
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(JSON.stringify(calls),/sales@|desk@|never-to-model/);
+  await page.getByRole("button",{name:/Review multiple inboxes/}).click();
+  assert.equal(await dialog.getByLabel("Provider",{exact:true}).inputValue(),"hostinger");
+  assert.equal(await dialog.getByLabel("Mailbox addresses").inputValue(),"sales@example.org\ndesk@example.org");
+  await btn("Review inboxes").click();
+  await dialog.getByText(/imap.hostinger.com/).waitFor();
+  assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.deepEqual(errors, []);
   console.log(
     "Server chat to setup, private Gmail and GitHub prefill, explicit mail consent and re-entry passed.",

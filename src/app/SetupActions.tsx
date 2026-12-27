@@ -67,15 +67,17 @@ export function SetupActions({
                 ? describe(ai, route)
                 : t.id === "github" && draft.githubRepo && !t.configured
                   ? draft.githubRepo + " · Review and connect"
-                  : t.id === "mail" && inbox && !t.ready
-                    ? inbox + " · Review and sign in"
-                    : existing
-                      ? "Connected"
-                      : install
-                        ? t.method.label + " · Review below"
-                        : t.id === "mail"
-                          ? "Choose your provider and sign in"
-                          : t.method.label;
+                  : t.id === "mail" && draft.inboxUsers
+                    ? (inbox ?? "Mail") + " · Review multiple inboxes"
+                    : t.id === "mail" && inbox && !t.ready
+                      ? inbox + " · Review and sign in"
+                      : existing
+                        ? "Connected"
+                        : install
+                          ? t.method.label + " · Review below"
+                          : t.id === "mail"
+                            ? "Choose your provider and sign in"
+                            : t.method.label;
             const row = (
               <>
                 <Icon size={18} className="shrink-0 text-t2" />

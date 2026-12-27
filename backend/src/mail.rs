@@ -1,6 +1,8 @@
 use super::*;
 #[path = "mail_content.rs"]
 mod content;
+#[path = "gmail.rs"]
+pub(crate) mod gmail;
 use futures_util::TryStreamExt;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -93,7 +95,10 @@ async fn folder_name(session: &mut Imap, sent: bool) -> Result<String> {
     }
     preferred.or(fallback).context("Missing folder")
 }
-async fn fetch(v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
+async fn fetch(a: &App, v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
+    if v["google"].is_string() {
+        return gmail::list(a, v, offset, sent).await;
+    }
     let host = st(&v["host"]);
     let user = st(&v["user"]);
     let mut session = login(v).await?;
@@ -193,7 +198,7 @@ async fn inbox(a: &App, v: &V, fresh: bool) -> Result<V> {
         ensure!(entry.is_array());
         return Ok(entry.clone());
     }
-    let result = tokio::time::timeout(Duration::from_secs(15), fetch(v, 0, false))
+    let result = tokio::time::timeout(Duration::from_secs(15), fetch(a, v, 0, false))
         .await
         .ok()
         .and_then(Result::ok)
@@ -222,6 +227,8 @@ pub async fn collect(a: &App, d: &V) -> (Vec<V>, Vec<V>) {
             "label": label,
             "host": v["host"],
             "sending": v["smtp"].is_object(),
+            "gmail":v["google"].is_string(),
+            "aiAllowed":!v["google"].is_string() || v["googleAI"]==true,
             "online": result.is_ok(),
         }));
         if let Ok(V::Array(items)) = result {
@@ -325,7 +332,7 @@ pub async fn connect(a: &App, v: &V) -> Result<Response> {
         if let Some(pos) = list.iter().position(|v| account_id(v) == id) {
             let old = list.remove(pos);
             remove(&mut d["mailRules"], &id);
-            if s["smtp"].is_null() && old["smtp"].is_object() {
+            if old["google"].is_null() && s["smtp"].is_null() && old["smtp"].is_object() {
                 s["smtp"] = old["smtp"].clone()
             }
         }
@@ -387,6 +394,9 @@ async fn signed(a: &App, id: &str, v: &V) -> Result<Response> {
                 .into_iter()
                 .find(|x| account_id(x) == draft["account"]);
             if let Some(x) = &found {
+                if x["google"].is_string() && x["smtp"]["gmail"] != true {
+                    return fail(409, "Gmail is read only.");
+                }
                 smtp = x["smtp"].clone()
             }
             if smtp.is_null() {
@@ -444,8 +454,23 @@ async fn deliver(
     {
         mail = mail.in_reply_to(mid.to_owned()).references(mid.to_owned())
     }
+    let google = smtp["gmail"] == true;
+    // Gmail's API takes recipients from MIME headers. SMTP uses an envelope.
+    if google {
+        mail = mail.keep_bcc();
+    }
     let message = content::build(a, mail, &draft, text.clone())?;
-    transport(&smtp)?.send(message).await.map_err(|_| Problem(502, "Couldn’t confirm delivery. Check Sent before retrying. Reopen the saved draft to try again.".into()))?;
+    let delivered = if google {
+        let acc = account(&a.data(), st(&draft["account"]))?;
+        gmail::send(a, &acc, message).await
+    } else {
+        transport(&smtp)?
+            .send(message)
+            .await
+            .map(|_| ())
+            .map_err(anyhow::Error::from)
+    };
+    delivered.map_err(|_| Problem(502, "Couldn’t confirm delivery. Check Sent before retrying. Reopen the saved draft to try again.".into()))?;
     let expired = a.edit(|d| {
         let mut sent = arr(&d["sentMail"]).to_vec();
         let mut copy = draft.clone();
@@ -477,6 +502,7 @@ async fn deliver(
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     match (i.method.as_str(), p) {
+        (_, ["mail", "google", op]) => gmail::api(a, i, op).await,
         ("GET", ["mail", "workspace"]) => workspace(a, i).await,
         ("GET", ["mail", "files", id, index]) => content::saved(a, id, index),
         ("GET", ["mail", "content", account_id, id]) => {
@@ -511,7 +537,8 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             })
         }
         ("DELETE", ["mailboxes", id]) => {
-            a.edit(|d| {
+            let removed = a.edit(|d| {
+                let previous = account(d, id)?;
                 let mut list = accounts(d);
                 let n = list.len();
                 list.retain(|x| account_id(x) != *id);
@@ -522,8 +549,16 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 d["accounts"] = V::Array(list);
                 remove(&mut d["plugins"], "mail");
                 d["digest"] = V::Null;
-                Ok(())
+                Ok(previous)
             })?;
+            if removed["google"].is_string() {
+                a.cache
+                    .lock()
+                    .await
+                    .remove(&format!("imap:{}", hash(removed.to_string())));
+                let revoked = gmail::disconnect(a, &removed).await;
+                return reply(json!({"ok":true,"revoked":revoked}));
+            }
             ok()
         }
         ("POST", ["mail", "status"]) => {
@@ -553,7 +588,11 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             })?;
             reply(json!({"id":id,"trusted":a.disk.read("trusted")?==id}))
         }
-        ("POST", ["mail", "drafts", _, "write"]) => {
+        ("POST", ["mail", "drafts", id, "write"]) => {
+            let d = a.data();
+            if let Some(account_id) = d["drafts"][*id]["account"].as_str() {
+                allow_ai(&account(&d, account_id)?)?;
+            }
             let task = format!(
                 "Revise the following draft. {}\n{}",
                 st(&v["instruction"]),
@@ -588,6 +627,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                     return reply(json!({"ok":true,"draft":draft}));
                 }
                 Some(action) => {
+                    allow_ai(&account(&d, st(&m["account"]))?)?;
                     let task = if action == "brief" {
                         "Summarize in three short lines".to_owned()
                     } else {
@@ -646,7 +686,7 @@ async fn workspace(a: &App, i: &Input) -> Result<Response> {
     let offset = i.q("offset").parse::<u32>().unwrap_or_default();
     if offset > 0 || sent {
         let v = account(&d, i.q("account"))?;
-        rows = tokio::time::timeout(Duration::from_secs(25), fetch(&v, offset, sent))
+        rows = tokio::time::timeout(Duration::from_secs(25), fetch(a, &v, offset, sent))
             .await
             .ok()
             .and_then(Result::ok)
@@ -798,6 +838,9 @@ async fn approve(a: &App, i: &Input) -> Result<Response> {
     let acc = account(&a.data(), account_id)?;
     ensure!(acc["user"] == v["mailbox"]);
     if action == "trash" {
+        if acc["google"].is_string() {
+            return gmail::trash(a, &acc, &v).await;
+        }
         let uid = u32::try_from(v["uid"].as_u64().context("missing uid")?)?;
         let validity = u32::try_from(v["validity"].as_u64().context("mailbox changed")?)?;
         ensure!(
@@ -938,6 +981,15 @@ fn configured_route(d: &V) -> Result<&str> {
     }
     Ok(route)
 }
+fn allow_ai(acc: &V) -> Result<()> {
+    if acc["google"].is_string() && acc["googleAI"] != true {
+        return fail(
+            403,
+            "Mail AI is off for this Gmail account. Edit the inbox to allow it.",
+        );
+    }
+    Ok(())
+}
 async fn assistant(a: &App, v: &V) -> Result<Response> {
     let id = st(&v["account"]);
     let d = a.data();
@@ -950,6 +1002,7 @@ async fn assistant(a: &App, v: &V) -> Result<Response> {
         })?;
         return ok();
     }
+    allow_ai(&acc)?;
     let route = configured_route(&d)?;
     ensure!(v["route"] == route);
     if op == "enable" {
@@ -977,6 +1030,7 @@ async fn process_inbox(a: &App, id: &str, automatic: Option<&V>, route: &str) ->
     };
     let d = a.data();
     let acc = account(&d, id)?;
+    allow_ai(&acc)?;
     ensure!(configured_route(&d)? == route);
     if let Some(rule) = automatic {
         ensure!(&d["mailRules"][id] == rule);

@@ -43,6 +43,8 @@ include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 type App = Arc<Board>;
 struct Board {
     disk: Store,
+    gmail: tokio::sync::Mutex<mail::gmail::Session>,
+    gmail_tokens: tokio::sync::Mutex<HashMap<String, (i64, String)>>,
     login: tokio::sync::Mutex<chatgpt::Login>,
     local_plan: bool,
     server_plan: Option<chatgpt::ServerSession>,
@@ -255,6 +257,9 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     }
     let path = parts.uri.path();
     let method = parts.method.as_str();
+    if chatgpt::allowed(a, host) && method == "GET" && path == "/gmail/callback" {
+        return mail::gmail::callback(a, host, parts.uri.query().unwrap_or_default()).await;
+    }
     if chatgpt::allowed(a, host) && method == "GET" && path == "/auth/callback" {
         return chatgpt::callback(a, host, parts.uri.query().unwrap_or_default()).await;
     }
@@ -517,6 +522,8 @@ async fn execute(cmd: String) -> Result<()> {
     }
     let a = Arc::new(Board {
         local_plan: host == "127.0.0.1" && origin.is_none() && server_plan.is_none(),
+        gmail: Default::default(),
+        gmail_tokens: Default::default(),
         login: tokio::sync::Mutex::new(chatgpt::Login::new(
             server_plan
                 .as_ref()

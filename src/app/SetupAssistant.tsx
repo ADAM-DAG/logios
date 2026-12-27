@@ -27,6 +27,7 @@ import { AgentAdvice } from "./SetupBrief";
 const samples = [
   "Set up Gmail",
   "Connect Hostinger Mail",
+  "Add multiple Hostinger inboxes",
   "Two inboxes with AI summaries",
   "Chat and dictation",
   "Track tasks and pull requests",

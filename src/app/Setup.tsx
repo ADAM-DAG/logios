@@ -550,6 +550,7 @@ export function Setup() {
           replies={draft.choices.mail === "send"}
           preset={draft.inboxPreset}
           initialUser={draft.inboxUser}
+          initialUsers={draft.inboxUsers}
           refresh={async () => {
             await refresh();
             saved();

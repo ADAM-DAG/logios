@@ -1,3 +1,5 @@
+import { GoogleMail } from "./GoogleMail";
+import { BulkMail } from "./BulkMail";
 import { useState } from "react";
 import { Inbox, Plus, LockKeyhole } from "lucide-react";
 import { Button, Card } from "@/ui";
@@ -9,6 +11,8 @@ export type Mailbox = {
   host: string;
   online: boolean;
   sending: boolean;
+  gmail?: boolean;
+  aiAllowed?: boolean;
 };
 
 const providers = [
@@ -25,8 +29,8 @@ const providers = [
     name: "Hostinger Mail",
     host: "imap.hostinger.com",
     smtp: "smtp.hostinger.com",
-    help: "Use your full email address and mailbox password. For Titan or Google Workspace, use your provider’s settings instead.",
-    url: "https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email/",
+    help: "Use your full email address and a dedicated Hostinger app password. For Titan or Google Workspace, use your provider’s settings instead.",
+    url: "https://www.hostinger.com/support/how-to-create-an-app-password-for-hostinger-email/",
   },
   {
     id: "icloud",
@@ -50,6 +54,7 @@ const field =
 const caption = "grid min-w-0 gap-1.5 text-sm text-t2";
 
 type Props = {
+  initialUsers?: string[];
   preset?: string;
   initialUser?: string;
   assist?: () => void;
@@ -66,8 +71,10 @@ export function MailboxSettings({
   replies,
   preset,
   initialUser,
+  initialUsers,
   assist,
 }: Props) {
+  const [bulk, multiple] = useState(!!initialUsers);
   const [form, setForm] = useState<"new" | Mailbox | null>(() =>
     boxes.length && (!preset || boxes.length >= 20) ? null : "new",
   );
@@ -84,12 +91,15 @@ export function MailboxSettings({
     setError("");
     setStatus("");
     try {
-      if (remove) await change("mailboxes/" + remove.id, {}, "DELETE");
-      else await change("services/mail", values, "PUT");
+      const result = remove
+        ? await change("mailboxes/" + remove.id, {}, "DELETE")
+        : await change("services/mail", values, "PUT");
       setForm(null);
       setStatus(
         remove
-          ? "Inbox disconnected."
+          ? (result as { revoked?: boolean })?.revoked === false
+            ? "Disconnected locally. Remove access in your Google account to finish."
+            : "Inbox disconnected."
           : form === "new"
             ? "Inbox connected."
             : "Inbox updated.",
@@ -103,106 +113,146 @@ export function MailboxSettings({
   }
   return (
     <div className="grid gap-4 px-4 pb-5">
-      {assist && (
-        <Button className="justify-self-start" onClick={assist}>
-          Set up mail with AI
-        </Button>
-      )}
-      {boxes.length > 0 && (
-        <div className="divide-y divide-line border-y border-line">
-          {boxes.map((box) => (
-            <div
-              key={box.id}
-              className="flex items-center flex-wrap gap-3 py-3"
-            >
-              <Inbox size={18} className="text-t2" />
-              <div className="min-w-[140px] flex-1 [overflow-wrap:anywhere]">
-                <div className="font-medium">{box.label}</div>
-                {box.user !== box.label && (
-                  <div className="text-sm text-t2">{box.user}</div>
-                )}
-                <div className="text-sm text-t2">
-                  <span className={box.online ? "text-ok" : "text-warn"}>
-                    {box.online ? "Online" : "Offline"}
-                  </span>{" "}
-                  · {box.sending ? "SMTP configured" : "Read only"}
-                </div>
-              </div>
-              {!form && (
-                <div className="flex gap-1">
-                  <Button
-                    aria-label={"Edit " + box.user}
-                    disabled={busy}
-                    onClick={() => show(box)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={"Disconnect " + box.user}
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Disconnect " +
-                            box.user +
-                            " on " +
-                            box.host +
-                            "? Saved drafts stay on this server.",
-                        )
-                      )
-                        void save({}, box);
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {form ? (
-        <InboxForm
-          initialHost={
-            form === "new"
-              ? providers.find((p) => p.id === preset)?.host
-              : undefined
-          }
-          initialUser={form === "new" ? initialUser : undefined}
-          replies={replies && form === "new"}
+      {bulk ? (
+        <BulkMail
+          initial={initialUsers}
+          provider={preset ?? (initialUsers ? "other" : "hostinger")}
           boxes={boxes}
-          editing={form === "new" ? undefined : form}
-          busy={busy}
-          save={save}
-          cancel={() => show(null)}
-          error={error}
+          cancel={() => multiple(false)}
+          finish={async () => {
+            multiple(false);
+            show(null);
+            await refresh();
+          }}
         />
       ) : (
         <>
-          {error && (
-            <p role="alert" className="text-warn">
-              {error}
-            </p>
+          {!busy && boxes.length < 20 && (!form || form === "new") && (
+            <Button
+              size="md"
+              className="justify-self-start"
+              onClick={() => multiple(true)}
+            >
+              <Plus size={15} />
+              Add multiple inboxes
+            </Button>
           )}
-          <div className="flex items-center flex-wrap gap-3">
-            {boxes.length < 20 ? (
-              <Button
-                disabled={busy}
-                variant="solid"
-                size="md"
-                onClick={() => show("new")}
-              >
-                <Plus size={15} />
-                {boxes.length ? "Add another inbox" : "Add an inbox"}
-              </Button>
-            ) : (
-              <span>20 inboxes connected</span>
-            )}
-            <span role="status" className="text-sm text-t2">
-              {status}
-            </span>
-          </div>
+          {assist && (
+            <Button className="justify-self-start" onClick={assist}>
+              Set up mail with AI
+            </Button>
+          )}
+          {boxes.length > 0 && !form && (
+            <div className="divide-y divide-line border-y border-line">
+              {boxes.map((box) => (
+                <div
+                  key={box.id}
+                  className="flex items-center flex-wrap gap-3 py-3"
+                >
+                  <Inbox size={18} className="text-t2" />
+                  <div className="min-w-[140px] flex-1 [overflow-wrap:anywhere]">
+                    <div className="font-medium">{box.label}</div>
+                    {box.user !== box.label && (
+                      <div className="text-sm text-t2">{box.user}</div>
+                    )}
+                    <div className="text-sm text-t2">
+                      <span className={box.online ? "text-ok" : "text-warn"}>
+                        {box.online ? "Online" : "Offline"}
+                      </span>{" "}
+                      ·{" "}
+                      {box.gmail
+                        ? box.sending
+                          ? "Google · Send and Trash"
+                          : "Google · Read only"
+                        : box.sending
+                          ? "SMTP configured"
+                          : "Read only"}
+                    </div>
+                  </div>
+                  {!form && (
+                    <div className="flex gap-1">
+                      <Button
+                        aria-label={"Edit " + box.user}
+                        disabled={busy}
+                        onClick={() => show(box)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        aria-label={"Disconnect " + box.user}
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Disconnect " +
+                                box.user +
+                                " on " +
+                                box.host +
+                                (box.gmail
+                                  ? "? Logios will request revocation from Google. Saved drafts stay here."
+                                  : "? Saved drafts stay on this server."),
+                            )
+                          )
+                            void save({}, box);
+                        }}
+                      >
+                        Disconnect
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {form ? (
+            <InboxForm
+              done={async () => {
+                show(null);
+                setStatus("Gmail connected.");
+                await refresh();
+              }}
+              initialHost={
+                form === "new"
+                  ? providers.find((p) => p.id === preset)?.host
+                  : undefined
+              }
+              initialUser={form === "new" ? initialUser : undefined}
+              replies={replies && form === "new"}
+              boxes={boxes}
+              editing={form === "new" ? undefined : form}
+              busy={busy}
+              save={save}
+              cancel={() => show(null)}
+              error={error}
+            />
+          ) : (
+            <>
+              {error && (
+                <p role="alert" className="text-warn">
+                  {error}
+                </p>
+              )}
+              <div className="flex items-center flex-wrap gap-3">
+                {boxes.length < 20 ? (
+                  <Button
+                    disabled={busy}
+                    variant="solid"
+                    size="md"
+                    onClick={() => show("new")}
+                  >
+                    <Plus size={15} />
+                    {boxes.length ? "Add another inbox" : "Add an inbox"}
+                  </Button>
+                ) : (
+                  <span>20 inboxes connected</span>
+                )}
+                <span role="status" className="text-sm text-t2">
+                  {status}
+                </span>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
@@ -210,6 +260,7 @@ export function MailboxSettings({
 }
 
 function InboxForm({
+  done,
   initialHost,
   initialUser,
   replies = false,
@@ -220,6 +271,7 @@ function InboxForm({
   cancel,
   error,
 }: {
+  done: () => Promise<void>;
   initialHost?: string;
   initialUser?: string;
   boxes: Mailbox[];
@@ -230,6 +282,7 @@ function InboxForm({
   cancel: () => void;
   error: string;
 }) {
+  const [password, usePassword] = useState(false);
   const [preset, choose] = useState(editing?.host ?? initialHost ?? "");
   const [custom, setCustom] = useState("");
   const [label, setLabel] = useState(editing?.label ?? "");
@@ -245,6 +298,7 @@ function InboxForm({
   );
   function selectProvider(value: string) {
     choose(value);
+    usePassword(false);
     setOutgoing(
       replies && providers.find((p) => p.host === value)?.smtp !== "",
     );
@@ -262,7 +316,8 @@ function InboxForm({
       className="scroll-mt-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (duplicate || busy) return;
+        if (duplicate || busy || (preset === "imap.gmail.com" && !password))
+          return;
         const values = Object.fromEntries(new FormData(e.currentTarget));
         void save({
           ...values,
@@ -310,187 +365,214 @@ function InboxForm({
             </select>
           </label>
         )}
-        {!preset && saved.length === 1 && !custom && (
-          <button
-            type="button"
-            className="text-left text-sm underline underline-offset-4 [overflow-wrap:anywhere]"
-            onClick={() => selectProvider(saved[0])}
+        {!editing && !preset && !custom && (
+          <Button
+            variant="solid"
+            size="md"
+            className="h-10"
+            onClick={() => selectProvider("imap.gmail.com")}
           >
-            Use the same server · {saved[0]}
-          </button>
+            Connect Gmail with Google
+          </Button>
         )}
-        {!preset ? (
-          <label className={caption}>
-            IMAP host
-            <input
-              required
-              className={field}
-              aria-label="IMAP host"
-              placeholder="imap.example.com"
-              pattern="[a-zA-Z0-9.\-]+"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-            />
-          </label>
-        ) : (
-          <Card className="grid gap-2 text-sm text-t2 [overflow-wrap:anywhere]">
-            <span className="flex gap-2 items-center text-t1">
-              <LockKeyhole size={15} className="shrink-0" />
-              {host} · TLS 993
-            </span>
-            {provider && (
-              <p>
-                {provider.help}{" "}
-                <a
-                  className="underline"
-                  href={provider.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Provider help ↗
-                </a>
-              </p>
-            )}
-          </Card>
-        )}
-        {!provider && (
-          <p className="text-sm text-t2">
-            Use IMAP with TLS on port 993. Accounts that require browser sign-in
-            only aren’t supported.
-          </p>
-        )}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={caption}>
-            Email or username
-            <input
-              required
-              className={field}
-              aria-label="Username"
-              autoCapitalize="none"
-              spellCheck={false}
-              readOnly={!!editing}
-              placeholder="you@example.com"
-              autoComplete="off"
-              value={user}
-              onChange={(e) => setUser(e.target.value)}
-            />
-          </label>
-          <label className={caption}>
-            Label · optional
-            <input
-              className={field}
-              aria-label="Mailbox label"
-              name="label"
-              placeholder="Work"
-              maxLength={100}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-          </label>
-        </div>
-        {sameLabel && !duplicate && (
-          <p className="text-sm text-warn">
-            This label is already in use. Choose a different one to filter these
-            inboxes separately.
-          </p>
-        )}
-        {duplicate && (
-          <p role="alert" className="text-warn">
-            Already connected. Cancel and choose Edit to update this inbox.
-          </p>
-        )}
-        <label className={caption}>
-          {provider?.id === "hostinger" ? "Mailbox password" : "App password"}
-          <input
-            key={JSON.stringify([host, user])}
-            required
-            className={field}
-            type="password"
-            autoComplete="new-password"
-            name="secret"
-            aria-label={
-              provider?.id === "hostinger" ? "Mailbox password" : "App password"
-            }
+        {preset === "imap.gmail.com" && !password ? (
+          <GoogleMail
+            editing={editing}
+            initialUser={initialUser}
+            replies={replies}
+            done={done}
+            cancel={cancel}
+            password={() => usePassword(true)}
           />
-        </label>
-        {provider?.smtp !== "" && (
-          <label className="flex gap-2 items-center text-sm">
-            <input
-              type="checkbox"
-              className="accent-white"
-              checked={outgoing}
-              onChange={(e) => setOutgoing(e.target.checked)}
-            />
-            {editing?.sending
-              ? "Update outgoing mail settings"
-              : "Set up outgoing mail"}{" "}
-            · optional
-          </label>
-        )}
-        {outgoing ? (
-          <div className="grid gap-3">
-            {provider ? (
-              <p className="text-sm">{provider.smtp} · TLS 465</p>
-            ) : (
+        ) : (
+          <>
+            {!preset && saved.length === 1 && !custom && (
+              <button
+                type="button"
+                className="text-left text-sm underline underline-offset-4 [overflow-wrap:anywhere]"
+                onClick={() => selectProvider(saved[0])}
+              >
+                Use the same server · {saved[0]}
+              </button>
+            )}
+            {!preset ? (
               <label className={caption}>
-                SMTP host · TLS 465
+                IMAP host
                 <input
                   required
                   className={field}
-                  aria-label="SMTP host"
-                  placeholder="smtp.example.com"
-                  value={smtp}
-                  onChange={(e) => setSmtp(e.target.value)}
+                  aria-label="IMAP host"
+                  placeholder="imap.example.com"
+                  pattern="[a-zA-Z0-9.\-]+"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
                 />
               </label>
+            ) : (
+              <Card className="grid gap-2 text-sm text-t2 [overflow-wrap:anywhere]">
+                <span className="flex gap-2 items-center text-t1">
+                  <LockKeyhole size={15} className="shrink-0" />
+                  {host} · TLS 993
+                </span>
+                {provider && (
+                  <p>
+                    {provider.help}{" "}
+                    <a
+                      className="underline"
+                      href={provider.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Provider help ↗
+                    </a>
+                  </p>
+                )}
+              </Card>
+            )}
+            {!provider && (
+              <p className="text-sm text-t2">
+                Use IMAP with TLS on port 993. For Google Workspace, choose
+                Gmail.
+              </p>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={caption}>
+                Email or username
+                <input
+                  required
+                  className={field}
+                  aria-label="Username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  readOnly={!!editing}
+                  placeholder="you@example.com"
+                  autoComplete="off"
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                />
+              </label>
+              <label className={caption}>
+                Label · optional
+                <input
+                  className={field}
+                  aria-label="Mailbox label"
+                  name="label"
+                  placeholder="Work"
+                  maxLength={100}
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                />
+              </label>
+            </div>
+            {sameLabel && !duplicate && (
+              <p className="text-sm text-warn">
+                This label is already in use. Choose a different one to filter
+                these inboxes separately.
+              </p>
+            )}
+            {duplicate && (
+              <p role="alert" className="text-warn">
+                Already connected. Cancel and choose Edit to update this inbox.
+              </p>
             )}
             <label className={caption}>
-              SMTP password
+              {provider?.id === "hostinger"
+                ? "Mailbox password"
+                : "App password"}
               <input
-                key={JSON.stringify([host, user, smtp])}
+                key={JSON.stringify([host, user])}
+                required
+                className={field}
                 type="password"
                 autoComplete="new-password"
-                name="smtpSecret"
-                className={field}
-                placeholder="Use the IMAP password by default"
+                name="secret"
+                aria-label={
+                  provider?.id === "hostinger"
+                    ? "Mailbox password"
+                    : "App password"
+                }
               />
             </label>
+            {provider?.smtp !== "" && (
+              <label className="flex gap-2 items-center text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-white"
+                  checked={outgoing}
+                  onChange={(e) => setOutgoing(e.target.checked)}
+                />
+                {editing?.sending
+                  ? "Update outgoing mail settings"
+                  : "Set up outgoing mail"}{" "}
+                · optional
+              </label>
+            )}
+            {outgoing ? (
+              <div className="grid gap-3">
+                {provider ? (
+                  <p className="text-sm">{provider.smtp} · TLS 465</p>
+                ) : (
+                  <label className={caption}>
+                    SMTP host · TLS 465
+                    <input
+                      required
+                      className={field}
+                      aria-label="SMTP host"
+                      placeholder="smtp.example.com"
+                      value={smtp}
+                      onChange={(e) => setSmtp(e.target.value)}
+                    />
+                  </label>
+                )}
+                <label className={caption}>
+                  SMTP password
+                  <input
+                    key={JSON.stringify([host, user, smtp])}
+                    type="password"
+                    autoComplete="new-password"
+                    name="smtpSecret"
+                    className={field}
+                    placeholder="Use the IMAP password by default"
+                  />
+                </label>
+                <p className="text-sm text-t2">
+                  Use your full email address as the username. Approve sending
+                  on your Mac or trusted iPhone. The check sends no message.
+                </p>
+              </div>
+            ) : (
+              editing?.sending && (
+                <p className="text-sm text-t2">
+                  Your current SMTP settings and password will stay unchanged.
+                </p>
+              )
+            )}
             <p className="text-sm text-t2">
-              Use your full email address as the username. Approve sending on
-              your Mac or trusted iPhone. The check sends no message.
+              Credentials are saved on this dashboard. Only connect to servers
+              you trust.
             </p>
-          </div>
-        ) : (
-          editing?.sending && (
-            <p className="text-sm text-t2">
-              Your current SMTP settings and password will stay unchanged.
-            </p>
-          )
+            {error && (
+              <p role="alert" className="text-warn">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button
+                disabled={busy || duplicate}
+                type="submit"
+                variant="solid"
+                size="md"
+              >
+                {busy ? "Checking…" : "Test and save"}
+              </Button>
+              <Button disabled={busy} size="md" onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+          </>
         )}
-        <p className="text-sm text-t2">
-          Credentials are saved on this dashboard. Only connect to servers you
-          trust.
-        </p>
-        {error && (
-          <p role="alert" className="text-warn">
-            {error}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <Button
-            disabled={busy || duplicate}
-            type="submit"
-            variant="solid"
-            size="md"
-          >
-            {busy ? "Checking…" : "Test and save"}
-          </Button>
-          <Button disabled={busy} size="md" onClick={cancel}>
-            Cancel
-          </Button>
-        </div>
       </fieldset>
     </form>
   );

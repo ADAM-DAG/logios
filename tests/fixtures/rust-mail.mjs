@@ -122,6 +122,7 @@ async function inboxSetup(base, run, host, call) {
     await mail.getByRole("checkbox").check();
     await mail.getByText(/smtp.hostinger.com/).waitFor();
     await provider.selectOption("imap.gmail.com");
+    await button("Use an app password instead").click();
     assert.equal(await field("App password").inputValue(),"");
     await field("Username").fill("demo@example.org");
     await shot("gmail");
@@ -176,6 +177,28 @@ async function inboxSetup(base, run, host, call) {
     const boxes=services.find(s=>s.id==="mail").mailboxes;
     assert.deepEqual(boxes.map(b=>[b.user,b.label,b.sending]),[["a@example.org","Primary",true]]);
     assert(!JSON.stringify(boxes).match(/password|secret/i));
+    await button("Add multiple inboxes").click();
+    const users=Array.from({length:15},(_,i)=>"desk"+(i+1)+"@example.org");
+    await field("Mailbox addresses").fill(JSON.stringify({inboxes:[...users,"DESK1@example.org","a@example.org"]}));
+    await mail.getByText(/15 new · 1 already connected/).waitFor();
+    await shot("batch");
+    await field("Provider").selectOption("other");
+    await field("Shared IMAP host").fill(host);
+    await mail.getByRole("checkbox").check();
+    await field("Shared SMTP host").fill(host);
+    await button("Review inboxes").click();
+    for(const user of users.slice(0,-1)) await field("Password for "+user).fill(randomUUID());
+    await button("Test and connect").click();
+    await mail.getByText("14 of 15 connected").waitFor();
+    await button("Retry remaining").waitFor();
+    await field("Password for "+users.at(-1)).fill(randomUUID());
+    await button("Retry remaining").click();
+    await mail.getByText("15 of 15 connected").waitFor();
+    await button("Done").click();
+    await button("Edit "+users.at(-1)).waitFor();
+    const saved=(await (await call("services")).json()).services.find(s=>s.id==="mail").mailboxes;
+    assert.equal(saved.length,16);
+    assert(saved.every(b=>b.sending && b.host===host));
   } finally {await browser.close()}
 }
 
