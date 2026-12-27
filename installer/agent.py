@@ -146,6 +146,14 @@ def plan_install(args):
                     "Docker project already exists. Restore its config or use another instance."
                 )
                 break
+    # Check only the public capability label. Never read a container's credentials.
+    board = ""
+    if existing and not issues and not config.get("LOGIOS_ORIGIN"):
+        board = probe(
+            "docker", "ps", "--filter", "label=com.docker.compose.project=" + project,
+            "--filter", "label=com.docker.compose.service=board",
+            "--format", '{{.ID}} {{.Label "app.logios.chatgpt"}}',
+        )
     if getattr(args, "resume_only", False) and (
         not existing or selected != previous or args.reconfigure or args.new_only
         or config.get("LOGIOS_ORIGIN")
@@ -190,6 +198,8 @@ def plan_install(args):
         resources=h["resources"],
         project=project,
         installed=existing,
+        plan_session=bool(re.fullmatch(r"[a-f0-9]+ session", board)),
+        dashboard_update=bool(re.fullmatch(r"[a-f0-9]+", board)),
         services=selected,
         current=previous,
         ports=ports,
@@ -234,6 +244,14 @@ def execute(args):
             project=plan["project"],
             **json.loads(result.stdout),
         )
+    if args.action == "update-dashboard":
+        if not plan["dashboard_update"]:
+            return dict(plan, ok=False, state="blocked", next="Check the running private dashboard.")
+        if run_cli("update-dashboard").returncode:
+            return dict(plan, ok=False, state="failed", problem="compose")
+        updated = plan_install(args)
+        return dict(updated, ok=updated["plan_session"],
+                    state="updated" if updated["plan_session"] else "failed")
     if args.action == "status":
         return inspect_stack(plan)
     if args.action == "stop":
@@ -291,6 +309,7 @@ def main(argv):
             choices=(
                 "plan",
                 "apply",
+                "update-dashboard",
                 "status",
                 "stop",
                 "backup",

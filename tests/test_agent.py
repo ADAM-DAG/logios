@@ -82,6 +82,19 @@ class PlanTests(unittest.TestCase):
         self.run_cli.assert_called_once_with("start", env=None)
         self.assertIn("--resume-only", remote.agent_options(SimpleNamespace(resume_only=True)))
 
+    def test_update_only_running_legacy_dashboard(self):
+        self.assertFalse(self.call("update-dashboard")["ok"])
+        self.checks.return_value.update(existing=True, selected=["hermes"])
+        self.assertFalse(self.call("update-dashboard")["ok"])
+        self.run_cli.assert_not_called()
+        self.probe.side_effect = ["aabbcc", "ddeeff session"]
+        updated = self.call("update-dashboard")
+        self.assertEqual(updated["state"], "updated")
+        self.assertTrue(updated["plan_session"])
+        self.run_cli.assert_called_once_with("update-dashboard")
+        self.settings.return_value.update(LOGIOS_ORIGIN="https://test.invalid")
+        self.assertFalse(self.call("update-dashboard")["ok"])
+
     def test_installable_catalog_and_port_selection(self):
         catalog = self.call("catalog")
         self.assertEqual(set(catalog["apps"]), {"gitea", "kuma", "restic", "vikunja", "homeassistant"})

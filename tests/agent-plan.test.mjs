@@ -356,7 +356,7 @@ test("server Hermes has its own provider and never pulls implicit local models",
   assert.match(hosted.check, /--services voice,hermes --new-only/);
   assert.equal(
     hosted.hermes,
-    "python3 logios.py hermes --ssh user@lab --provider openai-codex",
+    "python3 logios.py hermes --ssh user@lab --provider nous",
   );
   assert.doesNotMatch(hosted.install, /--starter-models/);
   assert.match(

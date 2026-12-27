@@ -143,7 +143,7 @@ def agent_options(args):
 def transfer(mode, args):
     data = bundle()
     revision = hashlib.sha256(data).hexdigest()
-    save = mode != "agent" or args.action == "apply"
+    save = mode != "agent" or args.action in ("apply", "update-dashboard")
     command = shlex.join(
         [
             "python3",

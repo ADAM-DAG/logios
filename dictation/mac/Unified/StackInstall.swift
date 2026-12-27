@@ -14,10 +14,11 @@ struct StackInstall: Equatable, Sendable {
     "gitea": "Gitea", "kuma": "Uptime Kuma", "vikunja": "Vikunja",
     "homeassistant": "Home Assistant", "restic": "Restic",
   ]
-  var tools: String { profiles.compactMap { Self.names[$0] }.joined(separator: ", ") }
+  var tools: String { profiles.isEmpty ? "Logios dashboard" : profiles.compactMap { Self.names[$0] }.joined(separator: ", ") }
 
   init(request: [String: String], value: String) throws {
-    let services = (request["profiles"] ?? "ai").components(separatedBy: ",")
+    let choice = request["profiles"] ?? "ai"
+    let services = choice == "core" ? [] : choice.components(separatedBy: ",")
     guard let target = request["target"], ["ssh", "mac"].contains(target),
       (target == "mac" ? value.isEmpty : Self.validHost(value)),
       services.allSatisfy({ Self.names[$0] != nil }), Set(services).count == services.count,
@@ -38,7 +39,7 @@ struct StackInstall: Equatable, Sendable {
   }
 
   static let providers = [
-    "all", "openai-codex", "nous", "anthropic", "xai-oauth", "minimax-oauth",
+    "all", "nous", "anthropic", "xai-oauth", "minimax-oauth",
     "openrouter", "openai-api", "gemini", "deepseek", "custom", "lmstudio",
     "bedrock", "vertex", "azure-foundry",
   ]
@@ -74,10 +75,11 @@ struct StackInstall: Equatable, Sendable {
     var args: [String]
     switch action {
     case "aiPlan", "aiInstall", "aiResume":
-      args = [action == "aiPlan" ? "plan" : "apply", "--services", profiles.joined(separator: ","),
+      args = [action == "aiPlan" ? "plan" : "apply", "--services", profiles.isEmpty ? "core" : profiles.joined(separator: ","),
               "--port", String(port), action == "aiResume" ? "--resume-only" : "--new-only"]
       if split { args += ["--n8n-port", "19679"] }
       if starter { args.append("--starter-models") }
+    case "aiUpdate": args = ["update-dashboard"]
     case "aiStatus": args = ["status"]
     case "openStack": args = ["open"]
     default: throw AppFailure.generationFailed
@@ -142,8 +144,17 @@ struct StackInstall: Equatable, Sendable {
       && (plan["ports"] as? [String: Any])?["dashboard"] as? Int == port
     let current = plan["current"] as? [String] ?? []
     let installed = plan["installed"] as? Bool == true
+    if action == "aiUpdate" {
+      guard process.terminationStatus == 0, plan["state"] as? String == "updated",
+        plan["ok"] as? Bool == true, plan["plan_session"] as? Bool == true else {
+        return ["error": "Couldn’t update the dashboard. Check Docker and the running installation."]
+      }
+      return ["state": "existing", "planAccess": "yes"]
+    }
     if action == "aiPlan", installed {
-      return ["state": "existing", "hermes": current.contains("hermes") ? "yes" : "no"]
+      let access = plan["plan_session"] as? Bool == true ? "yes" :
+        plan["dashboard_update"] as? Bool == true ? "update" : "unavailable"
+      return ["state": "existing", "hermes": current.contains("hermes") ? "yes" : "no", "planAccess": access]
     }
     let state = plan["state"] as? String
     var names = ["Dashboard"]

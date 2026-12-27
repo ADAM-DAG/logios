@@ -193,7 +193,7 @@ export function ProviderForm({
           </h3>
           <p className="text-t2">
             {item.id === "hermes"
-              ? "Choose ChatGPT, another provider or local models. Sign in after installation."
+              ? "Choose a provider or local models. For a ChatGPT plan, select ChatGPT above."
               : "Run local models with Hermes and Ollama on this Linux server."}
           </p>
         </div>

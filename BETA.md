@@ -8,7 +8,7 @@
 
 **Machine switcher** — [Open a running dashboard](dictation/mac/Unified/Guide.md#switch-dashboards) in the Mac window from **Settings → Machines**. The planner checks and installs the chosen Docker tools on each target after approval. Accounts and data stay separate.
 
-**Linux AI from the Mac** — Choose **ChatGPT → Use ChatGPT on a server** to [sign in through Hermes on Linux](dictation/mac/Unified/Guide.md#install-hermes-on-linux). Logios shows a device code for ChatGPT, Nous, Grok and MiniMax. Approve access in the browser, then choose a model in Logios. Other providers use the private Terminal flow. Local Ollama is also available. The Mac setup tests simulate SSH. The standalone gateway and model selection were checked offline with the pinned Hermes image. Live provider sign-in, physical pairing and a full Docker installation still need verification.
+**Linux AI from the Mac** — Choose **ChatGPT → Use ChatGPT on a server** to [connect directly to Logios](dictation/mac/Unified/Guide.md#use-chatgpt-on-linux) on a private server you control. Sign in again after a dashboard restart. For Hermes, use a device code for Nous, Grok or MiniMax, the private Terminal flow for other providers, or local Ollama. Tests simulate SSH and OpenAI sign-in. Live sign-in, physical pairing and a full Docker installation still need verification.
 
 This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 

@@ -32,7 +32,7 @@ export function ServerInstall({
   const hermes = name === "Hermes";
   const [provider, select] = useState(hermes ? defaultProvider : "ollama");
   const local = provider === "ollama";
-  const profile = local ? "ai" : "hermes";
+  const profile = chatGPT ? "core" : local ? "ai" : "hermes";
   const [starter, download] = useState(false);
   const [busy, working] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -49,9 +49,10 @@ export function ServerInstall({
     install: "python3 logios.py agent apply" + flags,
     status: "python3 logios.py agent status" + ssh,
     connect: "python3 logios.py connect" + ssh,
-    hermes: local
-      ? undefined
-      : "python3 logios.py hermes" + ssh + " --provider " + provider,
+    hermes:
+      chatGPT || local
+        ? undefined
+        : "python3 logios.py hermes" + ssh + " --provider " + provider,
   };
   useLayoutEffect(() => {
     panel.current?.parentElement?.scrollTo(0, 0);
@@ -111,9 +112,11 @@ export function ServerInstall({
                       Choose your server
                     </h3>
                     <p className="text-t2">
-                      {hermes
-                        ? "Use your ChatGPT plan, another provider or local models through Hermes on Linux."
-                        : "Run Hermes and Ollama together on Linux."}{" "}
+                      {chatGPT
+                        ? "Connect your ChatGPT plan directly to Logios on a private Linux server you control."
+                        : hermes
+                          ? "Choose a provider or use local models through Hermes on Linux."
+                          : "Run Hermes and Ollama together on Linux."}{" "}
                       We’ll check the machine first.
                     </p>
                   </div>
@@ -146,7 +149,7 @@ export function ServerInstall({
                 <StackPanel
                   key={provider}
                   stack={stack}
-                  provider={provider}
+                  provider={chatGPT ? undefined : provider}
                   changeProvider={
                     hermes
                       ? (id) => {
@@ -158,8 +161,14 @@ export function ServerInstall({
                   profiles={[profile]}
                   remote
                   starter={starter}
-                  tools={local ? ["Hermes", "Ollama"] : ["Hermes"]}
-                  existing={connect}
+                  tools={
+                    chatGPT
+                      ? ["Logios dashboard"]
+                      : local
+                        ? ["Hermes", "Ollama"]
+                        : ["Hermes"]
+                  }
+                  existing={chatGPT ? undefined : connect}
                   changeStarter={download}
                   close={() => show(false)}
                   working={working}

@@ -305,7 +305,7 @@ export function SetupAssistant({
                             />
                             <div className="border-t border-line" />
                             <ServerInstall
-                              name="Hermes"
+                              name="ChatGPT"
                               chatGPT
                               host={plan.server ? plan.host : ""}
                               disabled={busy}
@@ -351,7 +351,7 @@ export function SetupAssistant({
                       </label>
                       {provider === "chatgpt" && (
                         <ServerInstall
-                          name="Hermes"
+                          name="ChatGPT"
                           chatGPT
                           host={plan.server ? plan.host : ""}
                           disabled={busy}

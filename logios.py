@@ -54,6 +54,7 @@ parser.add_argument(
         "restore",
         "check",
         "update",
+        "update-dashboard",
         "trust",
         "revoke",
         "provision",
@@ -114,6 +115,7 @@ if args.command in (
     "install",
     "start",
     "update",
+    "update-dashboard",
     "configure",
     "stop",
     "model",
@@ -278,10 +280,15 @@ def pull_model():
 try:
     if args.command == "configure":
         configure(args.services)
-    if args.command in ("install", "start", "configure", "update"):
+    if args.command in ("install", "start", "configure", "update", "update-dashboard"):
         from installer.networks import start_stack
 
-        start_stack(base, env, settings)
+        if args.command == "update-dashboard":
+            if env.get("LOGIOS_ORIGIN"):
+                sys.exit("Use the existing private HTTPS dashboard.")
+            compose("up", "-d", "--no-deps", "--build", "board")
+        else:
+            start_stack(base, env, settings)
         for _ in range(60):
             result = subprocess.run(
                 base + ["exec", "-T", "board", "logios", "health"],

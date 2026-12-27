@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Boxes, Check, ChevronDown, Cpu, Terminal } from "lucide-react";
-import { Button, ProviderIcon } from "@/ui";
+import {
+  Boxes,
+  Check,
+  ChevronDown,
+  Cpu,
+  MessageCircle,
+  Terminal,
+} from "lucide-react";
+import { Button } from "@/ui";
 import { machineBridge, type MachineResponse } from "./Machines";
 
 import groups from "../../installer/providers.json";
-export const defaultProvider = "openai-codex";
+export const defaultProvider = "nous";
 export function providerName(id: string) {
-  if (id === defaultProvider) return "ChatGPT subscription";
   if (id === "ollama") return "Ollama";
   return (
     Object.values(groups)
@@ -38,15 +44,11 @@ export function HermesProvider({
           aria-pressed={value === defaultProvider}
           onClick={() => change(defaultProvider)}
         >
-          <ProviderIcon
-            provider="chatgpt"
-            color="currentColor"
-            className="size-5 shrink-0"
-          />
+          <MessageCircle size={20} className="shrink-0" />
           <span className="flex-1">
-            <span className="block font-medium">ChatGPT subscription</span>
+            <span className="block font-medium">Nous Portal</span>
             <span className="block text-sm text-t2">
-              Sign in with your plan via Codex. No API key.
+              Sign in with your Nous account.
             </span>
           </span>
           {value === defaultProvider && <Check size={17} />}
@@ -80,7 +82,7 @@ export function HermesProvider({
             <span className="block text-sm text-t2">
               {other
                 ? "Change provider"
-                : "Claude, Nous, Gemini, API keys and more"}
+                : "Claude, Grok, Gemini, API keys and more"}
             </span>
           </span>
           <ChevronDown size={16} />
@@ -112,9 +114,7 @@ export function HermesProvider({
 }
 
 export function deviceLogin(provider: string) {
-  return [defaultProvider, "nous", "xai-oauth", "minimax-oauth"].includes(
-    provider,
-  );
+  return ["nous", "xai-oauth", "minimax-oauth"].includes(provider);
 }
 
 export function HermesSignIn({
@@ -133,8 +133,7 @@ export function HermesSignIn({
   const [login, update] = useState<MachineResponse>();
   const [choice, choose] = useState("0");
   const [copied, copy] = useState(false);
-  const name =
-    selected === defaultProvider ? "ChatGPT" : providerName(selected);
+  const name = providerName(selected);
   const device = deviceLogin(selected);
   const phase = login?.phase;
   const session = login?.session;
@@ -218,13 +217,6 @@ export function HermesSignIn({
   return (
     <section className="grid gap-3 min-w-0 rounded-xl bg-card border border-line p-4">
       <h3 className="font-medium flex items-center gap-2">
-        {selected === defaultProvider && (
-          <ProviderIcon
-            provider="chatgpt"
-            color="currentColor"
-            className="size-5"
-          />
-        )}
         {phase === "connected"
           ? name + " connected"
           : phase === "models"

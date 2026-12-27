@@ -741,13 +741,9 @@ async function progress() {
   }
   $("hermesSetup").hidden = !(ready && s.hermesLauncher);
   if (ready && s.hermesLauncher) {
-    $("hermesHint").textContent =
-      (s.remote
-        ? "Run this in a second SSH session on this server."
-        : "Run this in a private terminal on this machine.") +
-      (s.hermesProvider === "openai-codex"
-        ? " Use the link and device code shown by Hermes to sign in to ChatGPT."
-        : "");
+    $("hermesHint").textContent = s.remote
+      ? "Run this in a second SSH session on this server."
+      : "Run this in a private terminal on this machine.";
     $("hermesCommand").textContent = s.hermesLauncher;
   }
   $("open").hidden = !ready;

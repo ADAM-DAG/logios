@@ -336,7 +336,7 @@ export function setupCommands(
         ? "python3 logios.py hermes" +
           ssh +
           " --provider " +
-          (plan.hermesProvider ?? "openai-codex")
+          (plan.hermesProvider ?? "nous")
         : undefined,
     };
   });

@@ -141,10 +141,10 @@ class SetupTests(unittest.TestCase):
         self.checks.return_value.update(launcher="python3 logios.py", remote=True)
         self.cli.return_value = "Hermes up\n"
         with patch.dict("os.environ", {"LOGIOS_WIZARD_INSTANCE": "lab"}):
-            installer.install("docker", ["hermes"], False, None, provider="openai-codex")
+            installer.install("docker", ["hermes"], False, None, provider="nous")
         self.assertEqual(installer.STATUS["stage"], "ready")
         self.assertEqual(installer.STATUS["hermesLauncher"],
-                         "python3 logios.py hermes --provider openai-codex --instance lab")
+                         "python3 logios.py hermes --provider nous --instance lab")
         self.assertEqual([c.args[0] for c in self.cli.call_args_list], ["install", "check"])
 
     def test_custom_model_install_skips_downloads(self):

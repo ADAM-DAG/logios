@@ -45,6 +45,7 @@ struct Board {
     disk: Store,
     login: tokio::sync::Mutex<chatgpt::Login>,
     local_plan: bool,
+    server_plan: Option<chatgpt::ServerSession>,
     settings: Mutex<V>,
     http: reqwest::Client,
     origin: Option<String>,
@@ -252,7 +253,7 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     }
     let path = parts.uri.path();
     let method = parts.method.as_str();
-    if a.local_plan && method == "GET" && path == "/auth/callback" {
+    if chatgpt::allowed(a, host) && method == "GET" && path == "/auth/callback" {
         return chatgpt::callback(a, host, parts.uri.query().unwrap_or_default()).await;
     }
     let speech = path == "/v1/audio/transcriptions";
@@ -369,7 +370,9 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
             ["services", ..] | ["reports", "restic"] | ["home", "connections", _] | ["transcribe"],
         ) => services::api(a, i, p).await,
         (_, ["widgets", ..] | ["home", "widgets"]) => widgets::api(a, i, p).await,
-        (_, ["chatgpt", action]) if a.local_plan => chatgpt::manage(a, i, action).await,
+        (_, ["chatgpt", action]) if chatgpt::allowed(a, header(&i.h, "host")) => {
+            chatgpt::manage(a, i, action).await
+        }
         (_, ["chat" | "models", ..]) => chat::api(a, i, p).await,
         (_, ["push", ..]) => push::api(a, i, p).await,
         (_, ["history", ..]) => history::api(a, i, p).await,
@@ -495,14 +498,29 @@ async fn execute(cmd: String) -> Result<()> {
             "Expected a private HTTPS origin"
         )
     }
+    let server_plan = if origin.is_none() && cmd == "serve" {
+        chatgpt::ServerSession::open(&disk)?
+    } else {
+        None
+    };
+    if server_plan.is_some() {
+        // A new server process has no grant. Never inherit account-specific routes.
+        chat::reset_routes(&mut data, "chatgpt");
+    }
     let a = Arc::new(Board {
-        local_plan: host == "127.0.0.1" && origin.is_none(),
+        local_plan: host == "127.0.0.1" && origin.is_none() && server_plan.is_none(),
         login: tokio::sync::Mutex::new(chatgpt::Login::new(
-            bound
+            server_plan
                 .as_ref()
-                .and_then(|(l, _)| l.local_addr().ok())
-                .map(|addr| addr.port()),
+                .map(|session| session.port)
+                .or_else(|| {
+                    bound
+                        .as_ref()
+                        .and_then(|(l, _)| l.local_addr().ok())
+                        .map(|addr| addr.port())
+                }),
         )),
+        server_plan,
         disk,
         http,
         origin,

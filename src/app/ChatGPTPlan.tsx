@@ -5,6 +5,7 @@ import { Button } from "@/ui";
 
 export type PlanAccount = {
   connected: boolean;
+  sessionOnly?: boolean;
   returning: boolean;
   email?: string;
 };
@@ -121,6 +122,13 @@ export function ChatGPTPlan({
   }
   return (
     <div className="grid gap-2 min-w-0">
+      {account.sessionOnly && (
+        <p className="text-sm text-t2">
+          {account.connected
+            ? "Connected until you disconnect ChatGPT or restart this dashboard. Closing the Mac app leaves this session running."
+            : "Only connect on a private server you control. Logios keeps sign-in tokens in memory until the dashboard restarts. Requests for the tasks you enable go to OpenAI and count toward your plan."}
+        </p>
+      )}
       {account.connected ? (
         <>
           <div className="flex items-center flex-wrap gap-2">

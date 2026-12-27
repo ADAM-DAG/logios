@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class HermesLogin {
   static let domains = [
-    "openai-codex": ["auth.openai.com"], "nous": ["nousresearch.com"],
+    "nous": ["nousresearch.com"],
     "xai-oauth": ["x.ai", "grok.com"], "minimax-oauth": ["minimax.io", "minimaxi.com"],
   ]
   let id = UUID().uuidString
@@ -54,7 +54,6 @@ final class HermesLogin {
   }
 
   static func validURL(_ value: String, for provider: String) -> Bool {
-    if provider == "openai-codex" { return value == "https://auth.openai.com/codex/device" }
     guard value.utf8.count <= 2048, let url = URL(string: value), url.scheme == "https",
       let host = url.host?.lowercased(), url.user == nil, url.password == nil, url.port == nil,
       let allowed = domains[provider] else { return false }

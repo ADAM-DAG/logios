@@ -24,7 +24,7 @@ type Props = {
   starter: boolean;
   tools: string[];
 };
-type Action = "aiPlan" | "aiInstall" | "aiStatus" | "aiResume";
+type Action = "aiUpdate" | "aiPlan" | "aiInstall" | "aiStatus" | "aiResume";
 
 export function StackPanel({
   stack,
@@ -55,6 +55,8 @@ export function StackPanel({
   const [signingIn, setSigningIn] = useState(false);
   const [attempted, tried] = useState(false);
   const bridge = machineBridge();
+  const direct = profiles.length === 1 && profiles[0] === "core";
+  const [access, setAccess] = useState<"yes" | "update" | "unavailable">();
   const ai = profiles.includes("ai");
   const ready = state === "ready";
   const running = state === "running";
@@ -62,17 +64,20 @@ export function StackPanel({
   const aiOnly = ai && profiles.length === 1;
   const hermesOnly = profiles.length === 1 && profiles[0] === "hermes";
   const setupProvider =
+    !direct &&
     remote &&
     ((running && profiles.includes("hermes")) || (found && hasProvider));
   const title =
     attempted && !running && !found
       ? "Service status"
       : running
-        ? hermesOnly
-          ? "Hermes is running"
-          : aiOnly
-            ? "Hermes and Ollama are running"
-            : "Your tools are running"
+        ? direct
+          ? "Your dashboard is running"
+          : hermesOnly
+            ? "Hermes is running"
+            : aiOnly
+              ? "Hermes and Ollama are running"
+              : "Your tools are running"
         : found
           ? "Logios is already installed"
           : aiOnly
@@ -94,6 +99,12 @@ export function StackPanel({
         starter: starter ? "yes" : "no",
         split: split ? "yes" : "no",
       });
+      if (action === "aiUpdate" && result.error) {
+        setState(undefined);
+        fail(result.error);
+        return;
+      }
+      setAccess(result.planAccess);
       if (result.absent === "yes") tried(false);
       else if (
         (action === "aiInstall" && result.error !== "Cancelled.") ||
@@ -107,7 +118,7 @@ export function StackPanel({
       setState(result.state === "opened" ? undefined : result.state);
       fail(result.error ?? "");
     } catch {
-      if (action !== "aiPlan") tried(true);
+      if (action !== "aiPlan" && action !== "aiUpdate") tried(true);
       setState(undefined);
       fail(
         "The connection to " +
@@ -131,11 +142,9 @@ export function StackPanel({
           />
           {ai ? null : (
             <p className="text-sm text-t2">
-              {provider === "openai-codex"
-                ? "After installation, sign in with a device code. Hermes uses your ChatGPT plan on the server."
-                : deviceLogin(provider)
-                  ? "Sign in here after installation and choose a model. Provider fees may apply."
-                  : "Choose a model privately in Terminal after installation. Your provider’s usage charges may apply."}
+              {deviceLogin(provider)
+                ? "Sign in here after installation and choose a model. Provider fees may apply."
+                : "Choose a model privately in Terminal after installation. Your provider’s usage charges may apply."}
             </p>
           )}
         </>
@@ -174,14 +183,22 @@ export function StackPanel({
           {error}
         </p>
       )}
-      {found && !signingIn && (
+      {found && !direct && !signingIn && (
         <Button disabled={!!pending} onClick={() => run("aiStatus")}>
           {pending ? "Checking services…" : "Check server status"}
         </Button>
       )}
       {running || found ? (
         <>
-          {setupProvider ? (
+          {direct ? (
+            <p className="text-t2">
+              {access === "update"
+                ? "This server runs an older dashboard. Update it to connect your ChatGPT plan directly. Your services and data stay in place."
+                : access === "unavailable"
+                  ? "Start your private dashboard and check again. ChatGPT sign-in needs the private SSH connection."
+                  : "In AI defaults, choose Connect ChatGPT plan. Approve Logios in your browser, then choose a model and save."}
+            </p>
+          ) : setupProvider ? (
             <HermesSignIn
               host={stack.host}
               onActivity={setSigningIn}
@@ -196,8 +213,28 @@ export function StackPanel({
                 : "Switch between dashboards at the top of the window. Each machine keeps its own data."}
             </p>
           )}
-          {!signingIn && (
-            <OpenStack host={stack.host} local={!remote} close={close} />
+          {direct && access === "update" ? (
+            <Button
+              size="md"
+              variant="solid"
+              disabled={!!pending}
+              onClick={() => run("aiUpdate")}
+            >
+              {pending ? "Updating dashboard…" : "Update dashboard"}
+            </Button>
+          ) : direct && access === "unavailable" ? (
+            <Button disabled={!!pending} onClick={() => run("aiPlan")}>
+              Check dashboard
+            </Button>
+          ) : (
+            !signingIn && (
+              <OpenStack
+                host={stack.host}
+                local={!remote}
+                close={close}
+                models={direct}
+              />
+            )
           )}
           {running && ai && (
             <p className="text-sm text-t2">
@@ -226,9 +263,11 @@ export function StackPanel({
                 ? "Docker and port checks passed. Install on " +
                   label +
                   " when you’re ready."
-                : changeProvider
-                  ? "Includes a private dashboard on port 8787. Existing installations stay unchanged."
-                  : "This creates a private Docker dashboard. Existing installations stay unchanged."}
+                : direct
+                  ? "Logios uses your plan directly. No Hermes or local models are needed. Sign in again after a dashboard restart."
+                  : changeProvider
+                    ? "Includes a private dashboard on port 8787. Existing installations stay unchanged."
+                    : "This creates a private Docker dashboard. Existing installations stay unchanged."}
           </p>
           {ai && changeStarter && !attempted && (
             <label className="flex items-start gap-3 cursor-pointer">
@@ -298,11 +337,13 @@ export function StackPanel({
                 {ready ? (
                   <>
                     <Check size={16} />
-                    {aiOnly
-                      ? "Install Hermes and Ollama"
-                      : hermesOnly
-                        ? "Install Hermes"
-                        : "Install tools"}
+                    {direct
+                      ? "Install dashboard"
+                      : aiOnly
+                        ? "Install Hermes and Ollama"
+                        : hermesOnly
+                          ? "Install Hermes"
+                          : "Install tools"}
                   </>
                 ) : attempted ? (
                   remote ? (

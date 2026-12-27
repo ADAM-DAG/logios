@@ -2,6 +2,8 @@ services:
   board:
     networks: [default, apps]
     build: .
+    labels:
+      app.logios.chatgpt: session
     restart: unless-stopped
     init: true
     ports: ["127.0.0.1:${LOGIOS_PORT:-8787}:8787"]
@@ -14,6 +16,8 @@ services:
       LOGIOS_HOMEASSISTANT_PORT: ${LOGIOS_HOMEASSISTANT_PORT:-28790}
       N8N_PORT: ${LOGIOS_N8N_PORT:-5679}
       LOGIOS_SERVICES: ${COMPOSE_PROFILES:-}
+      # The private SSH tunnel forwards the published port, not container port 8787.
+      LOGIOS_PLAN_PORT: ${LOGIOS_PORT:-8787}
       HERMES_KEY: ${LOGIOS_HERMES_KEY:-}
       SPEECH_KEY: ${LOGIOS_SPEECH_KEY:-}
       LOGIOS_PUSH_CONTACT: ${LOGIOS_PUSH_CONTACT:-}

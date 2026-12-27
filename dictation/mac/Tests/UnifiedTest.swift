@@ -52,7 +52,7 @@ struct UnifiedTest {
     Dashboard.installMenus(menu)
     precondition(menu.item(at: 0)?.submenu?.items.last?.keyEquivalent == "q")
     precondition(menu.item(at: 1)?.submenu?.items.first?.keyEquivalent == "w")
-    precondition(!HermesLogin.validURL("https://auth.openai.com.evil.example/codex/device", for: "openai-codex"))
+    precondition(!HermesLogin.validURL("https://auth.openai.com/codex/device", for: "openai-codex"))
     precondition(!HermesLogin.validURL("https://x.ai@invalid.example", for: "xai-oauth"))
     let dashboard = Dashboard(helper)
     defer { dashboard.stop() }
@@ -97,6 +97,30 @@ struct UnifiedTest {
     try await snapshot("start")
     try await click("ChatGPT")
     try await snapshot("chatgpt-machine")
+    try await click("Use ChatGPT on a server")
+    try await panelButton("I already have SSH access")
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] input[aria-label=\"SSH host\"]')")
+    _ = try await dashboard.web?.evaluateJavaScript("""
+      const planHost = document.querySelector('[role=dialog] input[aria-label="SSH host"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(planHost, 'lab');
+      planHost.dispatchEvent(new Event('input',{bubbles:true}));
+      """)
+    try await panelButton("Check connection and hardware")
+    try await panelButton("Review server install")
+    try await panelButton("Check install plan")
+    try await panelButton("Install dashboard")
+    try await wait(dashboard, for: "document.body.innerText.includes('Open AI defaults on server')")
+    try await snapshot("chatgpt-server")
+    try await panelButton("Open AI defaults on server")
+    for _ in 0..<120 {
+      if let other = dashboard.stackView,
+        (try? await other.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan') && !window.webkit?.messageHandlers?.linuxSetup")) as? Bool == true { break }
+      try await Task.sleep(for:.milliseconds(125))
+    }
+    guard let server = dashboard.stackView, try await server.evaluateJavaScript("location.hash === '#services/models' && document.body.innerText.includes('Connect ChatGPT plan')") as? Bool == true else { throw AppFailure.generationFailed }
+    dashboard.disconnectStack()
+    try await wait(dashboard, for: "!document.querySelector('[role=dialog]')")
+    print("Direct server plan installs only the dashboard and opens AI defaults.")
     try await click("Use ChatGPT on this Mac")
     try await wait(dashboard, for: "document.body.innerText.includes('Continue with ChatGPT')")
     try await snapshot("assistant")
@@ -148,7 +172,7 @@ struct UnifiedTest {
     try await wait(dashboard, for: "document.body.innerText.includes('Hermes is running')")
     try await verifyPlanRequired()
     try await snapshot("server-connected")
-    try await panelButton("Sign in with ChatGPT")
+    try await panelButton("Sign in with Nous Portal")
     try await wait(dashboard, for: "document.body.innerText.includes('ABCD-1234') && !document.body.innerText.includes('discard-me')")
     try await snapshot("device-code")
     try await wait(dashboard, for: "document.body.innerText.includes('Choose a model') && !!document.querySelector('[role=dialog] option[value=\"1\"]')")
@@ -159,7 +183,7 @@ struct UnifiedTest {
       """)
     try await snapshot("model")
     try await panelButton("Save model and restart Hermes")
-    try await wait(dashboard, for: "document.body.innerText.includes('ChatGPT connected')")
+    try await wait(dashboard, for: "document.body.innerText.includes('Nous Portal connected')")
     print("Device challenge, model selection, recovery and Mac window controls passed.")
     _ = try await dashboard.web?.evaluateJavaScript("document.querySelectorAll('[role=dialog] input[type=checkbox]').item(1).click()")
     try await panelButton("Open in Logios")

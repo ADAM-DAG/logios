@@ -8,7 +8,7 @@ import shlex
 from .hermes import RESOLVE
 from .remote import ssh_base
 
-PROVIDERS = ("openai-codex", "nous", "xai-oauth", "minimax-oauth")
+PROVIDERS = ("nous", "xai-oauth", "minimax-oauth")
 
 # Use the device-flow implementation in the pinned Hermes image without
 # starting its web server or forwarding a port. Keep library output private.

@@ -196,7 +196,7 @@ try {
       await page.locator("#options [value=hermes]").check();
       assert.equal(
         await page.locator("#provider").inputValue(),
-        "openai-codex",
+        "nous",
       );
       assert.ok(await page.locator("#starterRow").isHidden());
       assert.ok(!(await page.locator("#starter").isChecked()));

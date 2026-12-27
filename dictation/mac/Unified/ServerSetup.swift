@@ -7,6 +7,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
   weak var dashboard: Dashboard?
   private var busy = false
   private var approvedPlan: StackInstall?
+  private var dashboardUpgrade: StackInstall?
   private var resumable: StackInstall?
   private var hermesHost: String?
   private var login: HermesLogin?
@@ -101,7 +102,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       #if !LOGIOS_TEST
       let alert = NSAlert()
       alert.messageText = "Sign in to Hermes on \(value)?"
-      alert.informativeText = "Only continue if you trust this server. Hermes will store your \(provider == "openai-codex" ? "ChatGPT" : provider) credentials there after browser approval. Choose a model in Logios to restart Hermes."
+      alert.informativeText = "Only continue if you trust this server. Hermes will store your \(provider) credentials there after browser approval. Choose a model in Logios to restart Hermes."
       alert.addButton(withTitle: "Continue")
       alert.addButton(withTitle: "Cancel")
       guard alert.runModal() == .alertFirstButtonReturn else { return cancelled }
@@ -143,9 +144,13 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       _ = try await NSWorkspace.shared.open([file], withApplicationAt: terminal, configuration: .init())
       #endif
       return ["state": "opened"]
-    case "aiPlan", "aiInstall", "aiResume", "aiStatus", "openStack":
+    case "aiPlan", "aiInstall", "aiUpdate", "aiResume", "aiStatus", "openStack":
       let install = try StackInstall(request: request, value: value)
       let onLaunch = !install.local && request["startup"] == "yes"
+      let upgrade = dashboardUpgrade
+      dashboardUpgrade = nil
+      guard action != "aiUpdate" || (install == upgrade && install.profiles.isEmpty && !install.local)
+      else { return ["error": "Check the dashboard installation again before updating."] }
       let previous = approvedPlan
       approvedPlan = nil
       let retry = resumable
@@ -158,7 +163,10 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       }
       #if !LOGIOS_TEST
       let alert = NSAlert()
-      if action == "aiResume" {
+      if action == "aiUpdate" {
+        alert.messageText = "Update Logios on \(install.label)?"
+        alert.informativeText = "Rebuild and restart only the dashboard. Keep its saved data and leave Hermes and other services running."
+      } else if action == "aiResume" {
         alert.messageText = "Start the saved services on \(install.label)?"
         alert.informativeText = "Docker will rebuild and start \(install.tools) and the dashboard on port \(install.port). This can restart running services."
           + (install.starter ? " Retry downloading both starter models." : "")
@@ -179,12 +187,12 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
           "Send the bundled installer over SSH for a temporary check. No services will be started."
       }
       alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: action == "aiResume" ? "Start" : action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
+      alert.addButton(withTitle: action == "aiUpdate" ? "Update" : action == "aiResume" ? "Start" : action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
       guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
       #endif
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
       if action == "openStack" {
-        do { try await dashboard.openStack(install, archive: archive) }
+        do { try await dashboard.openStack(install, archive: archive, models: request["section"] == "models") }
         catch {
           return ["error": install.local ? "Start Docker and check that Logios is running on this Mac." :
             "Check SSH access, free tunnel ports and the running dashboard. For private HTTPS, use its configured address."]
@@ -203,6 +211,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
         try install.run(action: action, archive: archive, home: home)
       }.value
       guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      if action == "aiPlan", result["planAccess"] == "update" { dashboardUpgrade = install }
       if action == "aiStatus", result["resume"] == "yes" { resumable = install }
       if result["state"] == "ready" { approvedPlan = install }
       if !install.local {

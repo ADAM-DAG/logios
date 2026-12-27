@@ -258,7 +258,7 @@ extension Dashboard {
     }
   }
 
-  func openStack(_ stack: StackInstall, archive: URL) async throws {
+  func openStack(_ stack: StackInstall, archive: URL, models: Bool = false) async throws {
     guard !stopping, let container = window?.contentView, let web else {
       throw AppFailure.generationFailed
     }
@@ -321,7 +321,13 @@ extension Dashboard {
     container.addSubview(header)
     switcher = header
     selectStack(true)
-    view.load(URLRequest(url: link))
+    var destination = link
+    if models, var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
+      let ticket = parts.fragment {
+      parts.fragment = ticket + "&models"
+      destination = parts.url ?? link
+    }
+    view.load(URLRequest(url: destination))
   }
 
   @objc private func switchStack(_ sender: NSButton) {

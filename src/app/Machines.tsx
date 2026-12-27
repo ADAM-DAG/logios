@@ -14,6 +14,7 @@ import { SetupArt } from "./SetupArt";
 
 export type MachineResponse = {
   session?: string;
+  planAccess?: "yes" | "update" | "unavailable";
   phase?:
     | "waiting"
     | "device"
@@ -70,7 +71,7 @@ export function ChatGPTMachine({
         <span className="block text-base">{title}</span>
         <span className="block text-sm text-t2 font-normal">
           {server
-            ? "Sign in through Hermes on Linux. Works with your Mac off."
+            ? "Connect directly to Logios on Linux. No Hermes required."
             : "Connect your plan directly to the Mac app."}
         </span>
       </span>
@@ -84,11 +85,13 @@ export function OpenStack({
   close,
   local = false,
   saved = false,
+  models = false,
 }: {
   host: string;
   close: () => void;
   local?: boolean;
   saved?: boolean;
+  models?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
@@ -100,6 +103,7 @@ export function OpenStack({
     try {
       const data = await machineBridge()?.postMessage({
         action: "openStack",
+        ...(models ? { section: "models" } : {}),
         target: local ? "mac" : "ssh",
         value: local ? "" : host,
         starter: "no",
@@ -172,7 +176,12 @@ export function OpenStack({
         disabled={busy || (!local && !validHost(host))}
         onClick={connect}
       >
-        {busy ? "Connecting…" : "Open in Logios"} <ArrowRight size={16} />
+        {busy
+          ? "Connecting…"
+          : models
+            ? "Open AI defaults on server"
+            : "Open in Logios"}{" "}
+        <ArrowRight size={16} />
       </Button>
       {error && (
         <p role="alert" className="text-sm text-warn">

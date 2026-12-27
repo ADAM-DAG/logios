@@ -54,7 +54,7 @@ while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
 case "$2" in
   *"logios_hermes_login"*)
-    echo '{"phase":"device","url":"https://auth.openai.com/codex/device","code":"ABCD-1234","access_token":"discard-me"}'
+    echo '{"phase":"device","url":"https://portal.nousresearch.com/device","code":"ABCD-1234","access_token":"discard-me"}'
     /bin/sleep 2
     echo '{"phase":"authorized"}'
     echo '{"phase":"models","models":["test-model","other-model"]}'
@@ -70,6 +70,10 @@ esac
 case "$2" in
   *"save plan")
     echo '{"ok":true,"installed":true,"private_https":false,"services":["hermes"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
+  *"preview plan --port 8787 --services core --new-only")
+    echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":[],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
+  *"save apply --port 8787 --services core --new-only")
+    echo '{"ok":true,"services":[],"ports":{"dashboard":8787},"state":"running","checks":{"Dashboard":"up"}}' ;;
   *"preview plan --port 8787 --services hermes --new-only")
     echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":["hermes"],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
   *"save apply --port 8787 --services hermes --new-only")

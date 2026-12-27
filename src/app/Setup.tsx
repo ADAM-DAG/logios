@@ -287,9 +287,15 @@ export function Setup() {
   }
   useEffect(() => {
     function handleHash() {
-      const ticket = location.hash.match(/^#ticket=([a-f0-9]{64})(&setup)?$/);
+      const ticket = location.hash.match(
+        /^#ticket=([a-f0-9]{64})(&setup|&models)?$/,
+      );
       if (ticket) {
-        history.replaceState(null, "", "/");
+        history.replaceState(
+          null,
+          "",
+          ticket[2] === "&models" ? "/#services/models" : "/",
+        );
         void change("login", { ticket: ticket[1] })
           .then(() => load(!!ticket[2]))
           .catch(() => setScreen("login"));

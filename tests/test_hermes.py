@@ -24,7 +24,7 @@ class HermesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hermes_login.launch("lab", "all")
         with self.assertRaises(RuntimeError):
-            hermes_login.launch("-bad", "openai-codex")
+            hermes_login.launch("-bad", "nous")
         run.assert_not_called()
         for provider in hermes_login.PROVIDERS:
             hermes_login.launch("lab", provider)
@@ -36,21 +36,27 @@ class HermesTests(unittest.TestCase):
             self.assertEqual(shlex.split(cmd[-1]), ["python3", "-I", "-c",
                              hermes_login.REMOTE, provider, "", hermes_login.WORKER])
 
+    def test_codex_identity_is_not_a_hermes_login_option(self):
+        for start in (lambda: hermes_login.launch("lab", "openai-codex"),
+                      lambda: hermes.command("openai-codex", "lab")):
+            with self.assertRaises(ValueError):
+                start()
+
     def test_only_interactive_ssh_with_approved_arguments(self):
         with patch("sys.stdin.isatty", return_value=False), patch("sys.stderr", io.StringIO()), \
                 patch("subprocess.call") as run, self.assertRaises(SystemExit):
-            hermes.main(["--provider", "openai-codex"])
+            hermes.main(["--provider", "nous"])
         run.assert_not_called()
         with self.assertRaises(RuntimeError):
-            hermes.command("openai-codex", "-bad")
+            hermes.command("nous", "-bad")
         with self.assertRaises(ValueError):
-            hermes.command("openai-codex; exit", "lab")
-        cmd = hermes.command("openai-codex", "user@lab", "private")
+            hermes.command("nous; exit", "lab")
+        cmd = hermes.command("nous", "user@lab", "private")
         self.assertEqual(cmd[:2], ["ssh", "-t"])
         self.assertIn("ForwardAgent=no", cmd)
         self.assertEqual(cmd[-2], "user@lab")
         self.assertEqual(shlex.split(cmd[-1]), ["python3", "-I", "-c", hermes.TARGET,
-                                               "openai-codex", "private", hermes.PICK])
+                                               "nous", "private", hermes.PICK])
 
     def invoke(self, provider, cid, answer="no", code=0, endpoint="unix:///socket"):
         with tempfile.TemporaryDirectory() as home:
@@ -76,10 +82,10 @@ class HermesTests(unittest.TestCase):
 
     def test_scoped_model_setup_and_optional_restart(self):
         cid = "a" * 64
-        cmd, calls = self.invoke("openai-codex", cid)
+        cmd, calls = self.invoke("nous", cid)
         self.assertEqual(cmd[:7], ["docker", "exec", "-it", "--user", "hermes", "-e", "HOME=/opt/data"])
         self.assertEqual(cmd[7], cid)
-        self.assertEqual(cmd[-2:], [hermes.PICK, "openai-codex"])
+        self.assertEqual(cmd[-2:], [hermes.PICK, "nous"])
         self.assertEqual(len(calls), 1)
         cmd, calls = self.invoke("all", cid, "yes")
         self.assertEqual(cmd[-3:], ["hermes", "model", "--no-browser"])
@@ -93,4 +99,4 @@ class HermesTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "local Docker socket"):
             self.invoke("custom", cid, endpoint="ssh://elsewhere")
         with self.assertRaisesRegex(SystemExit, "No model selected"):
-            self.invoke("openai-codex", cid, code=20)
+            self.invoke("nous", cid, code=20)
