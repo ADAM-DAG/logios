@@ -1,3 +1,4 @@
+import { InboxGroups, groupKey, type InboxGroup } from "./InboxGroups";
 import { MailEditor, Recipients, recipientsOK, upload } from "./MailEditor";
 import { Body, replyOthers, type MailContent } from "./MailContent";
 import type { JSONContent } from "@tiptap/react";
@@ -20,7 +21,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { Avatar, Button, Card, Sheet, IconButton } from "@/ui";
+import { Avatar, Button, Card, Sheet, Segmented, IconButton } from "@/ui";
 import { usePhone } from "@/lib/media";
 import { settings } from "@/lib/services";
 import { useStore } from "@/lib/store";
@@ -74,6 +75,7 @@ export type Draft = MailContent & {
 };
 type Workspace = {
   boxes: Box[];
+  groups?: InboxGroup[];
   rows: Row[];
   drafts: Draft[];
   sent: Draft[];
@@ -193,6 +195,7 @@ export function MailDesk({
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
   }, []);
+  const [priority, prioritize] = useState("needs");
   const [category, sort] = useState("All");
   const [selected, pick] = useState(target);
   const [reading, read] = useState(useStore.getState().readerOpen);
@@ -252,6 +255,8 @@ export function MailDesk({
   }, []);
   useEffect(() => {
     if (target && useStore.getState().readerOpen) {
+      reset("Inbox", "");
+      prioritize("All");
       pick(target);
       read(true);
     }
@@ -286,6 +291,7 @@ export function MailDesk({
     };
   }, [review]);
   function reset(f: Folder, box = filter) {
+    list.current?.scrollTo(0, 0);
     select(f);
     choose(box);
     pick(null);
@@ -309,8 +315,14 @@ export function MailDesk({
   }
   const boxes = data?.boxes ?? [];
   const drafts = data?.drafts ?? [];
-  const box = boxes.find((b) => b.id === filter) ?? boxes[0];
-  const matches = (a: string) => !filter || filter === a;
+  const group = data?.groups?.find(g => groupKey(g) === filter);
+  const matches = (a: string) => group ? group.accounts.includes(a) : !filter || filter === a;
+  const box = boxes.find(b => matches(b.id));
+  const globalView = folder === "History" || folder === "Focus";
+  const switchInbox = (key: string) => reset(globalView ? "Inbox" : folder, key);
+  useEffect(() => {
+    if (data && filter && !box) reset("Inbox", "");
+  }, [data, filter, !!box]);
   const isSent = folder === "Sent";
   const provider = ["All mail", "Archive"].includes(folder) || !!term;
   const showDrafts = folder === "Drafts";
@@ -323,20 +335,24 @@ export function MailDesk({
       : (data?.rows ?? []).filter((m) => matches(m.account));
   const today = new Date();
   const draftIds = new Set(drafts.map((d) => d.id));
-  const items = [
+  const filtered = [
     ...rows,
-    ...extra.filter((m) => !rows.some((r) => r.id === m.id)),
+    ...extra.filter((m) => matches(m.account) && !rows.some((r) => r.id === m.id)),
   ]
     .filter(
       (m) =>
         (isSent ||
           provider ||
           (folder === "Done" ? m.state !== "open" : m.state === "open")) &&
-        (isSent || category === "All" || m.bucket === category ||
+        (isSent || category === "All" ||
           (category === "unread" && m.unread) ||
           (category === "files" && !!m.files?.length) ||
           (category === "draft" && draftIds.has(m.id))),
-    )
+    );
+  const showPriority = folder === "Inbox" && !query;
+  const needs = filtered.filter(m => m.bucket === "needs").length;
+  const items = filtered
+    .filter(m => !showPriority || priority === "All" || m.bucket === priority)
     .map((m) => ({
       id: m.id,
       account: m.account,
@@ -413,6 +429,7 @@ export function MailDesk({
     const controller = new AbortController();
     pending.current = controller;
     const queryText = newTerm ?? term;
+    const firstPage = group ? Object.fromEntries(group.accounts.map(id => [id, null])) : undefined;
     const scope = isSent
       ? "sent"
       : folder === "Archive"
@@ -431,13 +448,13 @@ export function MailDesk({
         method: "POST",
         signal: controller.signal,
         body: JSON.stringify({
-          account: filter,
+          account: group ? "" : filter,
           folder: scope,
           term: queryText,
           cursors:
             newTerm !== undefined
-              ? undefined
-              : (cursors ?? (scope === "inbox" ? initial : undefined)),
+              ? firstPage
+              : (cursors ?? (scope === "inbox" ? initial : firstPage)),
         }),
       });
       if (controller.signal.aborted) return;
@@ -496,9 +513,11 @@ export function MailDesk({
         <Button
           size="md"
           variant="solid"
+          aria-label="Compose"
           disabled={!box}
+          className="max-sm:px-2"
           onClick={() =>
-            compose({
+            box && compose({
               kind: "new",
               account: box.id,
               to: "",
@@ -508,26 +527,32 @@ export function MailDesk({
           }
         >
           <PenLine size={15} />
-          Compose
+          <span className="hidden sm:inline">Compose</span>
         </Button>
-        <label className="relative flex-1 min-w-28 max-w-60">
+        <label className={data?.groups?.length ? "relative flex-1 min-w-24 max-w-48" : "relative flex-1 min-w-20 max-w-60"}>
           <select
             aria-label="Mailbox"
             className="appearance-none w-full truncate bg-card border border-line rounded-lg py-1.5 pl-3 pr-7 text-sm"
             disabled={loading}
-            value={filter}
+            value={data?.groups?.length && (group || !filter) ? "addresses" : filter}
             onChange={(e) =>
               e.target.value === "add"
                 ? settings("mail")
-                : reset(folder, e.target.value)
+                : switchInbox(e.target.value)
             }
           >
+            {!!data?.groups?.length && <option value="addresses" disabled>By address</option>}
             <option value="">All inboxes</option>
+            {!!data?.groups?.length && <optgroup label="Groups">
+              {data.groups.map(g => <option key={g.id} value={groupKey(g)}>{g.name}</option>)}
+            </optgroup>}
+            <optgroup label="Addresses">
             {boxes.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.label} {b.online ? "" : "· Offline"}
+                {b.label === b.user ? b.label : b.label + " · " + b.user} {b.online ? "" : "· Offline"}
               </option>
             ))}
+            </optgroup>
             <option value="add">Add or edit inboxes…</option>
           </select>
           <ChevronDown
@@ -535,16 +560,25 @@ export function MailDesk({
             className="absolute top-2.5 right-2 pointer-events-none text-t2"
           />
         </label>
+        {data?.groups && !!boxes.length && !globalView && (
+          <InboxGroups groups={data.groups} boxes={boxes} filter={filter} select={switchInbox}
+            saved={(groups, key) => {
+              generation.current++;
+              set(current => current && {...current, groups});
+              switchInbox(key);
+            }}/>
+        )}
         <div className="flex gap-1 items-center ml-auto">
           <Button
             size="md"
+            className="max-lg:px-2"
             onClick={() => {
               useStore.setState({ chatOpen: true, model: "" });
               requestAnimationFrame(() => focusComposer());
             }}
           >
             <MessageCircle size={15} />
-            {hermes ? "Ask Hermes" : "Ask about mail"}
+            <span className="max-lg:sr-only">{hermes ? "Ask Hermes" : "Ask about mail"}</span>
           </Button>
           <IconButton label="Inbox automation" onClick={() => assistant(true)}>
             <SlidersHorizontal
@@ -577,7 +611,7 @@ export function MailDesk({
             variant={t === folder ? "soft" : "ghost"}
             size="md"
             aria-pressed={t === folder}
-            onClick={() => reset(t)}
+            onClick={() => reset(t, t === "Focus" || t === "History" ? "" : filter)}
           >
             {t}
             {t === "Drafts" &&
@@ -602,6 +636,20 @@ export function MailDesk({
         <div className="flex-1 min-h-0 flex">
           {(!phone || !reading || !active) && (
             <aside className="min-w-0 max-sm:w-full sm:w-[34%] sm:min-w-[264px] sm:max-w-[390px] border-r border-line flex flex-col">
+              {showPriority && (
+                <Segmented size="sm" className="mx-3 mt-3 overflow-x-auto shrink-0 whitespace-nowrap [&>button]:flex-1 [&>button]:px-1"
+                  value={priority} onChange={value => {
+                    prioritize(value);
+                    pick(null);
+                    read(false);
+                    list.current?.scrollTo(0, 0);
+                  }}
+                  items={[
+                    {value: "needs", label: "Needs you", count: needs},
+                    {value: "fyi", label: "FYI", count: filtered.length - needs},
+                    {value: "All", label: "All", count: filtered.length},
+                  ]}/>
+              )}
               <div className="flex items-center gap-2 p-3 border-b border-line">
                 <Search size={16} className="text-t2 shrink-0" />
                 <input
@@ -634,9 +682,7 @@ export function MailDesk({
                     }}
                     className="text-xs bg-card rounded-md py-1 px-2"
                   >
-                    <option>All</option>
-                    <option value="needs">Needs you</option>
-                    <option value="fyi">FYI</option>
+                    <option value="All">Filter</option>
                     <option value="unread">Unread</option>
                     <option value="files">With files</option>
                     <option value="draft">With draft</option>
@@ -769,7 +815,9 @@ export function MailDesk({
                           ? "No messages sent from Logios yet."
                           : category !== "All"
                             ? "No matches in loaded mail. Try All or load older messages."
-                            : "No messages here."
+                            : showPriority && priority === "needs"
+                              ? "You’re caught up." + (filtered.length ? " See FYI for updates." : "")
+                              : "No messages here."
                       : "Loading mail…"}
                   </p>
                 )}

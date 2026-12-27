@@ -17,7 +17,7 @@ import {
 // Only current Mac shells supply the shared sidebar. The server document
 // can ask to reveal an editor, never read or write device preferences.
 export const macSettings = navigator.userAgent.includes("LogiosSettings/1");
-export function revealSettings(section: "dictation" | "machines" | "services" | "models" | "access" | "preferences" | "closed") {
+export function revealSettings(section: "hermes" | "dictation" | "machines" | "services" | "models" | "access" | "preferences" | "closed") {
   if (macSettings) window.prompt("Logios Settings", section);
 }
 export const macApp = import.meta.env.MODE === "mac-beta" && navigator.userAgent.includes("LogiosMac/1");

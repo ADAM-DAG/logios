@@ -486,6 +486,8 @@ final class Dashboard: NSObject, ObservableObject, WKNavigationDelegate, WKUIDel
         if editingDashboard === webView, hub?.pane.destination == nil { return "ok" }
         editingDashboard = webView
         displaySettings(section)
+      } else if input == "hermes", remote, !connectedHost.isEmpty {
+        displaySettings(.hermes)
       } else if input == "dictation" || input == "machines" {
         displaySettings(input == "dictation" ? .dictation : .machines)
       } else { return nil }

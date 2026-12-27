@@ -5,6 +5,8 @@ mod content;
 pub(crate) mod conversation;
 #[path = "gmail.rs"]
 pub(crate) mod gmail;
+#[path = "mail_inbox.rs"]
+mod inbox_view;
 #[path = "mail_pages.rs"]
 mod pages;
 use futures_util::TryStreamExt;
@@ -460,6 +462,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     match (i.method.as_str(), p) {
         (_, ["mail", "google", op]) => gmail::api(a, i, op).await,
+        ("POST", ["mail", "groups"]) => reply(a.edit(|d| inbox_view::save(d, v))?),
         ("POST", ["mail", "search"]) => pages::search(a, v).await,
         ("GET", ["mail", "workspace"]) => workspace(a, i).await,
         ("GET", ["mail", "files", id, index]) => content::saved(a, id, index),
@@ -505,6 +508,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 }
                 remove(&mut d["mailRules"], id);
                 d["accounts"] = V::Array(list);
+                d["inboxGroups"] = inbox_view::groups(d);
                 remove(&mut d["plugins"], "mail");
                 d["digest"] = V::Null;
                 Ok(previous)
@@ -691,7 +695,7 @@ async fn workspace(a: &App, i: &Input) -> Result<Response> {
         .unwrap()
         .contains_key(cookie(&i.h, "logios"));
     reply(
-        json!({"boxes":boxes,"rows":rows,"drafts":drafts,"sent":arr(&d["sentMail"]),"mac":mac,"route":d["routes"]["mail"]}),
+        json!({"groups":inbox_view::groups(&d),"boxes":boxes,"rows":rows,"drafts":drafts,"sent":arr(&d["sentMail"]),"mac":mac,"route":d["routes"]["mail"]}),
     )
 }
 fn reply_draft(m: &V, text: &str, by: &str) -> V {

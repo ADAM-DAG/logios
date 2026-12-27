@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { ArrowDownToLine, MessageCircle } from "lucide-react";
 import { Button } from "@/ui";
-import { macApp, setupWithAI } from "@/lib/services";
+import { macApp, macSettings, revealSettings, setupWithAI } from "@/lib/services";
 import { ChatGPTPlan, PlanUsage, type PlanAccount } from "./ChatGPTPlan";
 
 const tasks = {
@@ -140,6 +140,12 @@ export function Models({
   );
   return (
     <>
+      {ai.bundledHermes && macSettings && navigator.userAgent.includes("LogiosServer/1") &&
+        (!preferred || provider === "hermes") && (
+          <Button size="md" className="justify-self-start" onClick={() => revealSettings("hermes")}>
+            Change Hermes model…
+          </Button>
+        )}
       {!focus &&
         ai.models.some((m) => !(ai.needsStarter && m.id === "hermes")) && (
           <Button size="md" onClick={() => setupWithAI({ model: routes.chat })}>

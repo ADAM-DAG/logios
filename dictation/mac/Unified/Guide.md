@@ -5,7 +5,7 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Open the **Mac Beta 45 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
+2. Open the **Mac Beta 46 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.
@@ -101,6 +101,10 @@ Choose **Open existing dashboard** at startup or **Settings → Machines & Stats
 
 To change providers, repeat the server check for that standalone installation and choose **Choose another provider**. For an older Ollama installation, use the Docker setup wizard to switch to **Hermes with a provider**. This starts a separate Hermes profile and preserves local model data. Keep internal service ports private.
 
+## Change the Hermes model
+
+With a provider-backed Hermes server connected by SSH, open **Settings → Hermes model** on your Mac. Search the provider catalog, select a model, choose **Use model…** and confirm. This changes every task routed to that Hermes instance and restarts only Hermes. Catalog entries may require provider access or incur usage charges. **AI defaults** controls which tasks use Hermes.
+
 ## Install a new stack only if needed
 
 Already running Logios on Linux? Open that dashboard in the Mac app and go to **Settings → Dictation → Set up dictation…**. Choose **Install on this server** and confirm the server name. Logios downloads CPU Whisper and its model before restarting the dashboard. Other services keep running. If the service says **Offline**, choose **Start dictation**. Once it’s running, choose **Test dictation & edit shortcut**.
@@ -129,7 +133,11 @@ Choose **Add another inbox**. Pick a different provider or reuse a previous serv
 
 Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
-Choose **All inboxes** or a single account. **All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Use ⌘F to focus search and the arrow keys to move through the message list. Unread, attachment and draft filters apply to loaded mail. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
+**Mail** opens on **Needs you**. Direct requests and action alerts appear here. Newsletters and routine updates go to **FYI**. These local rules can make mistakes. Choose **Move to FYI** or **Needs you** on a message to correct it. **All** shows both. Reading a message keeps it in its tab. Choose **Done** to take it out of the inbox.
+
+Choose **Create group**, give it a name and tick the addresses you want. Click a group to switch, **All inboxes** for everything or **By address** for one account. The folders icon opens **Manage groups**. An address can be in several groups. Groups belong to this dashboard and leave provider folders alone. **Focus**, **History** and chat use their own filters and access settings.
+
+**All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Use ⌘F to focus search and the arrow keys to move through the message list. Unread, attachment and draft filters apply to loaded mail. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
 
 - Use commas between addresses. Choose **Cc** or **Bcc** beside To. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
 - Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.

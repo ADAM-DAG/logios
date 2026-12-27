@@ -118,7 +118,7 @@ enum MacTest {
     hub.open(.dictation)
     try await capture(panel, "paired-dictation")
     controller.selectEngine(.mac)
-    for pane in MacPane.allCases where pane != .shortcuts && pane.destination == nil {
+    for pane in MacPane.allCases where pane != .shortcuts && pane != .hermes && pane.destination == nil {
       hub.open(pane)
       try await capture(panel, pane.rawValue.lowercased())
     }
@@ -244,6 +244,13 @@ enum MacTest {
     precondition(dashboard.settingsVisible && controller.hub.pane == .models)
     precondition(server.frame.minX == MacSettings.sidebarWidth)
     try await capture(panel, "server-models", web: server)
+    let shown = try await server.evaluateJavaScript("prompt('Logios Settings', 'hermes')")
+    precondition(shown as? String == "ok" && controller.hub.pane == .hermes)
+    let catalog = try HermesCatalog.request(host: "lab", archive: dashboard.archive, home: dashboard.companion.home)
+    precondition(catalog.current == "studio/medium" && catalog.models.count == 5)
+    try await Task.sleep(for: .milliseconds(500))
+    try await capture(panel, "hermes-model")
+    controller.hub.open(.models)
     settings.performClick(nil)
     precondition(!dashboard.settingsVisible && settings.title == "Settings")
     for _ in 0..<90 {
