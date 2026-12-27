@@ -201,7 +201,16 @@ try {
       assert.ok(await page.locator("#starterRow").isHidden());
       assert.ok(!(await page.locator("#starter").isChecked()));
       assert.ok(!(await page.locator("#options [value=ai]").isChecked()));
+      await page.locator("#provider").focus();
+      await page.locator("#provider").selectOption("nous-chatgpt");
+      assert.match(await page.locator("#summary").innerText(), /ChatGPT subscription via Nous Portal/);
+      assert.equal(await page.locator("#planSharing a").getAttribute("href"),
+        "https://portal.nousresearch.com/account-settings?link_highlight=openai");
+      assert.ok(await page.locator("#planSharing").isVisible());
+      await page.waitForFunction(() => document.getElementById("planSharing").getBoundingClientRect().bottom <= document.querySelector("#choose footer").getBoundingClientRect().top);
+      await page.screenshot({path: "build/nous-sharing33.png", animations: "disabled"});
       await page.locator("#provider").selectOption("custom");
+      assert.ok(await page.locator("#planSharing").isHidden());
       assert.match(
         await page.locator("#summary").innerText(),
         /Custom API endpoint/,
@@ -350,7 +359,11 @@ try {
     await page.locator("#agent").click();
     assert.ok(await page.locator("#agentServices [value=voice]").isChecked());
     await page.locator("#agentServices [value=hermes]").check();
+    await page.locator("#agentProvider").selectOption("nous-chatgpt");
+    assert.match(await page.locator("#snippet").textContent(), /--provider nous privately[\s\S]*Plan sharing/);
+    assert.ok(await page.locator("#agentPlanSharing").isVisible());
     await page.locator("#agentProvider").selectOption("gemini");
+    assert.ok(await page.locator("#agentPlanSharing").isHidden());
     assert.match(
       await page.locator("#snippet").textContent(),
       /--services hermes,voice,kuma[\s\S]*hermes --provider gemini/,

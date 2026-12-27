@@ -59,7 +59,7 @@ case "$2" in
     echo '{"phase":"device","url":"https://portal.nousresearch.com/device","code":"ABCD-1234","access_token":"discard-me"}'
     /bin/sleep 2
     echo '{"phase":"authorized"}'
-    echo '{"phase":"models","models":["test-model","other-model"]}'
+    echo '{"phase":"models","models":["test-model","openai/gpt-6-test","openai/gpt-oss-20b"]}'
     read -r idx
     [ "$idx" = 1 ] || exit 12
     echo '{"phase":"connected"}'

@@ -48,15 +48,21 @@ export function machineBridge() {
 
 export function ChatGPTMachine({
   server = false,
+  viaHermes = false,
   disabled,
   open,
 }: {
   server?: boolean;
+  viaHermes?: boolean;
   disabled: boolean;
   open: () => void;
 }) {
   const Icon = server ? Server : Laptop;
-  const title = server ? "Use ChatGPT on a server" : "Use ChatGPT on this Mac";
+  const title = viaHermes
+    ? "Use ChatGPT with Hermes"
+    : server
+      ? "Use ChatGPT on a server"
+      : "Use ChatGPT on this Mac";
   return (
     <Button
       variant="ghost"
@@ -70,9 +76,11 @@ export function ChatGPTMachine({
       <span className="flex-1 min-w-0">
         <span className="block text-base">{title}</span>
         <span className="block text-sm text-t2 font-normal">
-          {server
-            ? "Connect directly to Logios on Linux. No Hermes required."
-            : "Connect your plan directly to the Mac app."}
+          {viaHermes
+            ? "Run Hermes on Linux with your plan via Nous Portal."
+            : server
+              ? "Connect directly to Logios on Linux. No Hermes required."
+              : "Connect your plan directly to the Mac app."}
         </span>
       </span>
       <ChevronRight className="shrink-0 text-t2" size={16} />

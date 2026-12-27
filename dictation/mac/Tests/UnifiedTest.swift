@@ -158,6 +158,8 @@ struct UnifiedTest {
     }
     try await verifyPlanRequired()
     try await Task.sleep(for: .milliseconds(350))
+    try await panelButton("ChatGPT subscription via Nous Portal")
+    try await wait(dashboard, for: "document.body.innerText.includes('link ChatGPT to a free Nous account')")
     try await snapshot("hermes-provider")
     try await panelButton("Check install plan")
     try await wait(dashboard, for: "document.body.innerText.includes('Install Hermes') && !!Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.trim() === 'Install Hermes')")
@@ -171,13 +173,17 @@ struct UnifiedTest {
     try await panelButton("Start saved services")
     try await wait(dashboard, for: "document.body.innerText.includes('Hermes is running')")
     try await verifyPlanRequired()
+    try await wait(dashboard, for: "!!document.querySelector('[role=dialog] a[href*=link_highlight]') && Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.disabled && b.innerText.includes('Sign in with Nous Portal'))")
     try await snapshot("server-connected")
+    _ = try await dashboard.web?.evaluateJavaScript("document.querySelector('[role=dialog] section input[type=checkbox]').click()")
+    print("ChatGPT plan sharing requires explicit confirmation before Nous sign-in.")
     try await panelButton("Sign in with Nous Portal")
     try await wait(dashboard, for: "document.body.innerText.includes('ABCD-1234') && !document.body.innerText.includes('discard-me')")
     try await snapshot("device-code")
     try await wait(dashboard, for: "document.body.innerText.includes('Choose a model') && !!document.querySelector('[role=dialog] option[value=\"1\"]')")
     _ = try await dashboard.web?.evaluateJavaScript("""
       const modelChoice = document.querySelector('[role=dialog] select[aria-label="Hermes model"]');
+      if (modelChoice.options.length !== 2 || modelChoice.value !== '' || modelChoice.options[1].text !== 'openai/gpt-6-test' || !Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.disabled && b.innerText.includes('Save model'))) throw Error('Unexpected shared model choice');
       modelChoice.value = '1';
       modelChoice.dispatchEvent(new Event('change', {bubbles:true}));
       """)

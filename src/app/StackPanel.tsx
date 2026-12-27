@@ -12,7 +12,7 @@ import { machineBridge, OpenStack } from "./Machines";
 import { DockerGuide } from "./DockerGuide";
 import { deviceLogin, HermesProvider, HermesSignIn } from "./HermesProvider";
 import { SetupArt } from "./SetupArt";
-import { validHost, type setupCommands } from "./agentPlan";
+import { chatGPTViaNous, validHost, type setupCommands } from "./agentPlan";
 
 type Stack = ReturnType<typeof setupCommands>[number];
 type Props = {
@@ -140,7 +140,7 @@ export function StackPanel({
             disabled={!!pending || attempted}
             change={changeProvider}
           />
-          {ai ? null : (
+          {ai || provider === chatGPTViaNous ? null : (
             <p className="text-sm text-t2">
               {deviceLogin(provider)
                 ? "Sign in here after installation and choose a model. Provider fees may apply."
@@ -252,6 +252,15 @@ export function StackPanel({
         </>
       ) : (
         <>
+          {provider === chatGPTViaNous &&
+            profiles.includes("hermes") &&
+            !attempted && (
+              <p className="text-sm text-t2">
+                After installation, link ChatGPT to a free Nous account and sign
+                in to Hermes. Requests go through Nous. Other models and tools
+                may cost extra.
+              </p>
+            )}
           <p className="text-t2">
             {attempted
               ? resume

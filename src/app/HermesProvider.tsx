@@ -7,12 +7,15 @@ import {
   MessageCircle,
   Terminal,
 } from "lucide-react";
+import { ProviderIcon } from "@/ui/ProviderIcon";
+import { chatGPTViaNous, hermesLoginProvider, nousSettings } from "./agentPlan";
 import { Button } from "@/ui";
 import { machineBridge, type MachineResponse } from "./Machines";
 
 import groups from "../../installer/providers.json";
 export const defaultProvider = "nous";
 export function providerName(id: string) {
+  if (id === chatGPTViaNous) return "ChatGPT subscription via Nous Portal";
   if (id === "ollama") return "Ollama";
   return (
     Object.values(groups)
@@ -30,7 +33,8 @@ export function HermesProvider({
   change: (id: string) => void;
   disabled?: boolean;
 }) {
-  const other = value !== defaultProvider && value !== "ollama";
+  const other =
+    value !== defaultProvider && value !== "ollama" && value !== chatGPTViaNous;
   const row =
     "flex items-center gap-3 text-left w-full px-4 py-3 hover:bg-card-hover aria-pressed:bg-raise-3 disabled:opacity-60";
   return (
@@ -52,6 +56,26 @@ export function HermesProvider({
             </span>
           </span>
           {value === defaultProvider && <Check size={17} />}
+        </button>
+        <button
+          className={row}
+          aria-pressed={value === chatGPTViaNous}
+          onClick={() => change(chatGPTViaNous)}
+        >
+          <ProviderIcon
+            provider="chatgpt"
+            color="currentColor"
+            className="size-5 shrink-0"
+          />
+          <span className="flex-1">
+            <span className="block font-medium">
+              {providerName(chatGPTViaNous)}
+            </span>
+            <span className="block text-sm text-t2">
+              Use your plan for eligible GPT models.
+            </span>
+          </span>
+          {value === chatGPTViaNous && <Check size={17} />}
         </button>
         <button
           className={row}
@@ -133,8 +157,16 @@ export function HermesSignIn({
   const [login, update] = useState<MachineResponse>();
   const [choice, choose] = useState("0");
   const [copied, copy] = useState(false);
-  const name = providerName(selected);
-  const device = deviceLogin(selected);
+  const sharing = selected === chatGPTViaNous;
+  const [linked, confirmLink] = useState(false);
+  const loginProvider = hermesLoginProvider(selected);
+  const name = providerName(loginProvider);
+  const device = deviceLogin(loginProvider);
+  // Preserve the server's original indices. A model name alone cannot establish coverage.
+  const models = (login?.models ?? [])
+    .map((model, index) => ({ model, index }))
+    .filter(({ model }) => !sharing || /^(?:openai\/)?gpt-\d/i.test(model));
+  const canSave = models.some(({ index }) => String(index) === choice);
   const phase = login?.phase;
   const session = login?.session;
   const active = phase && phase !== "connected" && phase !== "failed";
@@ -152,12 +184,12 @@ export function HermesSignIn({
           ?.postMessage({
             action: "hermesCancel",
             value: host,
-            provider: selected,
+            provider: loginProvider,
             session,
           })
           .catch(() => {});
     };
-  }, [host, selected, session]);
+  }, [host, loginProvider, session]);
 
   async function send(action: string) {
     const current = ++request.current;
@@ -169,7 +201,7 @@ export function HermesSignIn({
     const args = {
       action,
       value: host,
-      provider: selected,
+      provider: loginProvider,
       session: session ?? "",
       choice,
     };
@@ -209,6 +241,7 @@ export function HermesSignIn({
     request.current++;
     update(undefined);
     mark(false);
+    confirmLink(false);
     choose("0");
     copy(false);
     fail("");
@@ -223,9 +256,11 @@ export function HermesSignIn({
             ? "Choose a model"
             : opened
               ? "Finish in Terminal"
-              : device
-                ? "Connect " + name
-                : "Choose a model in Hermes"}
+              : sharing
+                ? "Connect ChatGPT via Nous Portal"
+                : device
+                  ? "Connect " + name
+                  : "Choose a model in Hermes"}
       </h3>
       {phase === "device" ? (
         <>
@@ -265,13 +300,34 @@ export function HermesSignIn({
         </>
       ) : phase === "models" ? (
         <>
+          {sharing && (
+            <p className="text-sm text-t2">
+              {models.length
+                ? "Check that your plan covers the model before saving. Logios can’t verify billing."
+                : "Nous returned no GPT models. Check plan sharing and cancel setup to sign in again."}{" "}
+              <a
+                className="underline"
+                href={nousSettings}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Check Nous settings ↗
+              </a>
+            </p>
+          )}
           <select
+            disabled={!models.length}
             aria-label="Hermes model"
             className="w-full min-w-0 rounded-lg bg-bg border border-line p-3"
             value={choice}
             onChange={(e) => choose(e.target.value)}
           >
-            {login?.models?.map((model, index) => (
+            {sharing && (
+              <option value="" disabled>
+                Choose a GPT model
+              </option>
+            )}
+            {models.map(({ model, index }) => (
               <option key={index} value={index}>
                 {model}
               </option>
@@ -284,7 +340,7 @@ export function HermesSignIn({
           <Button
             size="md"
             variant="solid"
-            disabled={busy}
+            disabled={busy || !canSave}
             onClick={() => send("hermesSave")}
           >
             Save model and restart Hermes
@@ -306,18 +362,45 @@ export function HermesSignIn({
         </p>
       ) : (
         <>
-          <p className="text-sm text-t2 break-words">
-            {device
-              ? "Approve in your browser, then choose a model here."
-              : "Choose a model privately in Terminal and approve the restart."}{" "}
-            Credentials stay on {host}.
-          </p>
+          {sharing ? (
+            <>
+              <p className="text-sm text-t2">
+                In Linked accounts, choose ChatGPT and approve Plan sharing.
+                Then sign in to Hermes with that same Nous account.
+              </p>
+              <a
+                className="underline underline-offset-4 text-sm"
+                href={nousSettings}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Link ChatGPT in Nous Portal ↗
+              </a>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-white mt-1"
+                  checked={linked}
+                  disabled={busy}
+                  onChange={(e) => confirmLink(e.target.checked)}
+                />
+                Plan sharing is on for my Nous account
+              </label>
+            </>
+          ) : (
+            <p className="text-sm text-t2 break-words">
+              {device
+                ? "Approve in your browser, then choose a model here."
+                : "Choose a model privately in Terminal and approve the restart."}{" "}
+              Credentials stay on {host}.
+            </p>
+          )}
           <Button
             size="md"
-            disabled={busy}
+            disabled={busy || (sharing && !linked)}
             variant="solid"
             onClick={() => {
-              choose("0");
+              choose(sharing ? "" : "0");
               copy(false);
               void send(device ? "hermesStart" : "hermesProvider");
             }}
@@ -357,6 +440,9 @@ export function HermesSignIn({
           >
             <option value="" disabled>
               Choose a provider
+            </option>
+            <option value={chatGPTViaNous}>
+              {providerName(chatGPTViaNous)}
             </option>
             {Object.entries(groups).map(([group, entries]) => (
               <optgroup key={group} label={group}>

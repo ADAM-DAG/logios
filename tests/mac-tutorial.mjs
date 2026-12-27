@@ -158,6 +158,13 @@ try {
   await page.getByText("What should power Hermes?").waitFor();
   assert.equal(await page.getByLabel("SSH host").count(), 0);
   await dismiss();
+  await click("ChatGPT");
+  await click("Use ChatGPT with Hermes");
+  await dialog.getByText(/link ChatGPT to a free Nous account/).waitFor();
+  assert.equal(await page.getByLabel("SSH host").count(), 0);
+  assert.equal(await dialog.getByText(/local models with Ollama/i).count(), 0);
+  await shot("plan-sharing-server");
+  await dismiss();
   await page.reload();
   await heading("Welcome to Logios");
   for (const width of [320, 390, 820]) {

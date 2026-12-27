@@ -363,6 +363,12 @@ test("server Hermes has its own provider and never pulls implicit local models",
     prompt({ ...values, hermesProvider: "anthropic" }),
     /hermes --ssh user@lab --provider anthropic/,
   );
+  const shared = { ...values, hermesProvider: "nous-chatgpt" };
+  assert.equal(prepareStack(shared).hermes, hosted.hermes);
+  assert.equal(prepareStack(shared).sharePlan, true);
+  assert.equal(hosted.sharePlan, false);
+  assert.match(prompt(shared), /Plan sharing privately.*portal.nousresearch.com/);
+  assert.doesNotMatch(prompt(shared), /--provider nous-chatgpt|openai-codex|--starter-models/);
   const local = prepareStack({ ...values, hermesProvider: "ollama" });
   assert.match(local.install, /--services voice,ai --starter-models/);
   assert.equal(local.hermes, undefined);

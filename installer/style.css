@@ -307,6 +307,21 @@ h2 svg,
 dt svg {
   color: var(--color-t2);
 }
+#directPlan {
+  margin: 0 20px 8px;
+}
+#planSharing, #agentPlanSharing {
+  scroll-margin-bottom: 140px;
+  margin: 0;
+  padding: 0 20px 14px;
+}
+#planSharing {
+  padding-left: 51px;
+}
+#agentProviderRow {
+  flex-wrap: wrap;
+}
+#planSharing + label, #agentPlanSharing + label,
 label + label,
 .step + .step {
   border-top: 1px solid var(--color-line);

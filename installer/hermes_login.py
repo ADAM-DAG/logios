@@ -47,7 +47,14 @@ async def login(provider):
             sys.exit(1)
     send(phase="authorized")
     choices = [name for name, _ in curated_models_for_provider(provider)
-               if re.fullmatch(r"[a-zA-Z0-9._:/+-]{1,160}", name)][:100]
+               if re.fullmatch(r"[a-zA-Z0-9._:/+-]{1,160}", name)]
+    # Keep GPT options available when the Nous catalog exceeds the bridge limit.
+    if provider == "nous" and len(choices) > 100:
+        is_gpt = re.compile(r"^(?:openai/)?gpt-\d", re.I).match
+        # Preserve the default and the order of the other entries.
+        priority = sorted(range(1, len(choices)), key=lambda i: not is_gpt(choices[i]))
+        choices = [choices[0]] + [choices[i] for i in sorted(priority[:99])]
+    choices = choices[:100]
     if not choices:
         sys.exit(1)
     send(phase="models", models=choices)

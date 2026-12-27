@@ -6,14 +6,39 @@ const docker = document.querySelector("input[value=docker]");
 const preview = document.querySelector("input[value=preview]");
 const coreChoices = [...document.querySelectorAll("#options input[value]")];
 const [hermes, ai, , automation] = coreChoices;
+const sharedPlan = "nous-chatgpt";
+const nousSettings =
+  "https://portal.nousresearch.com/account-settings?link_highlight=openai";
+function planSharingHint(id, visible) {
+  const box = $(id);
+  box.hidden = !visible;
+  if (!visible) return;
+  if (document.activeElement?.value === sharedPlan)
+    requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" }));
+  if (box.childElementCount) return;
+  const link = document.createElement("a");
+  link.href = nousSettings;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.textContent = "Link ChatGPT in Nous Portal ↗";
+  box.append(
+    link,
+    " and enable Plan sharing. Sign in to Hermes with that same Nous account. Check that your GPT model is covered. Other models and tools may cost extra.",
+  );
+}
 function providerChoices(groups) {
   for (const id of ["provider", "agentProvider"]) {
     if ($(id).options.length) continue;
     for (const [label, entries] of Object.entries(groups)) {
       const group = document.createElement("optgroup");
       group.label = label;
-      for (const [key, name] of Object.entries(entries))
+      for (const [key, name] of Object.entries(entries)) {
         group.append(new Option(name, key));
+        if (key === "nous")
+          group.append(
+            new Option("ChatGPT subscription via Nous Portal", sharedPlan),
+          );
+      }
       $(id).append(group);
     }
   }
@@ -204,6 +229,10 @@ function select() {
   if (!host) return;
   const stack = docker.checked;
   $("providerRow").hidden = !hermes.checked;
+  planSharingHint(
+    "planSharing",
+    hermes.checked && $("provider").value === sharedPlan,
+  );
   $("starterRow").hidden = !ai.checked;
   $("ports").hidden = !stack || host.existing || host.remote;
   $("n8nRow").hidden = !automation.checked;
@@ -449,6 +478,9 @@ function updateSnippet() {
       )
     : [];
   $("agentProviderRow").hidden = !services.includes("hermes");
+  const share =
+    services.includes("hermes") && $("agentProvider").value === sharedPlan;
+  planSharingHint("agentPlanSharing", share);
   $("agentStarterRow").hidden = !services.includes("ai");
   const starter =
     profile === "full" ||
@@ -495,8 +527,13 @@ function updateSnippet() {
           ? "Use Hermes with " +
             $("agentProvider").selectedOptions[0].textContent +
             ". Leave authentication to me. Show me how to run logios.py hermes --provider " +
-            $("agentProvider").value +
+            (share ? "nous" : $("agentProvider").value) +
             " privately on the selected host and instance."
+          : "",
+        share
+          ? "I will enable Plan sharing privately at " +
+            nousSettings +
+            " and verify model coverage. Do not select paid alternatives."
           : "",
         "Check resources. Explain downloads and costs. Wait for my approval before making changes. Guide me through private sign-ins, never ask for secrets in chat. Verify each feature with me and list what still needs setup.",
       ]
@@ -744,6 +781,7 @@ async function progress() {
     $("hermesHint").textContent = s.remote
       ? "Run this in a second SSH session on this server."
       : "Run this in a private terminal on this machine.";
+    planSharingHint("installedPlanSharing", s.hermesProvider === sharedPlan);
     $("hermesCommand").textContent = s.hermesLauncher;
   }
   $("open").hidden = !ready;

@@ -487,9 +487,10 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None, provid
         if mode == "docker" and "hermes" in choices:
             from .hermes import PROVIDERS
 
-            if provider not in PROVIDERS:
-                provider = "all"
-            hermes_launcher = host["launcher"] + " hermes --provider " + provider
+            login = "nous" if provider == "nous-chatgpt" else provider
+            if login not in PROVIDERS:
+                provider = login = "all"
+            hermes_launcher = host["launcher"] + " hermes --provider " + login
             instance = os.getenv("LOGIOS_WIZARD_INSTANCE")
             if instance:
                 hermes_launcher += " --instance " + shlex.quote(instance)

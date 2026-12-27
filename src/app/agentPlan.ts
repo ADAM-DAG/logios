@@ -1,6 +1,14 @@
 import type { AI } from "./Models";
 import type { IntegrationItem } from "./Integration";
 
+// Plan sharing is an account setting in Nous, not a separate Hermes provider.
+export const chatGPTViaNous = "nous-chatgpt";
+export const nousSettings =
+  "https://portal.nousresearch.com/account-settings?link_highlight=openai";
+export function hermesLoginProvider(id: string) {
+  return id === chatGPTViaNous ? "nous" : id;
+}
+
 export type AgentStep = "start" | "tools" | "configure";
 export type Plan = {
   choices: Record<string, string>;
@@ -332,11 +340,13 @@ export function setupCommands(
       install: "python3 logios.py agent apply" + flags + " --new-only",
       status: "python3 logios.py agent status" + ssh,
       connect: "python3 logios.py connect" + ssh,
+      sharePlan:
+        services.includes("hermes") && plan.hermesProvider === chatGPTViaNous,
       hermes: services.includes("hermes")
         ? "python3 logios.py hermes" +
           ssh +
           " --provider " +
-          (plan.hermesProvider ?? "nous")
+          hermesLoginProvider(plan.hermesProvider ?? "nous")
         : undefined,
     };
   });
@@ -379,6 +389,11 @@ export function instructions(
     ...commands,
     targets.length &&
       "Check resources, ports, existing stacks and plan results. Stop on errors or conflicts. Never drop existing services or reconfigure without separate approval. After a successful plan and my approval, run the matching agent apply with the same flags and verify with agent status on each target. Keep access private. Guide me through the owner-only connect command and check which services can reach the Mac app. Do not expose ports or assume the dashboards sync.",
+    signIn &&
+      plan.hermesProvider === chatGPTViaNous &&
+      "I will link ChatGPT in Nous Portal and enable Plan sharing privately at " +
+        nousSettings +
+        ". Use the same Nous account for Hermes. I will check model eligibility before saving. Do not select paid alternatives.",
     signIn &&
       "After installing the standalone gateway, leave provider sign-in to me. I will run " +
         signIn,

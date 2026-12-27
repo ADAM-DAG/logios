@@ -61,12 +61,12 @@
             </div>
             <div class="card" id="options">
               <h2>Services<span id="count"></span></h2>
-              <p>For a ChatGPT plan, use AI defaults in your private dashboard after setup. No extra services needed.</p>
+              <p id="directPlan">To use ChatGPT directly, connect your plan in AI defaults after setup. For Hermes, choose a provider below.</p>
               <label>
                 <i data-icon="Bot"></i>
                 <span
                   >Hermes with a provider<small
-                    >Use a provider account, API key or your own endpoint</small
+                    >ChatGPT via Nous Portal, other accounts, API keys or your own endpoint</small
                   ></span
                 >
                 <input type="checkbox" value="hermes" />
@@ -81,6 +81,7 @@
                   >
                 </span>
               </label>
+              <p id="planSharing" hidden></p>
               <label
                 ><i data-icon="Boxes"></i
                 ><span
@@ -278,6 +279,7 @@
                 <label id="agentProviderRow" hidden
                   >Hermes provider<select id="agentProvider"></select
                 ></label>
+                <p id="agentPlanSharing" hidden></p>
                 <label>Local AI<input type="checkbox" value="ai" /></label>
                 <label id="agentStarterRow"
                   >Download starter models<input
@@ -377,6 +379,7 @@
         <p id="status"></p>
         <div class="card" id="hermesSetup" hidden>
           <h2>Connect Hermes</h2>
+          <p id="installedPlanSharing" hidden></p>
           <p id="hermesHint"></p>
           <pre id="hermesCommand"></pre>
           <p>

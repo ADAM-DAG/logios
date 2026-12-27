@@ -13,7 +13,7 @@ import {
 import { Button, Card, Sheet } from "@/ui";
 import { rise } from "@/lib/motion";
 import { Command, SetupArt } from "./SetupArt";
-import type { setupCommands } from "./agentPlan";
+import { nousSettings, type setupCommands } from "./agentPlan";
 
 type Stack = ReturnType<typeof setupCommands>[number];
 
@@ -143,8 +143,23 @@ export function DockerGuide({
           {
             scene: "ssh" as const,
             title: "Connect Hermes",
-            detail:
-              "Sign in privately on this server. Choose a model, then approve the Hermes restart. Keep device codes and keys out of chat.",
+            detail: stack.sharePlan ? (
+              <>
+                Enable Plan sharing in{" "}
+                <a
+                  className="underline"
+                  href={nousSettings}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Nous Portal ↗
+                </a>
+                . Sign in with the same Nous account and verify your GPT model
+                is covered before approving the restart.
+              </>
+            ) : (
+              "Sign in privately on this server. Choose a model, then approve the Hermes restart. Keep device codes and keys out of chat."
+            ),
             command: stack.hermes,
           },
         ]
