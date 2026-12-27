@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Copy } from "lucide-react";
 import { Button } from "@/ui";
-import { icons, selectedSection } from "@/lib/services";
+import { icons, dashboardBeta, selectedSection } from "@/lib/services";
 
 type Field = {
   key: string;
@@ -65,23 +65,26 @@ function Fields({
   const options = preview
     ? " --preview" + (location.port ? " --port " + location.port : "")
     : "";
-  const instructions =
-    "Configure " +
-    item.id +
-    " in my Logios " +
-    (preview ? "local preview" : "Docker installation") +
-    ". Read AGENTS.md, then run python3 logios.py agent services catalog " +
-    item.id +
-    ". Use agent services list" +
-    options +
-    " to verify the target. " +
-    (preview
-      ? "Use --preview with the correct local port."
-      : "Use --ssh and --instance on every command when applicable.") +
-    " Get credentials from a private file or secret manager, never chat. Pipe JSON to test and then save " +
-    item.id +
-    (replace ? " --replace " + replace : "") +
-    ". Verify with list. Do not change other connections.";
+  const instructions = dashboardBeta
+    ? "Read AGENTS.md in my Logios dashboard beta folder. Walk me through connecting " +
+      item.id +
+      " in Settings. Let me enter credentials privately, then help me verify the connection."
+    : "Configure " +
+      item.id +
+      " in my Logios " +
+      (preview ? "local preview" : "Docker installation") +
+      ". Read AGENTS.md, then run python3 logios.py agent services catalog " +
+      item.id +
+      ". Use agent services list" +
+      options +
+      " to verify the target. " +
+      (preview
+        ? "Use --preview with the correct local port."
+        : "Use --ssh and --instance on every command when applicable.") +
+      " Get credentials from a private file or secret manager, never chat. Pipe JSON to test and then save " +
+      item.id +
+      (replace ? " --replace " + replace : "") +
+      ". Verify with list. Do not change other connections.";
   return (
     <>
       {item.id === "enkrio" && (
@@ -274,11 +277,14 @@ function Fields({
       {item.id === "restic" && (
         <>
           <code className="block rounded-md bg-bg p-3 break-words text-xs">
-            restic snapshots --latest 1 --json | python3 logios.py agent
-            services report restic{options}
+            restic snapshots --latest 1 --json
+            {!dashboardBeta &&
+              " | python3 logios.py agent services report restic" + options}
           </code>
           <label className="grid gap-1 text-sm text-t2">
-            Or import a snapshot list now
+            {dashboardBeta
+              ? "Import the saved JSON file"
+              : "Or import a snapshot list now"}
             <input
               type="file"
               accept=".json,application/json"

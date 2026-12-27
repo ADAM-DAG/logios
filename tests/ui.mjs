@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const audio = process.env.LOGIOS_AUDIO_FIXTURE;
@@ -8,7 +9,9 @@ if (audio && !expected?.trim())
   throw Error("Supply LOGIOS_AUDIO_EXPECTED for this fixture");
 if (!process.env.LOGIOS_CONFIG || !process.env.LOGIOS_PROJECT)
   throw Error("Supply isolated project and config");
+mkdirSync("build", { recursive: true });
 const browser = await chromium.launch({
+  channel: process.platform === "darwin" ? "chrome" : undefined,
   args: audio
     ? [
         "--use-fake-device-for-media-stream",
@@ -26,6 +29,7 @@ try {
     viewport: { width: 1280, height: 840 },
   });
   const failures = [];
+  const dashboard = page.getByLabel("Logios, home", { exact: true });
   page.on("pageerror", (err) => failures.push(err.message));
   await page.goto(base);
   await page.getByLabel("Access key").fill(key);
@@ -35,7 +39,7 @@ try {
       document.querySelector("h1")?.innerText === "Your services" ||
       document.querySelector("header"),
   );
-  if (await page.locator("header").count())
+  if (await dashboard.count())
     await page.getByLabel("Services", { exact: true }).click();
   await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();
   const { ai, services } = await page.evaluate(async () => (await fetch("/api/services")).json());
@@ -51,7 +55,7 @@ try {
     await guide.getByText("Connect n8n workflows").waitFor();
   await page.screenshot({ path: "build/setup.png" });
   await page.getByText("Open dashboard").click();
-  await page.locator("header").waitFor();
+  await dashboard.waitFor();
   for (const path of ["home", "machines", "mail", "code"]) {
     await page.goto(base + "/#/" + path);
     await page.waitForTimeout(1400);
@@ -60,6 +64,11 @@ try {
     assert(!/something went wrong|try reloading/i.test(text));
     await page.screenshot({ path: "build/" + path + ".png" });
   }
+  await page.getByLabel("Services", { exact: true }).click();
+  await page.getByLabel("Search services").waitFor();
+  await page.goBack();
+  await page.getByRole("tab", { name: /^Code/, selected: true }).waitFor();
+  assert.equal(new URL(page.url()).hash, "#/code");
   await page.goto(base + "/#/home");
   await page.locator("[data-splash]").waitFor({ state: "detached" });
   if (missing) {
@@ -68,7 +77,7 @@ try {
     await page.getByText("Open AI defaults").click();
     await page.locator("#setting-models[open]").waitFor();
     await page.getByText("Open dashboard").click();
-    await page.locator("header").waitFor();
+    await dashboard.waitFor();
     await page.locator("[data-splash]").waitFor({ state: "detached" });
   }
   if (audio) {
@@ -105,7 +114,10 @@ try {
     );
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(550);
+  // Ask can still cover the whole phone after visiting AI defaults.
+  await page.locator("nav").getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByLabel("Logios chat", { exact: true }).waitFor({ state: "hidden" });
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.screenshot({ path: "build/mobile-home.png" });
   await page.getByLabel("Services", { exact: true }).click();
   await page.getByRole("heading", { name: "Your services", exact: true }).waitFor();

@@ -44,7 +44,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: LogiosWidgets/LogiosWidgets.entitlements
         INFOPLIST_FILE: LogiosWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 schemes:
   Logios:
     build:

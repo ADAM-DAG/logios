@@ -1,14 +1,10 @@
 import { parseDocument } from "htmlparser2";
-import { Resvg } from "@resvg/resvg-js";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { state, persist } from "./state.mjs";
 import { pushWidgets } from "./push.mjs";
 
 const require = createRequire(import.meta.url);
-const fontFiles = ["DejaVuSans", "DejaVuSans-Bold"].map((n) =>
-  require.resolve("dejavu-fonts-ttf/ttf/" + n + ".ttf"),
-);
 const dimensions = { small: [170, 170], medium: [364, 170], large: [364, 382] };
 const valid = (id) =>
   typeof id === "string" &&
@@ -172,6 +168,10 @@ function put(id, title, html, size) {
   changed();
 }
 function png(c, svg) {
+  const { Resvg } = require("@resvg/resvg-js");
+  const fontFiles = ["DejaVuSans", "DejaVuSans-Bold"].map((n) =>
+    require.resolve("dejavu-fonts-ttf/ttf/" + n + ".ttf"),
+  );
   const image = new Resvg(svg, {
     font: { fontFiles, loadSystemFonts: false },
     fitTo: { mode: "zoom", value: 3 },

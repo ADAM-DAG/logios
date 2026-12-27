@@ -587,6 +587,16 @@ try {
         .click();
       const note = page.getByLabel("Quick note text");
       await note.fill("Review the draft");
+      await page.getByLabel("Services", { exact: true }).click();
+      const settings = page.getByLabel("Search services");
+      await settings.waitFor();
+      await page.goBack();
+      await note.waitFor({ timeout: 5000 });
+      assert.equal(await note.inputValue(), "Review the draft");
+      await page.goForward();
+      await settings.waitFor({ timeout: 5000 });
+      await page.goBack();
+      await note.waitFor({ timeout: 5000 });
       await page.getByText("Pin", { exact: true }).click();
       await page.locator('img[alt="Review the draft"]').waitFor();
       await page.getByText("Add an inbox", { exact: true }).click();

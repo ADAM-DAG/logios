@@ -59,6 +59,9 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.equal(login.status, 200);
   const cookie = login.headers.get("set-cookie").split(";")[0];
   const headers = { cookie };
+  const startup = async () => (await api("services?startup=1", { headers })).json();
+  assert.ok(Array.isArray((await startup()).services));
+  assert.equal((await api("services?startup=1")).status, 401);
   assert.equal((await api("snapshot")).status, 401);
   assert.equal((await api("push/web")).status, 401);
   const pushConfig = async () => (await api("push/web", { headers })).json();
@@ -226,6 +229,7 @@ test("private install, login, connectors, media, persistent state and revocation
     /test reply/,
   );
   assert.equal((await api("ready", { headers, method: "POST" })).status, 200);
+  assert.deepEqual(await startup(), { ready: true });
   child.kill();
   await once(child, "exit");
   await start();

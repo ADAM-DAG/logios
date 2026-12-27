@@ -17,12 +17,14 @@ export function Segmented<T extends string>({
   items,
   value,
   onChange,
+  onIntent,
   size = "md",
   className,
 }: {
   items: SegmentedItem<T>[];
   value: T;
   onChange: (value: T) => void;
+  onIntent?: (value: T) => void;
   size?: "sm" | "md";
   className?: string;
 }) {
@@ -36,6 +38,8 @@ export function Segmented<T extends string>({
             key={item.value}
             role="tab"
             aria-selected={active}
+            onFocus={() => onIntent?.(item.value)}
+            onPointerEnter={() => onIntent?.(item.value)}
             onClick={() => onChange(item.value)}
             className={cn(
               "relative rounded-md font-medium transition-colors duration-150",

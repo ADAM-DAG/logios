@@ -1,7 +1,7 @@
 import { ConnectionStatus } from "./ConnectionStatus";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Tooltip } from "radix-ui";
-import { Suspense, lazy, useEffect, useRef } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useHotkeys } from "@/lib/hotkeys";
 import { page } from "@/lib/motion";
 import { useStore } from "@/lib/store";
@@ -28,6 +28,24 @@ const ORDER = ["home", "mail", "code", "machines"] as const;
 const CommandPalette = lazy(() => import("@/features/palette/CommandPalette"));
 const SubscriptionsSheet = lazy(() => import("@/features/limits/SubscriptionsSheet"));
 
+// Keep dialogs mounted after first use for their exit animations and focus restoration.
+function Dialogs() {
+  const palette = useStore((s) => s.paletteOpen);
+  const plans = useStore((s) => s.subscriptionsOpen);
+  const [usedPalette, setUsedPalette] = useState(palette);
+  const [usedPlans, setUsedPlans] = useState(plans);
+  useEffect(() => {
+    if (palette) setUsedPalette(true);
+    if (plans) setUsedPlans(true);
+  }, [palette, plans]);
+  return (
+    <Suspense fallback={null}>
+      {(palette || usedPalette) && <CommandPalette />}
+      {(plans || usedPlans) && <SubscriptionsSheet />}
+    </Suspense>
+  );
+}
+
 export function App() {
   const live = useStore((s) => s.live);
   const route = useStore((s) => s.route);
@@ -41,12 +59,6 @@ export function App() {
     dir.current = ORDER.indexOf(route) >= ORDER.indexOf(last.current) ? 1 : -1;
     last.current = route;
   }
-
-  // Load the other tabs while idle, so the first switch doesn't wait on the network.
-  useEffect(() => {
-    const id = window.setTimeout(() => Object.values(loaders).forEach((l) => void l()), 1200);
-    return () => window.clearTimeout(id);
-  }, []);
 
   useHotkeys({
     "mod+k": (e) => {
@@ -67,7 +79,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <Tooltip.Provider delayDuration={450} skipDelayDuration={150}>
         <div className="flex h-dvh flex-col">
-          <TopBar />
+          <TopBar preload={(tab) => void loaders[tab]().catch(() => {})} />
           <ConnectionStatus />
           {live && (
             <>
@@ -98,10 +110,7 @@ export function App() {
           )}
         </div>
         <Boundary quiet>
-          <Suspense fallback={null}>
-            <CommandPalette />
-            <SubscriptionsSheet />
-          </Suspense>
+          <Dialogs />
         </Boundary>
         <Toaster />
         <Splash />

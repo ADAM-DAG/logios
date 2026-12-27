@@ -161,6 +161,25 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(description["scope"], "stack")
         self.assertEqual(description["volumes"], ["board", "workflows"])
 
+    def test_latest_snapshot_after_adding_apps_ignores_result_order(self):
+        group = json.loads(record("/stack/config", "/stack/volumes/board"))[0]
+        earlier = group["snapshots"][0]
+        later = dict(
+            earlier,
+            paths=[*earlier["paths"], "/stack/volumes/kuma-data"],
+            time="2026-03-01T05:05:06.456789012+01:00",
+            id="b" * 64,
+        )
+        for items in ([earlier, later], [later, earlier]):
+            info = backup.describe(json.dumps([{"snapshots": items}]))
+            self.assertEqual(info["snapshot"], later["id"])
+            self.assertEqual(info["volumes"], ["board", "kuma-data"])
+        later["paths"].append("/tmp/password")
+        with self.assertRaises(RuntimeError):
+            backup.describe(json.dumps([{"snapshots": [later, earlier]}]))
+        with self.assertRaises(RuntimeError):
+            backup.describe('[{"snapshots": []}]')
+
     def test_restore_cannot_overlay_existing_config_or_project_volumes(self):
         with patch.object(Path, "home", return_value=self.home):
             for name in ("", "Invalid", "../prod"):

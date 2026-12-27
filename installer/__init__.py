@@ -1,5 +1,6 @@
 """A short-lived, loopback-only installer. Docker access stays on the host."""
 
+import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -35,6 +36,30 @@ PREVIEW = dict(
         "LOGIOS_HOME", str(Path.home() / ".local/share/logios-preview")
     ),
 )
+
+# Keep raw Compose output in the terminal. Only the exit code crosses into setup.
+NO_NETWORK_RANGE = 75
+NETWORK_HINT = (
+    "Docker has no free network address ranges. Ask the Docker host owner to "
+    "review existing networks and address pools, then retry with the same project. "
+    "Changing dashboard ports will not help."
+)
+
+
+def compose_up(command, env):
+    exhausted = False
+    with subprocess.Popen(command, cwd=ROOT, env=env, stderr=subprocess.PIPE) as proc:
+        for line in proc.stderr:
+            sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+            if b"all predefined address pools have been fully subnetted" in line.lower():
+                exhausted = True
+        code = proc.wait()
+    if code and exhausted:
+        print(NETWORK_HINT, file=sys.stderr)
+        code = NO_NETWORK_RANGE
+    if code:
+        raise subprocess.CalledProcessError(code, command)
 
 
 def probe(*cmd):
@@ -137,6 +162,49 @@ def checks():
 def step(title):
     STATUS["since"] = int(time.time() * 1000)
     STATUS["steps"] = [*STATUS["steps"], title]
+
+
+def build_preview(node):
+    """Reuse the local dashboard only when both inputs and built files match."""
+    modules = ROOT / "node_modules"
+    stamp = modules / ".logios-preview"
+
+    def digest(paths):
+        result = hashlib.sha256()
+        for path in sorted(paths):
+            if path.is_file() and not path.is_symlink():
+                result.update(str(path.relative_to(ROOT)).encode())
+                result.update(hashlib.sha256(path.read_bytes()).digest())
+        return result.hexdigest()
+
+    def signature():
+        inputs = (
+            "package.json", "package-lock.json", "node_modules/.package-lock.json",
+            "vite.config.ts", "tsconfig.json", "index.html", "NOTICE", "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+        )
+        parts = [node, platform.system(), platform.machine()]
+        parts.append(digest(ROOT / name for name in inputs))
+        for folder in ("src", "public", "dist"):
+            parts.append(digest((ROOT / folder).rglob("*")))
+        return "\n".join(parts).encode()
+
+    if (
+        stamp.is_file()
+        and (ROOT / "dist/index.html").is_file()
+        and (modules / "hono/package.json").is_file()
+        and not any(ROOT.glob(".env*"))
+        and stamp.read_bytes() == signature()
+    ):
+        step("Using the existing dashboard build")
+        return
+    step("Installing dashboard dependencies")
+    npm = shutil.which("npm")
+    command = ["install", "--no-save"] if modules.exists() else ["ci"]
+    run(npm, *command, "--prefer-offline", "--no-fund", "--no-audit", "--ignore-scripts")
+    step("Building the dashboard")
+    run(npm, "run", "build")
+    stamp.write_bytes(signature())
 
 
 def run(*cmd, env=None, capture=False, timeout=3600):
@@ -263,14 +331,7 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
             elif "LOGIOS_T3_DIR" not in os.environ:
                 PREVIEW.pop("LOGIOS_T3_DIR", None)
             PREVIEW["PORT"] = str(board)
-            step("Installing dashboard dependencies")
-            npm = shutil.which("npm")
-            command = (
-                ["install", "--no-save"] if (ROOT / "node_modules").exists() else ["ci"]
-            )
-            run(npm, *command, "--no-fund", "--no-audit", "--ignore-scripts")
-            step("Building the dashboard")
-            run(npm, "run", "build")
+            build_preview(host["node"])
             step("Starting the local server")
             CHILD = subprocess.Popen(
                 ["node", "server/index.mjs"], cwd=ROOT, env=PREVIEW
@@ -409,7 +470,14 @@ def install(mode, choices, reports, ports, starter=True, apps_start=None):
         )
     except ValueError as exc:
         STATUS.update(stage="failed", error=str(exc))
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        if (
+            mode == "docker"
+            and isinstance(exc, subprocess.CalledProcessError)
+            and exc.returncode == NO_NETWORK_RANGE
+        ):
+            STATUS.update(stage="failed", error=NETWORK_HINT)
+            return
         phase = STATUS["steps"][-1]
         hint = (
             "Check the network and free space on the Docker host. Reopen setup and select Download starter models to retry."

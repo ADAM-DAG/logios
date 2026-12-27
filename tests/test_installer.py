@@ -1,13 +1,35 @@
 """Exercise first-install choices without touching Docker or writing owner data."""
 
+import io
 import socket
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import installer
 
 
 class ListenerTests(unittest.TestCase):
+    def test_compose_failure_reports_only_specific_network_exhaustion(self):
+        for message, code in (
+            (
+                "Error: all predefined address pools have been fully subnetted",
+                installer.NO_NETWORK_RANGE,
+            ),
+            ("port is already allocated", 1),
+        ):
+            cmd = [sys.executable, "-c", "import sys; sys.exit(sys.argv[1])", message]
+            output = io.BytesIO()
+            with patch("sys.stderr", io.TextIOWrapper(output)) as terminal:
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    installer.compose_up(cmd, None)
+                self.assertEqual(error.exception.returncode, code)
+                terminal.flush()
+                self.assertIn(message.encode(), output.getvalue())
+
     def test_running_listener_is_not_reusable(self):
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -44,6 +66,28 @@ class SetupTests(unittest.TestCase):
         settings = patch.object(installer, "settings", return_value={})
         settings.start()
         self.addCleanup(settings.stop)
+
+    def test_preview_reuses_only_an_unchanged_build(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(installer, "run") as run:
+            root = Path(tmp)
+            for name in ("node_modules/hono/package.json", "src/main.tsx", "dist/index.html",
+                         "dist/assets/app.js", "package-lock.json"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("before")
+            with patch.object(installer, "ROOT", root):
+                installer.build_preview("24")
+                self.assertEqual(run.call_count, 2)
+                run.reset_mock()
+                installer.build_preview("24")
+                run.assert_not_called()
+                for name in ("src/main.tsx", "dist/assets/app.js", "package-lock.json"):
+                    (root / name).write_text("after")
+                    installer.build_preview("24")
+                    self.assertEqual(run.call_count, 2)
+                    run.reset_mock()
+                installer.build_preview("26")
+                self.assertEqual(run.call_count, 2)
 
     def test_installer_handoff_uses_only_selected_and_healthy_apps(self):
         self.cli.return_value = "Installed Gitea up\nInstalled Restic up\nInstalled Vikunja up\nInstalled Uptime Kuma down\n"
@@ -88,6 +132,16 @@ class SetupTests(unittest.TestCase):
         self.checks.return_value.update(remote=True)
         installer.install("docker", [], False, [9001, 9002])
         self.assertEqual(installer.STATUS["board"], 8787)
+
+    def test_network_failure_guidance_is_safe_to_show_in_setup(self):
+        self.cli.side_effect = subprocess.CalledProcessError(
+            installer.NO_NETWORK_RANGE, ["private-marker"], stderr="private-marker"
+        )
+        installer.install("docker", [], False, None)
+        self.assertEqual(installer.STATUS["stage"], "failed")
+        self.assertIn("network address ranges", installer.STATUS["error"])
+        self.assertNotIn("private-marker", str(installer.STATUS))
+        self.cli.assert_called_once()
 
     def test_invalid_selection_never_starts_docker(self):
         installer.install("docker", ["automation"], False, [9050, 9050])

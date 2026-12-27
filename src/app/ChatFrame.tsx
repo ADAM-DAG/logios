@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { fade, spring } from "@/lib/motion";
 import { usePhone, useWide } from "@/lib/media";
 import { useStore } from "@/lib/store";
@@ -28,6 +28,11 @@ export function ChatFrame() {
   const setOpen = useStore((s) => s.setChatOpen);
   const wide = useWide();
   const phone = usePhone();
+  // Keep the composer alive after first use, including a half-written message.
+  const [opened, setOpened] = useState(open);
+  useEffect(() => {
+    if (open) setOpened(true);
+  }, [open]);
 
   if (wide) {
     return (
@@ -41,7 +46,7 @@ export function ChatFrame() {
         className="shrink-0 overflow-hidden"
       >
         <div style={{ width: CHAT_WIDTH }} className="h-full border-l border-line bg-raise">
-          {panel}
+          {(open || opened) && panel}
         </div>
       </motion.aside>
     );

@@ -1,0 +1,29 @@
+Logios • Standalone dashboard beta
+
+Extract the entire ZIP into a private, writable folder on your computer.
+Everything needed to start is included. You can try it offline.
+
+Mac with Apple silicon
+    Double-click Start Logios.command to open Home. This is a local beta,
+    not a notarized app. To launch from Terminal in this folder, run
+    bash "Start Logios.command"
+
+Linux with glibc
+    In the extracted Logios folder, run
+    sh start.sh
+    Open the one-time link in a browser on this computer within a minute.
+    Run the command again for a new link. Keep the link private.
+
+Leave the terminal open while using Logios. Press Control-C to stop.
+Pin a note, restart and check that it's still on Home. Use Settings to
+connect your existing services when online.
+
+Logios listens on 127.0.0.1, port 8790. It shares the dashboard beta's
+profile in ~/.local/share/logios-beta. Keep it private. Close an earlier
+beta before changing versions. The first run unpacks supporting files in
+Logios Files. Keep the extracted folder together.
+
+For a remote host, Docker, SSH setup or native clients, use the full
+source ZIP. Windows and WSL2 are untested in this beta.
+
+Created by ADAM DAG. See Logios Files for the licenses and notices.

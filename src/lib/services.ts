@@ -14,6 +14,8 @@ import {
   MessageCircle,
   Network,
 } from "lucide-react";
+export const linuxBeta = import.meta.env.MODE === "linux-beta";
+export const dashboardBeta = linuxBeta || import.meta.env.MODE === "mac-beta";
 export const icons: Record<string, typeof Mail> = {
   enkrio: ListTodo,
   custom: Plug,

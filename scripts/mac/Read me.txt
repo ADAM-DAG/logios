@@ -1,0 +1,21 @@
+Logios for Mac • Dashboard beta
+
+Double-click Start Logios.command. Keep Terminal open while you use Logios.
+The dashboard opens automatically. Try pinning a quick note on Home.
+The gear opens Settings when you want to connect existing services.
+
+You need Node.js 24 or newer with npm and internet for the first run.
+This version runs on your Mac without Docker, Python or a build step.
+If Finder blocks the unsigned script, open Terminal in this folder and run
+    bash "Start Logios.command"
+
+Press Control-C in the original Terminal window to stop. Double-click the
+launcher again to return. Your settings and keys stay on your Mac in
+~/.local/share/logios-beta, separate from the source installer and Docker.
+Keep that folder and your browser profile private.
+
+This package connects to services you already have. For the Docker installer,
+source and native clients, use the full Logios source ZIP. Windows and WSL2
+are untested in this beta.
+
+Original code by ADAM DAG. See Logios Files for the license and notices.

@@ -4,9 +4,22 @@ Created by ADAM DAG
 
 A single-owner dashboard for a private server. Run a local AI assistant, read mail, dictate a message and see which services are reachable. The web app, SwiftUI dashboard, Mac push-to-talk app, Flutter recorder and speech servers live here together.
 
-**Private installation preview.** Keep the board behind localhost or a private HTTPS endpoint. It is not designed for public exposure or multiple users.
+**Beta. Windows and WSL2 are untested.** Run Logios on localhost or behind private HTTPS for one owner. Read the [beta notes](BETA.md) for what has been tested and what still needs a real device or account.
 
 ## Start here
+
+### Mac and Linux dashboard ZIPs
+
+For the easiest start, choose the **standalone ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. Linux builds use glibc. On Linux, `uname -m` reports `x86_64` for the x64 download and `aarch64` for ARM64. Extract the entire folder in a private, writable location. The first launch unpacks the runtime files locally and works offline. You do not need to install Node.js, npm, Deno, Python, Docker or Rust.
+
+The **small ZIP** uses Node.js 24+ with npm and needs internet for its first launch. Both editions connect to services you already have. For Docker, SSH setup and native clients, use the full source ZIP below.
+
+- **Mac** — Double-click **Start Logios.command** to sign in and open Home. If Finder blocks the unsigned script, open Terminal in the extracted folder and run `bash "Start Logios.command"`.
+- **Linux** — Open a terminal in the extracted Logios folder and run `sh start.sh`. Open the private link in a browser on the same computer within one minute. Run the command again for a new link. The launcher shows links only in an interactive terminal.
+
+Keep the terminal open and press Control-C to stop. Both dashboard ZIPs listen on `127.0.0.1:8790` and share the profile in `~/.local/share/logios-beta`. Stop the current dashboard before switching editions.
+
+### Full source ZIP
 
 Start by choosing who guides you.
 
@@ -16,7 +29,7 @@ Start by choosing who guides you.
 Extract the entire ZIP into a folder you can keep. The launcher runs a private setup page on this machine. Allow internet access for the first download. There is no Logios cloud account.
 
 1. For a local installation, install [Python 3.9 or later](https://www.python.org/downloads/). To run all services, start [Docker with Compose](https://docs.docker.com/get-started/get-docker/). For a lightweight local dashboard, install [Node.js 24+ with npm](https://nodejs.org/en/download) instead.
-2. On **Mac**, double-click **Start Logios.command**. On **Windows**, extract first, then open **Start Logios.cmd** with Docker Desktop set to Linux containers. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
+2. On **Mac**, double-click **Start Logios.command**. The **Windows** launcher **Start Logios.cmd** is untested in this beta and expects Docker Desktop with Linux containers for self-hosting. On **Linux**, or if Finder blocks the unsigned script, open a terminal in the extracted folder and run the following command.
 
    ```sh
    python3 logios.py
@@ -27,7 +40,7 @@ Extract the entire ZIP into a folder you can keep. The launcher runs a private s
 5. For chat, open **AI defaults**. Download the default Hermes model, choose a different model or connect your own provider. Save your choice, then select **Test chat**. With your approval Logios sends a short fixed prompt in a separate session and checks for the expected reply. Provider fees can apply. The test records the route, model name and time of the last pass. Test photos and dictation separately in **Ask**. First transcription downloads Whisper base.
 6. You can choose **Open dashboard** at any time. The gear reopens Settings with outstanding steps. The **Use my AI agent** button there also works with an existing installation.
 
-The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. Full-stack validation targets x86-64 Linux. The Mac dashboard runs natively. Docker Desktop on Mac and Windows, WSL2 and ARM Linux still need full install tests. Some upstream images may require emulation.
+The core stack with starter models needs roughly 20 GB on the Docker host and 12 GB of available memory. Allow extra space for apps, their data and snapshots. Docker images and volumes use Docker's configured disk, even when you extract this folder on an external drive. The dashboard runs natively on Mac. See [platform coverage](BETA.md#platform-coverage) for Docker test results on Apple silicon and x86-64 Linux.
 
 **Dashboard only** keeps running until you press Control-C in its terminal. Data is kept in `~/.local/share/logios-preview`. Rerun the launcher to sign in again. For a private terminal fallback on Mac or Linux use `LOGIOS_HOME="$HOME/.local/share/logios-preview" node server/key.mjs key`. This is a separate installation from Docker.
 
@@ -295,6 +308,29 @@ The owner key grants full access. Service credentials, push tokens and drafts ar
 The board does not mount Docker's socket. Configured services receive the data sent to them. Hermes and n8n maintain their own histories. Use [stack backups](#stack-backups-and-restore) to save the private configuration and managed volumes together. Keep your backups encrypted. No installer step removes a volume.
 
 ## Development
+
+### Build a dashboard ZIP
+
+Run `npm ci` in a clean Git checkout with Node 24+ and npm. Choose a new output filename for each build. These tools run on the build machine.
+
+The standalone builds also use [Deno](https://deno.com/) (tested with 2.9.8). The packager selects the target architecture's renderer and compiles the JavaScript backend, web assets and runtime dependencies into a self-extracting executable. The dashboard runs locally without a package manager. Rebuild the ZIP to update the bundled runtime.
+
+```sh
+python3 scripts/standalone.py mac-arm64 /tmp/Logios-Mac-arm64.zip
+python3 scripts/standalone.py linux-x64 /tmp/Logios-Linux-x64.zip
+python3 scripts/standalone.py linux-arm64 /tmp/Logios-Linux-arm64.zip
+```
+
+For the smaller download that uses an existing Node installation, use one of these commands.
+
+```sh
+python3 scripts/mac_beta.py /tmp/Logios-Mac.zip
+python3 scripts/mac_beta.py --platform linux /tmp/Logios-Linux.zip
+```
+
+On a matching computer with Chrome, test an archive with `node tests/mac-beta.mjs /tmp/Logios-Mac-arm64.zip`, substituting the ZIP path. The test uses a fresh profile and a temporary loopback port. For standalone launches it restricts the child process's PATH to shell utilities. To check Linux terminal sign-in, run `sh start.sh` in a private terminal, open the link, pin a note and restart offline. Confirm that the note remains and that a second launch provides a fresh link.
+
+### Source checks
 
 Run `npm ci`, `npm run build` and `npm test` with Node 24+. Check installer behavior with `python3 -m unittest discover -s tests`. The HTTP tests use an isolated temporary state directory and a mock upstream. Run `node tests/connections-ui.mjs` after building to exercise the service cards against isolated providers at four viewport widths. Run `node tests/setup.mjs` to exercise the Mac launch flow with Chrome, widget preview and layout, offline recovery, photo upload, streaming and cancellation. The integration tests use simulated mail and push services. With a disposable Compose install and Playwright's matching Chromium available, `node tests/setup.mjs --docker` tests the setup handoff and `node tests/ui.mjs` checks onboarding, dashboard tabs, phone layout and sign-out. It writes screenshots to ignored build output. Set `LOGIOS_CONFIG` and `LOGIOS_PROJECT` for the isolated Docker tests. To test browser recording with synthetic audio, set `LOGIOS_AUDIO_FIXTURE` to an absolute path to a 48 kHz PCM WAV file with a little trailing silence and set `LOGIOS_AUDIO_EXPECTED` to the words spoken during the first three seconds before running `node tests/ui.mjs`. Never run it against a personal inbox. See the client READMEs for platform checks.
 

@@ -206,7 +206,7 @@ private struct LimitLeftRow: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
                 ProviderIcon(provider: sub.provider, color: Color(hex: sub.color), size: 15)
-                (Text(sub.name).foregroundStyle(Palette.t1) + Text(" " + w.label).foregroundStyle(Palette.t3))
+                Text("\(Text(sub.name).foregroundStyle(Palette.t1)) \(Text(w.label).foregroundStyle(Palette.t3))")
                     .font(.subheadline)
                     .lineLimit(1)
                 Spacer(minLength: 8)
