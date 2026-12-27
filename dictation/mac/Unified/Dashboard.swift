@@ -19,6 +19,8 @@ final class Dashboard: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDel
   private var switcher: NSView?
   private var targets: [MachineButton] = []
   private var stackName = ""
+  private(set) var connectedHost = ""
+  private var machineLabel: NSTextField?
 
   init(_ companion: Companion) { self.companion = companion }
 
@@ -297,6 +299,7 @@ extension Dashboard {
     let view = WKWebView(frame: .zero, configuration: config)
     stackPort = board
     stackName = stack.label
+    connectedHost = stack.local ? "" : stack.host
     stackView = view
     view.navigationDelegate = self
     view.uiDelegate = self
@@ -307,20 +310,29 @@ extension Dashboard {
     container.addSubview(view)
     let header = MachineBar(frame: NSRect(x: 0, y: frame.height, width: frame.width, height: 44))
     header.autoresizingMask = [.width, .minYMargin]
-    for (i, label) in ["This Mac", stack.label, "Disconnect"].enumerated() {
+    let machine = NSTextField(labelWithString: "")
+    machine.font = .systemFont(ofSize: 13, weight: .medium)
+    machine.textColor = .secondaryLabelColor
+    machine.lineBreakMode = .byTruncatingMiddle
+    machine.frame = NSRect(x: 18, y: 13, width: frame.width - 290, height: 18)
+    machine.autoresizingMask = [.width]
+    header.addSubview(machine)
+    machineLabel = machine
+    for (i, label) in ["Manage on Mac", "Back to server", "Disconnect"].enumerated() {
       let button = MachineButton(title: label, target: self, action: #selector(switchStack(_:)))
       button.tag = i
       button.isBordered = false
       button.setAccessibilityLabel(label)
       button.toolTip = i == 2 ? "Close the connection. Services keep running." : label
-      button.frame = NSRect(x: [12, 118, frame.width - 112][i], y: 6, width: [100, 145, 100][i], height: 32)
-      if i == 2 { button.autoresizingMask = [.minXMargin] }
+      button.frame = NSRect(x: frame.width - (i == 2 ? 112 : 268), y: 6, width: i == 2 ? 100 : 154, height: 32)
+      button.autoresizingMask = [.minXMargin]
       header.addSubview(button)
       targets.append(button)
     }
     container.addSubview(header)
     switcher = header
     selectStack(true)
+    web.evaluateJavaScript("window.dispatchEvent(new Event('logios:machines'))")
     var destination = link
     if models, var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
       let ticket = parts.fragment {
@@ -336,11 +348,18 @@ extension Dashboard {
 
   func selectStack(_ remote: Bool) {
     guard let stackView else { return }
-    for button in targets {
-      let selected = button.tag == (remote ? 1 : 0)
-      button.state = selected ? .on : .off
-      button.setAccessibilityValue(selected ? "Selected" : "")
-      button.needsDisplay = true
+    let localDocker = connectedHost.isEmpty
+    let label = remote ? (localDocker ? stackName : "Server · " + stackName) : "This Mac"
+    machineLabel?.stringValue = label
+    machineLabel?.toolTip = label
+    for button in targets where button.tag != 2 {
+      button.isHidden = button.tag != (remote ? 0 : 1)
+      let title = localDocker
+        ? (remote ? "Back to Mac" : "Back to Docker")
+        : (remote ? "Manage on Mac" : "Back to server")
+      button.title = title
+      button.toolTip = title
+      button.setAccessibilityLabel(title)
     }
     stackView.isHidden = !remote
     web?.isHidden = remote
@@ -356,6 +375,9 @@ extension Dashboard {
     stackView?.removeFromSuperview()
     stackView = nil
     stackPort = nil
+    connectedHost = ""
+    machineLabel = nil
+    if !stopping { web?.evaluateJavaScript("window.dispatchEvent(new Event('logios:machines'))") }
     targets.removeAll()
     switcher?.removeFromSuperview()
     switcher = nil

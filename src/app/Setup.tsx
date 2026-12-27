@@ -28,7 +28,7 @@ import { ProviderForm } from "./ProviderForm";
 import { ServiceButton, configured } from "./ServiceButton";
 
 import { SetupStart } from "./SetupStart";
-import { machineBridge } from "./Machines";
+import { machineBridge, Manager } from "./Machines";
 import { SetupAssistant } from "./SetupAssistant";
 import {
   currentPlan,
@@ -181,6 +181,7 @@ export function Setup() {
   const [assistant, setAssistant] = useState("");
   const [provider, setProvider] = useState("");
   const [preferred, setPreferred] = useState("");
+  const [managed, manage] = useState("");
   const [hosts, setHosts] = useState<string[]>([]);
   useEffect(() => {
     if (!macApp || screen !== "services" || (tour && tour !== "start")) return;
@@ -253,6 +254,7 @@ export function Setup() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
+  const initialLaunch = useRef(true);
   async function load(force = false, fresh = false) {
     pending.current?.abort();
     const request = new AbortController();
@@ -275,6 +277,19 @@ export function Setup() {
       }
       if (!res.ok) throw Error();
       const data = await res.json();
+      const launching = initialLaunch.current;
+      initialLaunch.current = false;
+      if (macApp && launching && !settings) {
+        const saved = await machineBridge()
+          ?.postMessage({ action: "listStacks", value: "" })
+          .catch(() => undefined);
+        if (request.signal.aborted) return;
+        if (saved?.startup && validHost(saved.startup)) {
+          manage(saved.startup);
+          setScreen("manager");
+          return;
+        }
+      }
       if (!settings && (data.ready || (dashboardBeta && !macApp))) {
         setScreen("app");
         startLiveSync();
@@ -319,6 +334,15 @@ export function Setup() {
       setError("");
       void load(true);
     }
+    function manageServer(event: Event) {
+      const host = (event as CustomEvent<string>).detail;
+      if (!macApp || !host || !validHost(host)) return;
+      pending.current?.abort();
+      setBusy(false);
+      manage(host);
+      setTour(null);
+      setScreen("manager");
+    }
     function assist(event: Event) {
       setIntent((event as CustomEvent<AssistantRequest>).detail);
       setPrevious(null);
@@ -327,12 +351,14 @@ export function Setup() {
       void load(true);
     }
     handleHash();
+    window.addEventListener("logios:managed", manageServer);
     window.addEventListener("logios:assist", assist);
     window.addEventListener("logios:setup", openSetup);
     window.addEventListener("hashchange", handleHash);
     window.addEventListener("logios:settings", handleHash);
     return () => {
       pending.current?.abort();
+      window.removeEventListener("logios:managed", manageServer);
       window.removeEventListener("logios:assist", assist);
       window.removeEventListener("logios:setup", openSetup);
       window.removeEventListener("hashchange", handleHash);
@@ -401,6 +427,30 @@ export function Setup() {
     }
   }
   if (screen === "app") return <App />;
+  if (screen === "manager")
+    return (
+      <Manager
+        host={managed}
+        settings={() => {
+          setTour(null);
+          void load(true);
+        }}
+        dashboard={() => void leave()}
+        error={error}
+        busy={busy}
+        setup={() => {
+          setAgentPlan({
+            ...emptyPlan,
+            host: managed,
+            server: true,
+            defaultServer: true,
+          });
+          setAssistant("");
+          setTour("start");
+          void load(true);
+        }}
+      />
+    );
   if (macApp && screen === "loading") {
     return (
       <div

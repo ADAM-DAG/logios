@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Tooltip } from "radix-ui";
 import {
   ArrowRight,
@@ -34,6 +34,7 @@ export type MachineResponse = {
   state?: "ready" | "running" | "existing" | "opened";
   hosts?: string[];
   startup?: string;
+  connected?: string;
 };
 type Bridge = {
   postMessage: (body: Record<string, string>) => Promise<MachineResponse>;
@@ -93,18 +94,22 @@ export function OpenStack({
   close,
   local = false,
   saved = false,
+  label,
+  main = false,
   models = false,
 }: {
   host: string;
   close: () => void;
   local?: boolean;
   saved?: boolean;
+  label?: string;
+  main?: boolean;
   models?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [remember, save] = useState(false);
-  const [startup, setStartup] = useState(false);
+  const [startup, setStartup] = useState(!local && main);
   async function connect() {
     setBusy(true);
     fail("");
@@ -121,6 +126,10 @@ export function OpenStack({
       if (data?.state === "opened") {
         window.dispatchEvent(new Event("logios:machines"));
         close();
+        if (!local)
+          window.dispatchEvent(
+            new CustomEvent("logios:managed", { detail: host }),
+          );
       } else fail(data?.error ?? "Open this dashboard in the Logios Mac app.");
     } catch {
       fail("Couldn’t open the dashboard. Check the connection and try again.");
@@ -128,6 +137,19 @@ export function OpenStack({
       setBusy(false);
     }
   }
+  if (saved && label)
+    return (
+      <div className="text-right">
+        <Button disabled={busy} onClick={connect}>
+          {busy ? "Connecting…" : label}
+        </Button>
+        {error && (
+          <p role="alert" className="text-sm text-warn">
+            {error}
+          </p>
+        )}
+      </div>
+    );
   if (saved)
     return (
       <div className="flex-1 min-w-0">
@@ -172,7 +194,7 @@ export function OpenStack({
           <span>
             Open this dashboard on launch
             <span className="block text-t2">
-              Reconnect over SSH when Logios starts.
+              This Mac manages the server over SSH. No local setup needed.
             </span>
           </span>
         </label>
@@ -342,5 +364,98 @@ export function Machines({ welcome = false }: { welcome?: boolean }) {
         </Sheet>
       </Tooltip.Provider>
     </>
+  );
+}
+
+export function Manager({
+  host,
+  settings,
+  dashboard,
+  setup,
+  error,
+  busy,
+}: {
+  host: string;
+  settings: () => void;
+  dashboard: () => void;
+  setup: () => void;
+  error: string;
+  busy: boolean;
+}) {
+  const [active, connected] = useState<boolean>();
+  useEffect(() => {
+    let current = true;
+    function refresh() {
+      machineBridge()
+        ?.postMessage({ action: "listStacks", value: "" })
+        .then((reply) => {
+          if (current) connected(reply.connected === host);
+        })
+        .catch(() => {
+          if (current) connected(false);
+        });
+    }
+    refresh();
+    window.addEventListener("logios:machines", refresh);
+    return () => {
+      current = false;
+      window.removeEventListener("logios:machines", refresh);
+    };
+  }, [host]);
+  return (
+    <main aria-label="Manage Logios" className="h-full overflow-y-auto px-5">
+      <div className="mx-auto max-w-lg flex flex-col min-h-full justify-center py-10 gap-5">
+        <Laptop className="mx-auto" size={38} strokeWidth={1.4} />
+        <div className="text-center">
+          <h1 className="text-3xl font-semibold tracking-tight">
+            Manage from this Mac
+          </h1>
+          <p className="mt-2 text-t2 text-balance break-words">
+            Your services and accounts live on {host}. You can manage them here
+            without installing anything else on this Mac.
+          </p>
+        </div>
+        <Card flush className="divide-y divide-line overflow-hidden">
+          <div className="flex items-center gap-3 p-4">
+            <Server size={20} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{host}</span>
+            {active === false ? (
+              <OpenStack host={host} label="Reconnect" saved close={() => {}} />
+            ) : (
+              <span className="text-sm text-t2">
+                {active ? "Connected" : "Checking…"}
+              </span>
+            )}
+          </div>
+          <button
+            disabled={busy}
+            className="w-full flex items-center p-4 gap-3 hover:bg-card-hover"
+            onClick={setup}
+          >
+            <Plus size={20} /> Add services{" "}
+            <ChevronRight className="ml-auto text-t2" size={16} />
+          </button>
+          <button
+            disabled={busy}
+            className="w-full flex items-center p-4 gap-3 hover:bg-card-hover"
+            onClick={settings}
+          >
+            <Laptop size={20} /> Mac settings{" "}
+            <ChevronRight className="ml-auto text-t2" size={16} />
+          </button>
+        </Card>
+        <div className="flex flex-wrap gap-2 justify-center">
+          <Machines />
+          <Button variant="ghost" size="md" disabled={busy} onClick={dashboard}>
+            Open Mac dashboard
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="text-warn">
+            {error}
+          </p>
+        )}
+      </div>
+    </main>
   );
 }

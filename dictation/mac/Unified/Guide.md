@@ -8,7 +8,7 @@ Quit the older dashboard, Logios Dictation and Typo Bouncer before opening Logio
 
 The Logios mark appears on first setup. Click or press a key to skip the animation. With Reduce Motion on, the choices appear immediately.
 
-1. Choose **This Mac** or **Linux server** for new services. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
+1. Choose **Linux server** to run services there and manage them from this Mac, or **This Mac** to run them locally. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
 2. Choose [ChatGPT, Hermes, Ollama or another provider](#set-up-with-ai), or **Set up manually**. All tools are available without an AI account.
 3. Pick your tools. **Email AI** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
 4. For manual setup, choose **Set up tools**, then **Set up** or **Connect** on a row. **Review** opens the Docker plan for a machine. You approve each installation separately.
@@ -63,9 +63,9 @@ To reconnect after quitting, choose **I already have SSH access**, enter the exa
 
 ## Switch dashboards
 
-Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. To make the server your default, select **Open this dashboard on launch** before opening it. For a saved host, choose **Startup options** first. After a successful connection, Logios remembers the SSH address and reconnects on launch. If the server is offline, you can still use this Mac. Choose **Settings → Machines → Start on this Mac** to stop reconnecting. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
+Choose **Open existing dashboard** at startup or **Settings → Machines** later. Choose **Docker on this Mac** or **Connect a server**. Use a verified SSH name or Tailscale address. Choose **Open in Logios** and check the machine in the Mac confirmation. The Mac uses the bundled installer to open a private SSH tunnel. To make the server your default, select **Open this dashboard on launch** before opening it. This starts checked when you install an assistant on the server you chose at welcome. Clear it for a one-time connection. For a saved host, choose **Startup options** first. After a successful connection, Logios remembers the SSH address and reconnects on launch. If the server is offline, you can still use this Mac. Choose **Settings → Machines → Start on this Mac** to stop reconnecting. The default installation must already be running. For a dashboard configured for private HTTPS, sign in at its own address.
 
-- Switch between **This Mac** and the connected dashboard at the top of the window. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. The Mac menu still uses Mac settings.
+- The server name at the top identifies the active dashboard. Choose **Manage on Mac** for Mac settings, other machines and installation options. Use **Back to server** to return. You can use the server without setting up a second dashboard. Notes, inboxes, providers and settings stay on the selected machine. Add accounts there. The Mac menu still uses Mac settings.
 - **Remember this address** saves the SSH name on your Mac after a successful connection. Use **×** in Machines to forget it. No SSH keys, passwords or dashboard tickets are saved in that list.
 - **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Closing the window hides the app. Quit Logios to end both sessions. Connect one additional dashboard at a time.
 

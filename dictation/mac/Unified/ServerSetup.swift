@@ -85,7 +85,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     }
     switch action {
     case "listStacks":
-      return ["hosts": hosts(), "startup": preferred]
+      return ["hosts": hosts(), "startup": preferred, "connected": dashboard.connectedHost]
     case "startOnMac":
       try setStartup("")
       return ["hosts": hosts(), "startup": ""]

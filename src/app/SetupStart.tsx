@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  ChevronDown,
+  ChevronRight,
   Laptop,
   Server,
   Settings,
@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { motion, MotionConfig } from "motion/react";
 import { Tooltip } from "radix-ui";
-import { page, spring } from "@/lib/motion";
+import { page } from "@/lib/motion";
 import { Button, Mark } from "@/ui";
 import { SetupProviders } from "./SetupProviders";
 import { SetupServer } from "./SetupServer";
@@ -83,7 +83,9 @@ export function SetupStart({
   const root = useWelcome(intro);
   const [adding, add] = useState(false);
   const linux = !!(plan.defaultServer && plan.server);
+  const [choosing, choose] = useState(plan.defaultServer === undefined);
   function useServer(host: string) {
+    choose(false);
     change({ ...plan, server: true, host, defaultServer: true });
     add(false);
   }
@@ -140,63 +142,76 @@ export function SetupStart({
                   Welcome to Logios
                 </h1>
                 <p className="text-t2 text-balance mt-2 sm:text-lg">
-                  Choose an assistant to set up your tools.
+                  {choosing
+                    ? "Where should Logios run?"
+                    : linux
+                      ? "Choose an assistant for your server."
+                      : "Choose an assistant for this Mac."}
                 </p>
               </div>
-              <div className="welcome-target my-6 sm:my-8">
-                <div className="flex items-center justify-center flex-wrap gap-y-2 gap-x-4">
-                  <span id="machine-label" className="text-t2 text-sm">
-                    Run new services on
-                  </span>
+              <div className="welcome-target my-6">
+                {choosing ? (
                   <div
+                    className="grid gap-3 text-left"
                     role="group"
-                    aria-labelledby="machine-label"
-                    className="inline-flex p-1 rounded-lg bg-card border border-line max-w-full"
+                    aria-label="Where to run Logios"
                   >
-                    {[false, true].map((server) => {
-                      const Icon = server ? Server : Laptop;
-                      const active = server === linux;
-                      return (
-                        <button
-                          key={String(server)}
-                          aria-label={server ? "Linux server" : "This Mac"}
-                          aria-pressed={active}
-                          onClick={() =>
-                            server
-                              ? plan.host && !linux
-                                ? useServer(plan.host)
-                                : add(true)
-                              : change({ ...plan, defaultServer: false })
-                          }
-                          className="relative min-w-0 flex justify-center items-center gap-2 h-9 px-3 sm:px-4 text-sm text-t2 hover:text-t1 aria-pressed:text-t1 font-medium transition-colors"
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="setup-machine"
-                              transition={spring.snappy}
-                              className="absolute inset-0 rounded-md bg-fill-2"
-                            />
-                          )}
-                          <Icon className="relative shrink-0" size={16} />
-                          <span className="relative truncate max-w-36">
-                            {server ? plan.host || "Linux server" : "This Mac"}
+                    {[
+                      {
+                        title: "Linux server",
+                        icon: Server,
+                        detail:
+                          "Run services on a server and manage them from this Mac. They stay available when your Mac sleeps.",
+                        action: () => add(true),
+                      },
+                      {
+                        title: "This Mac",
+                        icon: Laptop,
+                        detail:
+                          "Run and manage Logios here. Services are available while your Mac is awake.",
+                        action: () => {
+                          change({ ...plan, defaultServer: false });
+                          choose(false);
+                        },
+                      },
+                    ].map(({ title, icon: Icon, detail, action }) => (
+                      <button
+                        key={title}
+                        aria-label={title}
+                        onClick={action}
+                        className="flex items-center gap-4 rounded-xl bg-card border border-line p-5 text-left hover:bg-card-hover hover:border-line-2 transition-colors"
+                      >
+                        <Icon size={24} className="shrink-0" />
+                        <span className="flex-1">
+                          <span className="block font-medium text-lg">
+                            {title}
                           </span>
-                          {server && (
-                            <ChevronDown
-                              className="relative shrink-0"
-                              size={13}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
+                          <span className="block text-t2 mt-1 text-balance">
+                            {detail}
+                          </span>
+                        </span>
+                        <ChevronRight className="text-t2 shrink-0" size={18} />
+                      </button>
+                    ))}
                   </div>
-                </div>
-                {hosts.some((h) => h !== plan.host) && (
+                ) : (
+                  <div className="flex items-center justify-center gap-2 text-sm text-t2">
+                    {linux ? <Server size={16} /> : <Laptop size={16} />}
+                    <span className="truncate">
+                      {linux
+                        ? plan.host + " · Managed from this Mac"
+                        : "This Mac"}
+                    </span>
+                    <Button variant="ghost" onClick={() => choose(true)}>
+                      Change machine
+                    </Button>
+                  </div>
+                )}
+                {hosts.some((h) => choosing || h !== plan.host) && (
                   <div className="flex flex-wrap justify-center items-center gap-1 mt-2">
                     <span className="text-sm text-t2">Saved servers</span>
                     {hosts
-                      .filter((h) => h !== plan.host)
+                      .filter((h) => choosing || h !== plan.host)
                       .map((h) => (
                         <Button
                           key={h}
@@ -210,18 +225,24 @@ export function SetupStart({
                   </div>
                 )}
               </div>
-              <div className="welcome-assistants grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
-                <SetupProviders ai={ai} pick={assist} />
-              </div>
+              {!choosing && (
+                <div className="welcome-assistants grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+                  <SetupProviders ai={ai} pick={assist} />
+                </div>
+              )}
               <div className="welcome-actions mt-5 flex flex-wrap items-center justify-center gap-1">
-                <Button size="md" variant="ghost" onClick={manual}>
-                  <SlidersHorizontal size={16} />
-                  Set up manually
-                </Button>
-                <span
-                  aria-hidden
-                  className="hidden sm:block h-3.5 border-l border-line-2 mx-1"
-                />
+                {!choosing && (
+                  <>
+                    <Button size="md" variant="ghost" onClick={manual}>
+                      <SlidersHorizontal size={16} />
+                      Set up manually
+                    </Button>
+                    <span
+                      aria-hidden
+                      className="hidden sm:block h-3.5 border-l border-line-2 mx-1"
+                    />
+                  </>
+                )}
                 <Machines welcome />
               </div>
               {error && (

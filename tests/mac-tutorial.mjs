@@ -104,6 +104,7 @@ try {
     ["reveal-cell", "settle-mark", "welcome-in"],
   );
   await page.setViewportSize({ width: 390, height: 420 });
+  await click("This Mac");
   await click("ChatGPT");
   await click("Use ChatGPT on this Mac");
   const signIn = page.getByRole("link", { name: "Continue with ChatGPT" });
@@ -136,7 +137,8 @@ try {
     await dialog.waitFor({ state: "hidden" });
   };
   await heading("Welcome to Logios");
-  assert.equal(await picker.count(), 2);
+  assert.equal(await button("ChatGPT").count(), 0);
+  assert(await button("This Mac").isVisible());
   assert.equal(
     await page.getByText("Your services", { exact: true }).isVisible(),
     false,
@@ -173,6 +175,7 @@ try {
     await shot("start-" + width);
   }
   await page.setViewportSize({ width: 1100, height: 760 });
+  await click("This Mac");
   await click("ChatGPT");
   await shot("chatgpt-machine");
   await click("Use ChatGPT on a server");
@@ -366,6 +369,7 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.opened.target), "ssh");
   assert.equal(await page.evaluate(() => window.opened.value), "lab");
+  await heading("Manage from this Mac");
   await click("Machines");
   await click("Connect a server");
   await page
@@ -388,6 +392,7 @@ try {
   await page.evaluate(() => {
     delete window.webkit;
   });
+  await click("Mac settings");
   await page.locator("#setting-hermes > button").click();
   await page
     .locator("#setting-hermes")
@@ -404,6 +409,7 @@ try {
   await page.locator("#setting-hermes > button").click();
   await click("Setup planner");
   await heading("Welcome to Logios");
+  if (await button("This Mac").isVisible()) await click("This Mac");
   await click("Set up manually");
   await heading("Choose your tools");
   assert.equal(await picker.count(), 19);
@@ -935,6 +941,7 @@ try {
   await page.getByLabel("Services", { exact: true }).click();
   await click("Setup planner");
   await heading("Welcome to Logios");
+  if (await button("This Mac").isVisible()) await click("This Mac");
   await click("Set up manually");
   await heading("Choose your tools");
   await click("Settings");

@@ -8,7 +8,7 @@
 
 **Try setup from chat** — Open **Ask → Set up Logios with AI** on the Mac or the updated server. Try “Set up Gmail for summaries and track my GitHub pull requests”. Choose **Create setup plan**, then open each step to review and save it. Enter passwords only in the connection forms. Outgoing mail and AI summaries each require a separate choice.
 
-**Machine switcher** — [Open a running dashboard](dictation/mac/Unified/Guide.md#switch-dashboards) in the Mac window from **Settings → Machines**. The planner checks and installs the chosen Docker tools on each target after approval. Accounts and data stay separate.
+**Run on a server** — Choose **Linux server** at welcome to run services there and manage them from this Mac. The server name appears at the top. Use **Manage on Mac** to access Mac settings, add services or switch machines. [Open a running dashboard](dictation/mac/Unified/Guide.md#switch-dashboards) in the Mac window from **Settings → Machines**. The planner checks and installs the chosen Docker tools on each target after approval. Accounts and data stay separate.
 
 **Linux AI from the Mac** — Choose **ChatGPT → Use ChatGPT on a server** to [connect directly to Logios](dictation/mac/Unified/Guide.md#use-chatgpt-on-linux) on a private server you control. Sign in again after a dashboard restart. To [use ChatGPT with Hermes](dictation/mac/Unified/Guide.md#use-chatgpt-with-hermes-on-linux), enable plan sharing in Nous Portal and verify model coverage. For Hermes, use a device code for Nous, Grok or MiniMax, the private Terminal flow for other providers, or local Ollama. Tests simulate SSH and OpenAI sign-in. Live sign-in, physical pairing and a full Docker installation still need verification.
 

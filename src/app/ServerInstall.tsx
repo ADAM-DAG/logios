@@ -178,6 +178,7 @@ export function ServerInstall({
                 <StackPanel
                   key={provider}
                   stack={stack}
+                  main={host === saved && (primary || chatGPT)}
                   provider={direct ? undefined : provider}
                   changeProvider={
                     hermes

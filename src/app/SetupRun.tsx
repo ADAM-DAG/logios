@@ -395,6 +395,7 @@ export function SetupRun({
                         <OpenStack
                           host={draft.host}
                           local={!remote}
+                          main={remote && draft.defaultServer}
                           close={close}
                         />
                       )}

@@ -21,6 +21,7 @@ type Props = {
   provider?: string;
   remote: boolean;
   split?: boolean;
+  main?: boolean;
   starter: boolean;
   tools: string[];
 };
@@ -28,6 +29,7 @@ type Action = "aiUpdate" | "aiPlan" | "aiInstall" | "aiStatus" | "aiResume";
 
 export function StackPanel({
   stack,
+  main,
   profiles,
   remote,
   split,
@@ -231,6 +233,7 @@ export function StackPanel({
               <OpenStack
                 host={stack.host}
                 local={!remote}
+                main={main}
                 close={close}
                 models={direct}
               />
