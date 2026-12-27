@@ -49,7 +49,15 @@ const server = createServer(async (req, res) => {
         }
         res.writeHead(200, {"Content-Type":"text/event-stream"});
         return res.end('data: {"type":"done","text":"Resumed"}\n\n');
-      case "/api/snapshot": return send({overview:{},machines:[]});
+      case "/api/snapshot": return send({
+        overview:{},machines:[],sources:{t3:{ok:true}},startedToday:4,settledTotal:16,
+        usage:Array.from({length:14},(_,i)=>({date:Date.now()-(13-i)*86400000,tokens:{Local: 2500+(i*2213)%6000, Studio:4500+(i*1271)%4000}})),
+        projects:[{project:"Notebook",tokens:82000},{project:"Studio",tokens:47000}],
+        threads:["Review icon sizes", "Improve keyboard navigation", "Update the guide"].map((title,i)=>({
+          title, id:"thread-"+i,project:i?"Studio":"Notebook",provider:"Local",model:"Studio assistant",
+          updatedAt:Date.now()-i*500000,startedAt:Date.now()-3600000,tokens:14400,status:["waiting","running","finished"][i]
+        }))
+      });
       case "/api/services": return send({ready:true});
       case "/api/widgets": return send({home:[],widgets:[]});
       case "/api/mail/workspace": return send({boxes,rows,drafts:[],groups:[]});

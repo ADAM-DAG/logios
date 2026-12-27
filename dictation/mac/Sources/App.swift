@@ -14,6 +14,12 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     signal(SIGPIPE, SIG_IGN)
     #endif
     let app = NSApplication.shared
+    #if LOGIOS_UNIFIED && !LOGIOS_TEST
+    if CommandLine.arguments.dropFirst().first == "--check-native" {
+      Dashboard.checkBundle(app)
+      return
+    }
+    #endif
     let controller = Dictation()
     #if LOGIOS_UNIFIED
     app.setActivationPolicy(.regular)

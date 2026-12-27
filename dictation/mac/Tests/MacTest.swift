@@ -1,6 +1,7 @@
 import AppKit
 import BouncerCore
 import Carbon
+import SwiftUI
 
 @MainActor
 enum MacTest {
@@ -32,7 +33,11 @@ enum MacTest {
     view.cacheDisplay(in: view.bounds, to: bitmap)
     let image = NSImage(size: view.bounds.size)
     image.lockFocus()
-    bitmap.draw(in: view.bounds)
+    window.backgroundColor.setFill()
+    view.bounds.fill()
+    bitmap.draw(
+      in: view.bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false,
+      hints: nil)
     image.unlockFocus()
     guard let data = image.tiffRepresentation,
       let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
@@ -266,6 +271,21 @@ extension MacTest {
   }
 
   static var rendered = ""
+  static func dialog<V: View>(_ view: V, _ name: String, size: NSSize) async throws {
+    let host = NSHostingView(rootView: view)
+    let panel = Window(
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
+      defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.appearance = NSAppearance(named: .darkAqua)
+    panel.backgroundColor = NSColor(white: 0.09, alpha: 1)
+    panel.contentView = host
+    Dashboard.present(panel)
+    defer { panel.close() }
+    host.layoutSubtreeIfNeeded()
+    try await capture(panel, name)
+  }
+
   static func inbox(_ local: NativeBoard, window: NSWindow, dashboard: Dashboard) async throws {
     let link = URL(
       string: "http://127.0.0.1:" + CommandLine.arguments[3] + "/#ticket="
@@ -286,12 +306,15 @@ extension MacTest {
     print("Stream cut, transient error and resume by ID without replay passed.")
     guard let content = local.view.superview else { throw AppFailure.generationFailed }
     local.view.isHidden = true
-    fixture.go(.mail)
+    fixture.go(.code)
     fixture.mount(in: content, below: nil)
     defer {
       fixture.stop()
       local.view.isHidden = false
     }
+    try await UnifiedTest.wait { !fixture.snapshot["threads"].list.isEmpty }
+    try await capture(window, "activity")
+    fixture.go(.mail)
     try await UnifiedTest.wait {
       store.rows.count == 288 && store.table?.numberOfRows == 288 && rendered == store.chosen
     }
@@ -305,6 +328,11 @@ extension MacTest {
       table.mouseDown(with: event)
     }
     try await capture(window, "mail")
+    var reply = store.rows[0].reply(all: true)
+    reply["text"] = "Hi Mae,\n\nI’ll check the sketches before Friday.\n\nAlex"
+    try await dialog(
+      MailComposer(store: store, initial: reply), "compose", size: NSSize(width: 630, height: 570))
+    try await dialog(InboxGroups(store: store), "groups", size: NSSize(width: 380, height: 340))
     var times = [Double]()
     var layouts = [Double]()
     for i in 0..<36 {

@@ -159,6 +159,7 @@ final class MailStore {
   private var extra = [Payload]()
   private var cursors: Payload = .null
   private var loadNumber = 0
+  @ObservationIgnored private var currentLoad: Task<Void, Never>?
   private var searchNumber = 0
   private var revision = 0
   @ObservationIgnored private var filtering: Task<Void, Never>?
@@ -179,15 +180,20 @@ final class MailStore {
     return .object(result)
   }
   func load(fresh: Bool = false) async {
-    if loading && !fresh {
-      // A shortcut and the newly mounted inbox can request the same initial load.
-      while loading && workspace == .null && !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
-      }
+    if let currentLoad, !fresh {
+      await currentLoad.value
       return
     }
+    currentLoad?.cancel()
     loadNumber += 1
     let n = loadNumber
+    let job = Task { await receive(fresh: fresh, n: n) }
+    currentLoad = job
+    await job.value
+    if n == loadNumber { currentLoad = nil }
+  }
+  private func receive(fresh: Bool, n: Int) async {
+    guard !Task.isCancelled else { return }
     let before = revision
     loading = true
     defer { if loadNumber == n { loading = false } }

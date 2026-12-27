@@ -5,7 +5,7 @@ This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signe
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Open the **Mac Beta 46 DMG** and drag **Logios** to **Applications**. Eject the disk image. For the ZIP, extract it and drag **Logios.app** into Applications instead.
+2. Extract **Logios-Mac-Beta-51.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.
@@ -14,40 +14,27 @@ Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, mic
 
 ## Start here
 
-The Logios mark appears on first setup. Click or press a key to skip the animation. With Reduce Motion on, the choices appear immediately.
+Choose **This Mac**, **Linux server** or **Open existing dashboard**. You can also choose a saved server, open **Setup tour**, or choose **Skip setup**. To return, choose **Set Up Logios…** from the menu bar. **Restart planner** clears the current selections and keeps saved connections.
 
-1. Choose **Linux server** to run services there and manage them from this Mac, or **This Mac** to run them locally. You can also pick a saved address. If Logios is already running on your server, choose [**Open existing dashboard**](#switch-dashboards) instead.
-2. Choose [ChatGPT, Hermes, Ollama or another provider](#set-up-with-ai), or **Set up manually**. All tools are available without an AI account.
-3. Pick your tools. **Mail in chat** includes **Mail**. New Docker services follow your machine choice. Change individual rows to use another machine or an existing service.
-4. For manual setup, choose **Set up tools**, then **Set up** or **Connect** on a row. **Review** opens the Docker plan for a machine. You approve each installation separately.
-
-**Skip setup** opens Home immediately. Reopen the welcome screen from the Logios menu bar icon → **Set Up Logios…**. In Settings use **Setup planner** or **Resume setup**. Restarting clears the draft and keeps saved connections.
-
-**Setup tour** covers notes and shortcuts. Closing the dashboard window leaves the menu running. **Quit Logios** stops the dashboard and clears its local chat cache. Pinned notes and connections persist.
+Under **Manual setup**, choose **Set up** on an individual service or select several tools and choose **Review setup**. For Docker services, choose **Install** and verify the machine on each row. Review the installation on each machine separately. Keep passwords, API keys and private links out of chat.
 
 ### Set up with AI
 
-Already connected? Open **Ask → Set up Logios with AI**, or type a request and choose **Use this for setup** before sending it. You can also type `/setup Set up Gmail` and press Return. Use the dashboard that should store the connection. For Hermes on Linux, open the server dashboard first.
-
-1. Choose **ChatGPT → Use ChatGPT on this Mac → Continue with ChatGPT** and approve in your browser. For [ChatGPT on Linux](#use-chatgpt-on-linux), choose **Use ChatGPT on a server**. For **Hermes** or **Ollama**, choose **Set up on Mac**, [**Install on server**](#install-hermes-on-linux) or **Connect existing**. Use only a trusted Hermes profile with tools disabled.
-2. Pick a setup model, describe what you want and choose **Create setup plan**. For example, try “Set up Gmail for summaries and track my GitHub pull requests”. Open each step to check the details, sign in privately and save. Select **Mail summaries and drafts** only if you want to send mail text to the provider when you ask for help. Choose **Review and edit** for installations. You can also skip the goal and choose tools yourself.
-3. Pick your services, choose **Review setup**, and check the machine for each install. Use **Add instructions** for preferences such as “I already run Gitea”. Choose **Ask ChatGPT to set up** or the corresponding button for your provider.
-4. Review the plan. Logios can fill empty chat and mail defaults on this Mac. Mail is opt-in. Choose **Approve and set up** and confirm the checks and installation on each machine. Existing installations are left alone. If a check fails, review the machine and retry.
-5. Under **Needs your input**, enter private sign-ins or complete device permissions. **Open in Logios** opens a running Docker dashboard so you can claim accounts there. The Mac and Docker dashboards keep separate settings.
+1. Choose **Set up with AI** on Home or use the wand in Ask. You can also enter `/setup Set up Gmail` in Ask. Use the dashboard that should store the new connection.
+2. Connect **ChatGPT** in your browser or choose **Other providers** for Hermes, Ollama or another endpoint. If you need a new installation, use **Install** on This Mac. Use a trusted profile with tools disabled.
+3. Pick a setup model, describe your goal and choose **Suggest tools**. Check the selections. Turn on **Mail summaries and drafts** only if you want to share excerpts with the provider.
+4. Choose **Review setup** to use your own choices. On This Mac, **Ask model to review setup** can recommend a connection or installation where you selected **Choose later**.
+5. Check every destination. **Fill empty AI defaults** preserves previous selections. Approve Docker changes separately and finish sign-ins privately. **Open in Logios** opens the installed dashboard, which has its own accounts and AI defaults.
 
 Suggestions send your goal and a feature list. Planning sends tool IDs, setup choices and any instructions you type. Keep addresses, passwords, keys and personal information out of those fields. Provider fees or plan limits may apply. The model can recommend installing a service or connecting an existing one. Logios rejects unexpected actions and never runs model-generated commands. The installer uses your chosen machine. To replace a saved model, use **Settings → AI defaults**.
 
 ## Add a Linux computer
 
-Choose **Linux server** at startup or **Add Linux server** from your tools. Start with **Set up a spare computer** for an Ubuntu Server USB walkthrough, **I already have Linux** to pair on your home network, **Use Tailscale** for a private network, or **I already have SSH access** for a configured SSH alias or user@host. The Ubuntu download stays separate. You choose the disks and control all writes.
+Choose **Linux server** at startup or **Add Linux server** in the planner. Use **Spare computer** for Ubuntu installation instructions, **Pair locally** for an existing Linux installation on your home network, or **SSH** for a configured login.
 
 ### Over Tailscale
 
-1. Choose **Use Tailscale**. [Connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Leave public access off.
-2. Paste the login you already use in Mac Terminal, such as `ssh workshop`. Logios keeps the saved name so your SSH settings supply the right username, key and port. You can also enter `sam@workshop` or `sam@100.101.102.103` with your own details. Choose **Find my Tailscale address** for help.
-3. Choose **Check connection and hardware**. Approve the correct target on your Mac. Choose **Use this server**. New Docker services will use that machine. Review each destination on the setup list.
-
-Already have private service URLs? **Use existing services** skips the Linux check. Choose **Use existing service** on each relevant row, then **Connect** to enter its address. No SSH login is required for those connections.
+Choose **Tailscale** and [connect both machines to the same tailnet](https://tailscale.com/docs/how-to/quickstart). Keep public access off. Paste a verified SSH alias such as `workshop` or `sam@workshop`. Choose **Check connection and hardware** and confirm the machine. Select **Use this server** for new installations or **Connect to existing dashboard** to open an existing one.
 
 ### If the check stops
 
@@ -61,13 +48,13 @@ Use **Try again** after a fix. **Plan without checking** lets you review choices
 
 Back up the laptop and USB stick first. Flashing erases the selected stick. Ubuntu can erase the selected laptop disk. Check the device name and capacity before each write. Use a separate writable drive for the pairing helper if the installer stick is read-only.
 
-For an existing SSH login, verify the host fingerprint on Linux before accepting it in Terminal. The hardware check needs key access without interactive prompts and Python 3.9+. If you need a key, choose **Change method → I already have Linux**. A failed check is not permission to install elsewhere.
+For an existing SSH login, verify the host fingerprint on Linux before accepting it in Terminal. The hardware check needs key access without interactive prompts and Python 3.9+. If you need a key, choose **Pair locally**. A failed check is not permission to install elsewhere.
 
 On a trusted home network, save logios-pair.py from the Mac app to a writable USB drive. If offered several addresses, choose the Mac address on the laptop’s network. On Linux, run `python3 -I logios-pair.py` from its folder as your regular user. Verify the Mac key ID and enter the six digits on the Mac within five minutes. The helper expires after 30 minutes. Use a new file if you change networks or restart pairing. Allow local network access if prompted. Pairing uses private IPv4, UDP 43726 to the Mac and SSH on port 22 to Linux. No router port forwarding is required.
 
 The Mac saves a dedicated key and the server identity in its private Logios profile. The SSH login persists after setup. To revoke it on Linux, remove only the matching line ending in Logios-<Mac key ID> from ~/.ssh/authorized_keys. Revoke older keys after re-pairing. If the address changes, pair again or use a separately configured SSH alias. Hardware checks are read-only estimates. Check actual disk space and laptop sleep behavior before relying on a server.
 
-To reconnect after quitting, choose **I already have SSH access**, enter the exact paired user@address and check again. A new helper replaces a pending one. If the code expires, rerun the helper before its 30 minutes are up. If the host key changes, stop and check the laptop in person.
+To reconnect after quitting, choose **SSH**, enter the exact paired user@address and check again. A new helper replaces a pending one. If the code expires, rerun the helper before its 30 minutes are up. If the host key changes, stop and check the laptop in person.
 
 ## Switch dashboards
 
@@ -86,22 +73,22 @@ Mail and Hermes connect to the server even when your Mac is off. Scanning a new 
 
 ## Use ChatGPT on Linux
 
-1. Choose **ChatGPT → Use ChatGPT on a server**. Use only a private server you control. Check the machine, review the plan and choose **Install dashboard**. This option needs neither Hermes nor Ollama. On an older dashboard, review any proposed update before approving it.
-2. Choose **Open AI defaults on server → Connect ChatGPT plan → Continue with ChatGPT**. Review the Logios request in your browser. Come back, select the tasks that may use your plan and save. Requests for those tasks go to OpenAI and count against your plan.
+1. Choose **Install → ChatGPT on Linux** and enter the verified SSH alias. Use only a private server you control. Check the machine, review the plan and choose **Approve and install**. This option needs neither Hermes nor Ollama. On an older dashboard, review any proposed update before approving it.
+2. Choose **Open AI defaults → Continue with ChatGPT**. Review the Logios request in your browser. Come back, select the tasks that may use your plan and save. Requests for those tasks go to OpenAI and count against your plan.
 3. Use **Disconnect** in AI defaults to end plan access. Closing the Mac window leaves the server running. The server holds sign-in tokens in memory until you disconnect or restart the dashboard. It saves registration and account identifiers for reconnection. After a restart, sign in and choose your tasks again.
 
 ## Use ChatGPT with Hermes on Linux
 
-1. Choose **ChatGPT → Use ChatGPT with Hermes** or **Hermes → Install on server → ChatGPT subscription via Nous Portal**. Check the server and install Hermes. No local models are required.
+1. Choose **Install → Hermes with a provider** and select **nous** after installation. Check the server and install Hermes. No local models are required.
 2. Choose **Link ChatGPT in Nous Portal**. Under **Linked accounts**, choose **ChatGPT**, approve plan sharing and check that the switch is on. A free Nous account is enough. Requests go through Nous and [only eligible requests count toward your plan](https://portal.nousresearch.com/help/chatgpt-plan-sharing). Other models and tools may incur charges.
-3. Return to Logios, confirm sharing and choose **Sign in with Nous Portal**. Authorize Hermes with the same Nous account using the private device code. Pick a GPT model you’ve verified is covered and choose **Save model and restart Hermes**. Logios can’t verify billing.
+3. Return to Logios, verify sharing and choose **Sign in**. Authorize Hermes with the same Nous account using the private device code. Pick a GPT model you’ve verified is covered and choose **Save model and restart Hermes**. Logios can’t verify billing.
 4. Open the dashboard and choose **Hermes · default** in **AI defaults**. Save and run **Test chat**. A successful response checks connectivity. Check actual usage in ChatGPT settings.
 
 ## Install Hermes on Linux
 
-1. In setup, choose **Hermes → Install on server**. If you selected a server on the welcome screen, Logios reuses it. Otherwise choose a trusted server, check the machine and select **Review server install**. Use Python 3.9+ on both computers and Docker 28+ with Compose on Linux.
-2. Choose [**ChatGPT subscription via Nous Portal**](#use-chatgpt-with-hermes-on-linux), **Nous Portal**, **Another provider** or **Local models with Ollama**. Other providers include Claude, Nous, Gemini, APIs and your own endpoint. **All Hermes providers** opens the full [Hermes menu](https://hermesagent.com/docs/integrations/providers). Provider terms and costs apply. Only Ollama offers optional Qwen downloads.
-3. Choose **Check install plan**. Verify the host, [licenses](../../../LICENSES.md) and downloads before approving. A new install creates a private Linux dashboard on port 8787. Existing installations stay unchanged. After an interruption, choose **Check server status** in the same panel to see which services started. **Start saved services** retries the same configuration. If Docker runs out of automatic network ranges on Linux, Logios looks for two unused private subnets for this project.
+1. In setup choose **Install → Hermes with a provider**. Check the SSH address. The Mac and Linux computer need Python 3.9+. The target needs Docker 28+ with Compose.
+2. For local models choose **Ollama and Hermes** and review the optional Qwen download. For an existing model provider, use **Hermes** by itself. Provider terms and costs apply.
+3. Choose **Check install plan**. Verify the host, [licenses](../../../LICENSES.md) and downloads before approving. A new install creates a private Linux dashboard on port 8787. Existing installations stay unchanged. After an interruption, choose **Check status** in the same panel to see which services started. **Start saved services** retries the same configuration. If Docker runs out of automatic network ranges on Linux, Logios looks for two unused private subnets for this project.
 4. For Nous, Grok or MiniMax, choose **Sign in**, approve the server, copy the code from Logios and open the provider in your browser. Approve access and return to Logios. Choose a model and select **Save model and restart Hermes**. For other providers, follow the private prompts in Terminal. The server stores its own credentials. Keep codes, login links and keys private.
 5. Choose **Open in Logios**. In the server dashboard, open **AI defaults**, choose **Hermes · default**, save and run **Test chat**. This sends a test to your provider. A running gateway alone does not confirm model access. The Mac app keeps its own settings.
 
@@ -121,35 +108,45 @@ Already running Logios on Linux? Open that dashboard in the Mac app and go to **
 
 Skip this section when reusing an existing service. Docker services have their own dashboard. Bundled Ollama, Hermes and speech are private to the stack. The Mac shortcut can reach bundled Whisper over the existing private connection. Keep internal ports private.
 
-Choose **Review** on a Docker row or pick a machine under **Review and install**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Install tools** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.
+Choose **Review Docker installation** or select a machine under **Review setup**. Check Docker 28+, Compose, Python 3.9+, free disk space and the [licenses](../../../LICENSES.md). Choose **Check install plan**, review the tools and optional downloads, and approve **Approve and install** only on the intended machine. New installs use `--new-only`. A detected installation is left alone. Choose **Open in Logios** and claim new app accounts privately.
 
 ### Optional Terminal route
 
-1. Choose **Use Terminal instead**. Choose **Save installer folder** and pick a private location. Logios creates a new **Logios Setup** folder and selects it in Finder. In Terminal type `cd` followed by a space, drag that folder in and press Return. Keep it for reconnecting. If needed, use **Extract by hand** in the guide.
+1. Under **Manual setup**, choose **Extract setup files** and pick a private location. Logios creates a new **Logios Setup** folder and selects it in Finder. In Terminal type `cd` followed by a space, drag that folder in and press Return. Keep it for reconnecting.
 2. Check Python 3.9+ on the Mac and target, Docker with Compose on each install target and the terms in LICENSES.md. For the full starter stack allow about 20 GB free on the Docker disk and 12 GB available RAM. Optional apps need more. Check laptop sleep settings.
 3. Work through one target at a time. Run the displayed commands individually on the Mac. The CLI word `agent` selects JSON output and needs no AI. First run **plan**. Check the host, existing installation flag, services, ports, downloads and issues. If a stack exists, stop and use its saved configuration or connect to its services. For a conflict, change the plan before proceeding. Never change targets to work around an SSH error.
 4. Only after a successful plan and your approval, run **apply** with the same flags. Check **status** for `running` and `up`. For a partial install, check status and the reported issue first. Repeat the same plan and verify the saved selection before retrying. Keep existing volumes and credentials.
 5. Run **connect** privately. Keep Terminal open for SSH. Claim each new app account and test one feature at a time in that dashboard. Repeat **connect** to reopen it later.
 
+## Navigate the dashboard
+
+Press **⌘1** for Home, **⌘2** for Mail, **⌘3** for Code and **⌘4** for Machines. **⌘K** finds actions. **⌘J** opens Ask next to your work in a wide window. **⌘R** refreshes the active dashboard.
+
+**Edit Home** lets you hide, restore and reorder cards separately on each computer. Use **New widget** to create a widget. Click a pinned widget to edit or resize it. Removing it from Home keeps it in the gallery. Deleting it also removes the saved widget from the dashboard. Widgets are shared with other clients on this dashboard.
+
+Use **Settings → Preferences** to schedule briefings and enable Mac notifications while Logios runs. Mac alerts use system notification permissions. The browser dashboard and iPhone have their own notification settings.
+
 ## Add your inboxes
 
-In **Settings → Services → Mail**, choose **Connect Gmail with Google**. Follow the links to create a personal Google Desktop app client and enable Gmail API. Select the downloaded JSON in Logios, choose your permissions and sign in through your browser with the Google account that created the client. Keep the Mac app connected to the selected dashboard. You can start read-only. To change access later, choose **Edit** and sign in again. Chat access has its own permission. Disconnecting requests revocation from Google and keeps saved drafts.
+In **Settings → Services → Mail**, choose **Gmail with Google**. Follow the links to create a personal Google Desktop app client and enable Gmail API. Select the downloaded JSON in Logios, choose your permissions and sign in through your browser with the Google account that created the client. Keep the Mac app connected to the selected dashboard. You can start read-only. To change access later, choose **Edit** and sign in again. Chat access has its own permission. Disconnecting requests revocation from Google and keeps saved drafts.
 
-For several Hostinger Mail accounts, choose **Add multiple inboxes**. Paste a list or AI output containing only mailbox addresses. Review the destination, enter each mailbox’s app password and choose **Test and connect**. Successful accounts stay connected if one fails. Fix that row and choose **Retry remaining**. Skip forwarding aliases. Never paste passwords or a Google JSON file into chat.
+For several Hostinger Mail accounts, choose **Add multiple Hostinger inboxes**. Paste a list or AI output containing only mailbox addresses. Review the destination, enter each mailbox’s app password and choose **Test and connect**. Successful accounts stay connected if one fails. Fix that row and choose **Retry remaining**. Skip forwarding aliases. Never paste passwords or a Google JSON file into chat.
 
 For single IMAP accounts, choose Hostinger Mail, iCloud Mail, Fastmail, an eligible Gmail app password or manual IMAP. For manual setup, enter the host without a port. Enter your login and app password privately, then choose **Test and save**. IMAP uses TLS on port 993.
 
-Choose **Add another inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
+Choose **Add inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
 
-Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing mail settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
+Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
 
 **Mail** opens on **Needs you**. Direct requests and action alerts appear here. Newsletters and routine updates go to **FYI**. These local rules can make mistakes. Choose **Move to FYI** or **Needs you** on a message to correct it. **All** shows both. Reading a message keeps it in its tab. Choose **Done** to take it out of the inbox.
 
-Choose **Create group**, give it a name and tick the addresses you want. Click a group to switch, **All inboxes** for everything or **By address** for one account. The folders icon opens **Manage groups**. An address can be in several groups. Groups belong to this dashboard and leave provider folders alone. **Focus**, **History** and chat use their own filters and access settings.
+Choose **Mail options → Manage groups → Create group**. Name the group and select its addresses. Use the inbox menu to choose a group, all inboxes or one address. An address can be in several groups. Groups belong to this dashboard and leave provider folders alone. **Focus**, **History** and chat use their own filters and access settings.
+
+Choose **Select** to pick individual messages, then Shift-click to extend a range. Use **Done** to clear the selection from the inbox. Open the **Done** folder and choose **Reopen** to move messages back. **Undo** reverses the most recent batch. These changes stay in Logios. Moving a message to the provider’s Trash requires a separate confirmation.
 
 **All mail**, **Archive** and **Sent** load provider history. Press Enter to search beyond loaded messages. Use ⌘F to focus search and the arrow keys to move through the message list. Unread, attachment and draft filters apply to loaded mail. Check for unavailable folders and choose **Load older mail** for more. Drafts and sorting stay on the dashboard.
 
-- Use commas between addresses. Choose **Cc** or **Bcc** beside To. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
+- Use commas between addresses. Use the **Cc** and **Bcc** fields for copies. You can include up to 50 people in total. **Reply all** starts with the reply address and copies the original To and Cc recipients except this inbox and duplicates.
 - Select text and use the toolbar for bold, italics, underlining, strikethrough, headings, lists, quotations and links. **Clear formatting** removes styling. Formatted messages include a plain-text copy.
 - Choose **Attach files**, paste files or drop them into the message. Attach up to 20 files totaling 18 MiB. Provider limits may be lower. **Save draft** keeps files on this dashboard. Attachment contents stay out of chat.
 - The Mac review shows every recipient including Bcc, file names and sizes, and the message text with link destinations. Use the Mac to approve formatted messages, multiple recipients and files. The trusted iPhone can still approve simple plain-text replies.
@@ -165,17 +162,17 @@ Go to **Settings → Machines & Stats** and turn on **Share Mac stats** for the 
 
 Chat, email, photos and widgets start off. Discovery shows what is reachable. To check a reply, choose a model under **AI defaults**, save and choose **Test chat**. A previous automatic selection needs an explicit choice after updating.
 
-- **Hermes** — Choose **Settings → Hermes → Set up on Mac** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
+- **Hermes** — Choose **Settings → Services → Hermes → Open provider guide** for the [CLI installation](https://hermesagent.com/docs/getting-started/installation), provider selection and [API server](https://hermesagent.com/docs/user-guide/features/api-server). Use the gateway key in Logios. Keep your provider login in Hermes. For setup or mail, use a trusted profile and disable API server tools with [hermes tools](https://hermesagent.com/docs/reference/cli-commands).
 - **Local models** — Choose **Ollama** or **OpenAI-compatible** in Settings. Follow the download steps or use your own server. Choose a model before assigning tasks.
 - **Mark mail done** — Try “Mark all GitHub emails about Codex as done”. Review the matches and choose **Mark done**. Use **Undo** to reopen them or **Continue search** for older matches. This changes their status in Logios and leaves read flags, folders and drafts alone. Check **Ask → Chat access → Organize mail** if this is blocked.
-- **Mail in chat** — Choose **Ask Hermes** in Mail or use the normal chat. Try “What needs me in my inboxes?” or “Find email from Alex last week”. Logios shares matching excerpts with your chosen model in pages. Check coverage, expand results to read a message or thread, or choose **Continue search**. A request for all matches can review up to four pages at once. Choose a draft in chat to review it. Only you can send or delete. For optional background sorting, open **Mail → Inbox automation** and select an inbox. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight new items per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
+- **Mail in chat** — Choose **Mail options → Ask about mail** or use the normal chat. Try “What needs me in my inboxes?” or “Find email from Alex last week”. Logios shares matching excerpts with your chosen model in pages. Check coverage, expand results to read a message or thread, or choose **Continue search**. A request for all matches can review up to four pages at once. Choose a draft in chat to review it. Only you can send or delete. For optional background sorting, open **Mail → Inbox automation** and select an inbox. Run once or choose **Turn on automation** for new arrivals. Repeat for your second inbox. The running dashboard checks about every 90 seconds, sharing subjects and excerpts for up to eight new items per pass. Usage fees may apply. Check **Drafts** for replies. Choose **Stop automation** on each inbox to stop. Never grant the model independent mail access.
 - **Dictation** — Choose local Whisper, an existing speech endpoint or the Linux Docker dashboard. Each Docker host has separate settings. Bundled Hermes and Ollama run together there. Their ports stay private. Model downloads are optional.
 
-ChatGPT is optional. To use it, choose **Settings → AI defaults → Connect ChatGPT plan** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.
+ChatGPT is optional. To use it, choose **Settings → AI defaults → Continue with ChatGPT** and continue in your browser. Approve plan usage, return to Logios and choose a model for each task. Save to apply. Chat, photos, widgets and email have separate choices. Selected requests go to OpenAI and count toward your plan. Disconnect to clear local tokens and switch those tasks off. Your other models keep working.
 
 ## Optional coding agent help
 
-For advice, choose **Set up with AI → Ask my own AI agent**, pick a topic and copy the task. Keep passwords, pairing codes and the helper file private. For a complete handoff, open **Get help from my AI agent** below your selected tools. Review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Resume setup** to adjust your choices during this session.
+For advice, choose **Set up with AI → Ask my own AI agent**, pick a topic and copy the task. Keep passwords, pairing codes and the helper file private. For a complete handoff, open **Get help from my AI agent** below your selected tools. Review the plan, including any SSH address you entered. Choose **Copy setup plan** and paste it into your coding agent with terminal access on this Mac. The app does not contact the agent or start installs. The agent can extract the included Logios.app/Contents/Resources/Logios-Setup.zip to a private folder and follow AGENTS.md. Keep the app open while your agent works. For plugin cards the plan includes the temporary dashboard port. The bundled helper can test and save cards with your approval. Copy a fresh plan after a restart. Check the target, downloads, costs and proposed changes before approving. Enter passwords and keys privately in Logios. Revisit **Settings → Preferences → Resume setup** to adjust your choices during this session.
 
 ## Services
 
@@ -183,7 +180,7 @@ Open Settings to connect or disconnect services, choose AI models and manage das
 
 Choose **+ Custom** to make a shortcut, a health check or a JSON card without writing any code. For a JSON card, enter a service URL and a check URL on the same origin. Use **Find fields** or type up to six mappings such as **Running = stats.running**. Review the data and choose **Test and save**.
 
-Open a saved card and choose **Share plugin template** to copy its JSON. Check names and mappings before sharing. In **+ Custom → Import plugin template**, paste the JSON and choose **Load template**. Review each field, supply your own trusted URL and optional credential, then save. Templates cannot supply destinations, credentials or executable code.
+Open a saved card and choose **Copy template** to copy its JSON. Check names and mappings before sharing. In **+ Custom → Plugin template**, paste the JSON and choose **Load template**. Review each field, supply your own trusted URL and optional credential, then save. Templates cannot supply destinations, credentials or executable code.
 
 ## Keyboard shortcuts
 

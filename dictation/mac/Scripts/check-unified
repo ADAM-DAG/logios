@@ -4,6 +4,9 @@ umask 077
 archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
+if [[ -f "$archive.sha256" ]]; then
+  (cd "$(dirname "$archive")" && shasum -a 256 -c "$(basename "$archive").sha256")
+fi
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
@@ -11,6 +14,9 @@ if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptC
   echo "The Mac application links a web runtime" >&2
   exit 1
 fi
+mkdir "$work/bundle-home"
+HOME="$work/bundle-home" CFFIXED_USER_HOME="$work/bundle-home" LOGIOS_T3_DIR="$work/bundle-home" \
+  "$app/Contents/MacOS/Logios" --check-native
 python3 Tests/paired-client.py "$app/Contents/Helpers/logios-speech" "$work/speech-test"
 cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
 cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"

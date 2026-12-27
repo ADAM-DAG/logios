@@ -112,6 +112,45 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
     NSApp.helpMenu = help
   }
 
+  private static var checkingBundle = false
+
+  // Exercise the packaged executable and companion without starting the menu
+  // agent, global shortcuts, a user profile or a saved SSH connection.
+  static func checkBundle(_ app: NSApplication) {
+    checkingBundle = true
+    app.setActivationPolicy(.accessory)
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "Logios-check-" + newID())
+    let dashboard = Dashboard(Companion(executable: Companion.bundled.executable, home: home))
+    Task {
+      var passed = false
+      dashboard.show()
+      for _ in 0..<300 {
+        try? await Task.sleep(for: .milliseconds(50))
+        if let board = dashboard.localBoard, board.setupVisible && board.snapshot != .null,
+          board.widgets != .null, board.error.isEmpty, board.view.window === dashboard.window
+        {
+          board.setupVisible = false
+          for page in BoardPage.allCases {
+            board.go(page)
+            try? await Task.sleep(for: .milliseconds(150))
+            board.view.layoutSubtreeIfNeeded()
+            board.view.displayIfNeeded()
+          }
+          passed =
+            board.error.isEmpty && board.inbox.workspace["mac"].flag && board.inbox.boxes.isEmpty
+          break
+        }
+      }
+      dashboard.stop()
+      print(
+        passed
+          ? "Packaged native app and isolated companion passed." : "Packaged native check failed.")
+      exit(passed ? 0 : 1)
+    }
+    app.run()
+  }
+
   static func present(_ window: NSWindow) {
     if window.isMiniaturized { window.deminiaturize(nil) }
     #if LOGIOS_TEST
@@ -122,6 +161,12 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
       window.collectionBehavior = [.transient, .ignoresCycle]
       window.orderBack(nil)
     #else
+      if checkingBundle {
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        return
+      }
       NSApp.unhide(nil)
       NSApp.activate()
       window.makeKeyAndOrderFront(nil)
@@ -164,7 +209,7 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
     content = area
     panel.center()
     #if !LOGIOS_TEST
-      panel.setFrameAutosaveName("LogiosDashboard")
+      if !Self.checkingBundle { panel.setFrameAutosaveName("LogiosDashboard") }
     #endif
     window = panel
     Self.present(panel)
@@ -340,6 +385,7 @@ final class Dashboard: NSObject, ObservableObject, NSWindowDelegate {
     guard let destination = pending, let localBoard else { return }
     pending = nil
     if destination == .setup {
+      localBoard.planner.stage = .welcome
       localBoard.showSetup()
     } else {
       openDashboardSettings(destination.rawValue)

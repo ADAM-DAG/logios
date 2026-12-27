@@ -32,6 +32,7 @@ final class SetupPlan {
   var auth: Payload = .null
   var modelIndex = 0
   var review = [String: String]()
+  var topic = ""
   var serverMethod = "SSH"
   var pairCode = ""
   var pairingKey = ""
@@ -326,7 +327,10 @@ struct SetupView: View {
           }
           .disabled(plan.goal.boardTrim.isEmpty || plan.model.isEmpty || plan.goal.count > 600)
         }
-        Button("Ask my own AI agent") { plan.stage = .agent }
+        Button("Ask my own AI agent") {
+          plan.topic = ""
+          plan.stage = .agent
+        }
       }
       BoardCard("Manual setup", "checklist") {
         let ids = [
@@ -446,7 +450,10 @@ struct SetupView: View {
           plan.stage = .stack
         }
       }
-      Button("Get help from my AI agent") { plan.stage = .agent }
+      Button("Get help from my AI agent") {
+        plan.topic = ""
+        plan.stage = .agent
+      }
       Button("Finish setup") { finish() }.buttonStyle(.borderedProminent)
     }
   }
@@ -459,10 +466,22 @@ struct SetupView: View {
       local
       ? "Extract Logios.app/Contents/Resources/Logios-Setup.zip into a new private folder and follow AGENTS.md. Local dashboard port \(board.api.port ?? 0) is temporary."
       : "Use the existing dashboard on \(board.name)."
+    let guidance =
+      plan.topic.isEmpty
+      ? tasks.or("Help me choose services.")
+      : "Walk me through " + (SetupPlan.tools[plan.topic] ?? plan.topic) + " on "
+        + (local ? plan.targetLabel : board.name)
+        + ". Check available tools first and stop for private sign-ins."
     let brief =
       "Help me set up Logios. \(intro) Check the target, costs, downloads and services with me before applying any changes. Leave private sign-in and keys to me. Keep public access off.\n"
-      + tasks.or("Help me choose services.")
+      + guidance
     return BoardCard("Review the handoff", "doc.on.doc") {
+      Picker("Help with", selection: $plan.topic) {
+        Text("My setup plan").tag("")
+        ForEach(SetupPlan.tools.keys.sorted(), id: \.self) { key in
+          Text(SetupPlan.tools[key] ?? key).tag(key)
+        }
+      }
       Text(brief).textSelection(.enabled)
       Text("This includes your chosen machine names. Review them before sharing.").foregroundStyle(
         .secondary)

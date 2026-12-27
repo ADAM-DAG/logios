@@ -146,6 +146,10 @@ struct UnifiedTest {
     precondition(DashboardCards.load(host: "lab", defaults: local.defaults).isEmpty)
     await local.refresh()
     try await MacTest.capture(window, "home")
+    try await MacTest.dialog(
+      WidgetEditor(board: local, widget: [:]), "widget", size: NSSize(width: 430, height: 400))
+    try await MacTest.dialog(
+      PlanEditor(board: local), "plans", size: NSSize(width: 450, height: 455))
     local.editHome = true
     try await MacTest.capture(window, "edit-home")
     local.editHome = false
@@ -163,6 +167,9 @@ struct UnifiedTest {
       throw BoardError("Stream or queued reply failed")
     }
     try await MacTest.capture(window, "ask")
+    let text = "# Status\n|Name|State|\n|---|---|\n|Studio|Ready|\n```swift\nlet value = 5\n```"
+    let blocks = await AnswerBlock.blocks(text)
+    precondition(blocks.count == 3)
     try await local.chat.reset()
     precondition(local.chat.turns.isEmpty)
     print("Selected model, streaming, queue and reset passed.")

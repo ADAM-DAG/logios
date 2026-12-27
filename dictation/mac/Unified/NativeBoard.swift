@@ -125,8 +125,9 @@ final class NativeBoard {
       self.updates?.cancel()
       self.chat.cancel()
       self.api.close()
-      self.dashboard?.finishSettings()
-      if self.host != nil { self.dashboard?.disconnectStack() }
+      guard let dashboard = self.dashboard else { return }
+      if dashboard.active === self { dashboard.finishSettings() }
+      if dashboard.stackBoard === self { dashboard.disconnectStack() }
     }
   }
 

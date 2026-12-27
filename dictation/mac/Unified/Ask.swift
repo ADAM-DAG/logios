@@ -30,6 +30,7 @@ final class AskStore {
   var busy = false
   var recorder: Capture?
   var converting = false
+  @ObservationIgnored private var limit: Task<Void, Never>?
   @ObservationIgnored private var current: Task<Void, Never>?
   init(api: DashboardAPI) { self.api = api }
 
@@ -118,6 +119,8 @@ final class AskStore {
     }
   }
   func cancelRecording() {
+    limit?.cancel()
+    limit = nil
     _ = recorder?.stop()
     recorder = nil
   }
@@ -139,6 +142,7 @@ final class AskStore {
   func record() {
     guard let board else { return }
     if let recorder {
+      limit?.cancel()
       self.recorder = nil
       let buffer = recorder.stop()
       converting = true
@@ -156,18 +160,20 @@ final class AskStore {
           "Dictate into Ask?",
           "Stop to send this recording to the speech service on \(board.name).", "Record")
       else { return }
-      board.execute {
+      board.execute { [self, board] in
         guard await AVCaptureDevice.requestAccess(for: .audio),
           board.dashboard?.canInteract(board) == true,
-          board.asking, let mic = Microphone.selected("auto", devices: Microphone.list())
+          board.asking, board.dashboard?.settingsVisible == false, self.recorder == nil,
+          let mic = Microphone.selected("auto", devices: Microphone.list())
         else { throw BoardError("Check microphone access in Settings.") }
         let capture = try Capture(mic)
         try capture.start()
         self.recorder = capture
-        try await Task.sleep(for: .seconds(290))
-        if self.recorder === capture {
-          self.cancelRecording()
-          board.error = "Recording limit reached. Try a shorter message."
+        self.limit = Task { [weak self, weak capture, weak board] in
+          do { try await Task.sleep(for: .seconds(290)) } catch { return }
+          guard let capture, self?.recorder === capture else { return }
+          self?.cancelRecording()
+          board?.error = "Recording limit reached. Try a shorter message."
         }
       }
     }
@@ -251,10 +257,8 @@ struct AskView: View {
                   .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
               }.frame(maxWidth: .infinity, alignment: .trailing)
               if !turn.answer.isEmpty {
-                let rich = try? AttributedString(
-                  markdown: turn.answer,
-                  options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-                Text(rich ?? AttributedString(turn.answer)).textSelection(.enabled).lineSpacing(4)
+                AnswerView(
+                  text: turn.answer, streaming: store.busy && store.turns.last?.id == turn.id)
               }
               if turn.stopped { Text("Stopped").foregroundStyle(.secondary) }
               if turn.failed {

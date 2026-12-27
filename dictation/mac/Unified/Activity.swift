@@ -51,38 +51,40 @@ struct CodeView: View {
               "T3 Code isn’t reporting on this dashboard."), systemImage: "exclamationmark.circle"
           ).foregroundStyle(.secondary)
         }
-        LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 290), spacing: 14)], alignment: .leading,
-          spacing: 14
-        ) {
-          BoardCard("Activity", "chart.bar") {
-            Picker("Period", selection: $days) {
-              Text("7 days").tag(7)
-              Text("14 days").tag(14)
-            }.pickerStyle(.segmented)
-            UsageChart(days: Array(snapshot["usage"].list.suffix(days)))
+        if !threads.isEmpty {
+          HStack(spacing: 16) {
+            Label("\(snapshot["startedToday"].int) started today", systemImage: "calendar")
+            Label(
+              "\(threads.filter { $0["status"] == "running" }.count) running",
+              systemImage: "play.circle")
+            Label("\(snapshot["settledTotal"].int) settled", systemImage: "checkmark.circle")
+          }.foregroundStyle(.secondary).font(.callout).monospacedDigit()
+        }
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .top, spacing: 16) {
+            activity.frame(minWidth: 305)
+            projects.frame(minWidth: 290)
           }
-          BoardCard("Projects", "folder") {
-            let projects = snapshot["projects"].list
-            if projects.isEmpty { Text("No project usage reported.").foregroundStyle(.secondary) }
-            ForEach(projects.prefix(8), id: \.projectLabel) { item in
-              BoardRow(
-                title: item.projectLabel,
-                value: item["tokens"].value.formatted(.number.notation(.compactName))
-              ) { query = item.projectLabel }
-            }
+          VStack(spacing: 16) {
+            activity
+            projects
           }
         }
         HStack {
           TextField("Search threads and projects", text: $query).textFieldStyle(.roundedBorder)
           Picker("Provider", selection: $provider) {
             Text("All").tag("")
-            ForEach(Set(threads.map { $0["provider"].text }).sorted(), id: \.self) { Text($0) }
+            ForEach(
+              Set(threads.map { $0["provider"].text }.filter { !$0.isEmpty }).sorted(), id: \.self
+            ) { Text($0) }
           }.frame(maxWidth: 200)
         }
         if filtered.isEmpty {
           ContentUnavailableView(
-            "No matching threads", systemImage: "chevron.left.forwardslash.chevron.right")
+            threads.isEmpty ? "No threads yet" : "No matching threads",
+            systemImage: "chevron.left.forwardslash.chevron.right"
+          )
+          .frame(maxWidth: .infinity)
         }
         ForEach(["waiting", "running", "finished", "settled"], id: \.self) { status in
           let group = filtered.filter {
@@ -110,6 +112,34 @@ struct CodeView: View {
       isPresented: Binding(get: { board.thread != nil }, set: { if !$0 { board.thread = nil } })
     ) {
       if let row = board.thread { details(row) }
+    }
+  }
+  private var activity: some View {
+    BoardCard("Activity", "chart.bar") {
+      Picker("Period", selection: $days) {
+        Text("7 days").tag(7)
+        Text("14 days").tag(14)
+      }.pickerStyle(.segmented)
+      UsageChart(days: Array(snapshot["usage"].list.suffix(days)))
+    }
+  }
+  private var projects: some View {
+    VStack(spacing: 14) {
+      BoardCard("Projects", "folder") {
+        let projects = snapshot["projects"].list
+        if projects.isEmpty { Text("No project usage reported.").foregroundStyle(.secondary) }
+        ForEach(projects.prefix(8), id: \.projectLabel) { item in
+          BoardRow(
+            title: item.projectLabel,
+            value: item["tokens"].value.formatted(.number.notation(.compactName))
+          ) { query = item.projectLabel }
+        }
+      }
+      if !snapshot["subscriptions"].list.isEmpty {
+        BoardCard("Usage limits", "gauge.with.dots.needle.67percent") {
+          ForEach(snapshot["subscriptions"].list, id: \.id) { sub in LimitSummary(sub: sub) }
+        }
+      }
     }
   }
   func details(_ row: Payload) -> some View {
@@ -338,7 +368,13 @@ struct PlanEditor: View {
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-          if draft != .null { editor }
+          if draft != .null {
+            editor
+          } else if items.isEmpty {
+            ContentUnavailableView(
+              "No plans yet", systemImage: "gauge.with.dots.needle.67percent",
+              description: Text("Add a plan to track its monthly price and reset periods."))
+          }
           ForEach(items, id: \.id) { sub in
             LimitSummary(sub: sub)
             if sub["detected"].flag {
@@ -410,7 +446,18 @@ struct PlanEditor: View {
       HStack {
         Button("Cancel edits") { draft = .null }
         Button("Apply") {
-          draft["price"] = Double(price).map(Payload.number) ?? .null
+          if !price.boardTrim.isEmpty {
+            guard let amount = Double(price.boardTrim.replacingOccurrences(of: ",", with: ".")),
+              amount.isFinite, amount >= 0
+            else {
+              error = "Enter a monthly price or leave the field blank."
+              return
+            }
+            draft["price"] = .number(amount)
+          } else {
+            draft["price"] = .null
+          }
+          error = ""
           items.removeAll { $0.id == draft.id }
           items.append(draft)
           draft = .null

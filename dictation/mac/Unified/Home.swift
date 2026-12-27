@@ -61,7 +61,7 @@ struct HomeView: View {
               board.editHome.toggle()
             }
           }
-          if board.editHome { widgetGallery } else { widgets }
+          if board.editHome { widgetGallery } else if !slots.isEmpty { widgets }
           let layout =
             wide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
@@ -158,11 +158,13 @@ struct HomeView: View {
       ) { key in
         let panel = overview["panels"][key]
         BoardCard(panel.title, "link") {
-          ForEach(Array(panel["rows"].list.enumerated()), id: \.offset) { _, row in
+          ForEach(
+            Array((panel["shortcut"].flag ? [] : panel["rows"].list).enumerated()), id: \.offset
+          ) { _, row in
             let link = row["href"].text.or(panel["href"].text)
             BoardRow(
               title: row.title, detail: row["note"].text,
-              value: row["value"].text.or(row["due"].when),
+              value: row["value"] == "↗" ? "" : row["value"].text.or(row["due"].when),
               symbol: link.isEmpty ? "gearshape" : "arrow.up.right"
             ) {
               if link.isEmpty { board.settings(.services, service: key) } else { board.open(link) }
@@ -411,7 +413,7 @@ private struct WidgetImage: View {
   }
 }
 
-private struct WidgetEditor: View {
+struct WidgetEditor: View {
   let board: NativeBoard, widget: Payload
   @Environment(\.dismiss) var dismiss
   @State private var title = ""
@@ -428,10 +430,17 @@ private struct WidgetEditor: View {
         ForEach(["small", "medium", "large"], id: \.self) { Text($0.capitalized).tag($0) }
       }.pickerStyle(.segmented)
       TextField("Title", text: $title)
+      Text("Enter text or simple markup. Preview to see how it fits.").font(.callout)
+        .foregroundStyle(.secondary)
       TextEditor(text: $source).font(.body.monospaced()).frame(height: 110).accessibilityLabel(
         "Widget text or markup")
       if let preview { Image(nsImage: preview).resizable().scaledToFit().frame(maxHeight: 150) }
       TextField("Describe a change for AI", text: $prompt, axis: .vertical).lineLimit(1...4)
+      if !prompt.isEmpty {
+        Text(
+          "AI receives your request and the previously saved widget. Generating replaces the content."
+        ).font(.caption).foregroundStyle(.secondary)
+      }
       if !error.isEmpty { Text(error).foregroundStyle(.orange) }
       HStack {
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
