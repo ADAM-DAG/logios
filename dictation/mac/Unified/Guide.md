@@ -1,11 +1,11 @@
 # Logios for Mac
 
-This local beta runs on Apple silicon with macOS 27 or later. It is ad hoc signed and has no Apple notarization. Windows and WSL2 are untested.
+This local beta runs on Apple silicon with macOS 27 or later. The private build uses Developer ID signing when available and has no Apple notarization. When moving from an ad hoc build, macOS may ask for permissions once more. Windows and WSL2 are untested.
 
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Extract **Logios-Mac-Beta-52.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
+2. Extract **Logios-Mac-Beta-53.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.
@@ -140,7 +140,7 @@ For single IMAP accounts, choose Hostinger Mail, iCloud Mail, Fastmail, an eligi
 
 Choose **Add inbox**. Pick a different provider or reuse a previous server. Enter fresh credentials for each inbox. Up to 20 inboxes can appear together. Labels help you filter them in Mail. Use **Edit** to update a label or password. Disconnecting one inbox leaves the others connected.
 
-Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. A previously trusted iPhone can still approve drafts.
+Outgoing mail is optional on each account. For IMAP, Logios checks SMTP over TLS on port 465 without sending. The iCloud preset is incoming only. When editing an existing inbox, check **Update outgoing settings** to replace its saved SMTP settings. In **Mail**, choose **Compose** or **Reply**, then **Review & send**. Verify the account, recipient, subject and body in the Mac confirmation. Discarding a draft and moving mail to provider Trash also need confirmation. The browser alone cannot approve. On iPhone, tap the pencil in Mail to start a new plain-text message to one recipient. You can save a draft from a paired phone. Sending requires a trusted phone key and an outgoing inbox.
 
 In **Mail**, click the folder name at the top of the list to switch between Inbox, Sent, Drafts and other folders. Use the menu underneath to select an inbox or group. The pencil starts a message (⌘N). Click the chevron by the sender to see recipients and the full date. In narrow windows, **Back** returns to the list.
 

@@ -6,6 +6,20 @@ if [[ $# != 2 || ! -f $1 || -e $2 || -e $2.sha256 || $(uname -m) != arm64 ]]; th
   echo "Usage: Scripts/build-unified dashboard-or-mac-beta.zip new-output.zip (Apple silicon)" >&2
   exit 1
 fi
+# Reuse a Developer ID signing identity so the app retains a stable designated
+# requirement across builds. SIGN_IDENTITY=- is for isolated, ad hoc builds.
+identity=${SIGN_IDENTITY:-}
+if [[ -z "$identity" ]]; then
+  identity=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / {print $2}')
+  if [[ "$identity" == *$'\n'* ]]; then
+    echo "Choose one Developer ID Application certificate with SIGN_IDENTITY." >&2
+    exit 1
+  fi
+  if [[ -z "$identity" ]]; then
+    echo "No Developer ID Application certificate found. Ad hoc builds can prompt for permissions again." >&2
+    identity=-
+  fi
+fi
 input="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 cd "$(dirname "$0")/.."
@@ -32,7 +46,7 @@ with zipfile.ZipFile(src) as z:
         (dst / part / name).write_bytes(z.read(prefix + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="52", LSUIElement=False, LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="53", LSUIElement=False, LSMinimumSystemVersion="27.0",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -71,9 +85,9 @@ xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED 
   -o "$contents/MacOS/Logios"
 xcrun swiftc "${args[@]}" -D SPEECH_CLIENT Sources/{Transcription,PairedSpeech}.swift \
   -o "$contents/Helpers/logios-speech"
-codesign --force --sign - --timestamp=none "$contents/Helpers/logios-speech"
-codesign --force --sign - --timestamp=none "$contents/Helpers/logios"
-codesign --force --sign - --timestamp=none "$app"
+codesign --force --sign "$identity" --timestamp=none "$contents/Helpers/logios-speech"
+codesign --force --sign "$identity" --timestamp=none "$contents/Helpers/logios"
+codesign --force --sign "$identity" --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
   echo "The Mac application links a web runtime" >&2

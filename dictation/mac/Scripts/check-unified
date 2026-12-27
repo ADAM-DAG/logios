@@ -10,6 +10,19 @@ fi
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+# Once a beta uses certificate signing, an accidental switch to ad hoc signing
+# or to another team would invalidate the identity macOS uses for permissions.
+previous=${LOGIOS_PREVIOUS_APP:-/Applications/Logios.app}
+if [[ -d "$previous" && $(plutil -extract CFBundleIdentifier raw "$previous/Contents/Info.plist") == app.logios.mac.beta ]]; then
+  requirement=$(codesign -d -r- "$previous" 2>&1 | sed -n 's/^designated => //p')
+  if [[ -n "$requirement" ]]; then
+    codesign --verify --strict -R="$requirement" "$app" || {
+      echo "Logios signing identity changed. Check SIGN_IDENTITY before replacing the installed beta." >&2
+      exit 1
+    }
+    echo "Signing requirement matches the previous beta."
+  fi
+fi
 if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
   echo "The Mac application links a web runtime" >&2
   exit 1
