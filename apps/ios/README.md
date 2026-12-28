@@ -11,7 +11,7 @@ The dashboard uses SwiftUI, iOS 26 or newer, Swift 6, Xcode and XcodeGen. It inc
 
 ## Unsigned IPA
 
-The [beta release](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54) includes an unsigned iPhone archive for people who manage their own signing. It cannot be installed by tapping the download. Building from source in Xcode is the simplest way to choose the capabilities that match your account.
+The [beta release](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.55) includes an unsigned iPhone archive for people who manage their own signing. It cannot be installed by tapping the download. Building from source in Xcode is the simplest way to choose the capabilities that match your account.
 
 If you sign the IPA, keep the widget extension. For an app ID such as `com.example.personal.logios`, use `com.example.personal.logios.widgets` for the widget and `group.com.example.personal.logios` as the App Group on both targets. Replace the example with your registered IDs. Use matching entitlements and provisioning profiles. Sign the extension first, then the containing app. Push requires your own configuration. Never share a provisioned build or upload your keys to a signing website.
 
