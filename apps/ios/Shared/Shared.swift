@@ -5,7 +5,17 @@ import ActivityKit
 
 /// Where the app and its widgets meet: the server address and the last snapshot.
 enum Shared {
-    static let group = "group.org.example.logios"
+    // A self-signed release uses the installer's bundle ID on both targets.
+    // The widget extension has the same ID with a .widgets suffix.
+    static let group: String = {
+        let bundle = Bundle.main
+        let id = bundle.bundleIdentifier ?? "org.example.logios"
+        let suffix = ".widgets"
+        if bundle.bundleURL.pathExtension == "appex", id.hasSuffix(suffix) {
+            return "group." + String(id.dropLast(suffix.count))
+        }
+        return "group." + id
+    }()
     static let defaultServer = "https://server.invalid"
 
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }

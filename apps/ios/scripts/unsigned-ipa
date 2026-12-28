@@ -1,0 +1,44 @@
+#!/bin/bash
+# Build the checked-in iPhone app and extension without a developer account.
+set -euo pipefail
+umask 077
+if [[ $# != 1 || $1 != *.ipa || -e $1 || -L $1 ]]; then
+  echo "Usage: apps/ios/scripts/unsigned-ipa new-output.ipa" >&2
+  exit 1
+fi
+output="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+cd "$(dirname "$0")/../../.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/logios-ipa.XXXXXXXX")
+git archive HEAD -- apps/ios LICENSE NOTICE THIRD_PARTY_NOTICES.md | tar -xf - -C "$work"
+cd "$work/apps/ios"
+xcodegen generate
+xcodebuild -project Logios.xcodeproj -scheme Logios -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath "$work/Build" \
+  -jobs 4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY= CURRENT_PROJECT_VERSION=8 \
+  COMPILER_INDEX_STORE_ENABLE=NO build
+cd "$work"
+mkdir Payload
+ditto --noextattr --norsrc Build/Build/Products/Release-iphoneos/Logios.app Payload/Logios.app
+app=Payload/Logios.app
+widget="$app/PlugIns/LogiosWidgets.appex"
+for target in "$app" "$widget"; do
+  plutil -lint "$target/Info.plist"
+  executable=$(plutil -extract CFBundleExecutable raw "$target/Info.plist")
+  lipo -verify_arch arm64 "$target/$executable"
+  if codesign -d "$target" 2>/dev/null; then
+    echo "Expected an unsigned bundle" >&2
+    exit 1
+  fi
+done
+for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+  cmp "$name" "$app/$name"
+done
+if find Payload \( -type l -o -name _CodeSignature -o -iname '*.mobileprovision' \
+  -o -iname '*.p8' -o -iname '*.p12' -o -name '.env*' \) | grep .; then
+  echo "Unexpected files in release" >&2
+  exit 1
+fi
+COPYFILE_DISABLE=1 /usr/bin/zip -qrX "$output" Payload
+unzip -tq "$output"
+echo "Built unsigned iPhone archive. Sign both targets before installation."

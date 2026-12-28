@@ -86,9 +86,17 @@ xcrun swiftc "${args[@]}" -I "$work" -L "$work" -lBouncerCore -D LOGIOS_UNIFIED 
   -o "$contents/MacOS/Logios"
 xcrun swiftc "${args[@]}" -D SPEECH_CLIENT Sources/{Transcription,PairedSpeech}.swift \
   -o "$contents/Helpers/logios-speech"
-codesign --force --sign "$identity" --timestamp=none "$contents/Helpers/logios-speech"
-codesign --force --sign "$identity" --timestamp=none "$contents/Helpers/logios"
-codesign --force --sign "$identity" --timestamp=none "$app"
+sign=(--force --sign "$identity" --timestamp=none)
+if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
+  [[ "$identity" != - ]] || { echo "A Developer ID identity is required for distribution." >&2; exit 1; }
+  sign=(--force --sign "$identity" --options runtime --timestamp)
+fi
+for target in "$contents/Helpers/logios-speech" "$contents/Helpers/logios" "$app"; do
+  codesign "${sign[@]}" "$target"
+  if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
+    codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$target"
+  fi
+done
 codesign --verify --deep --strict "$app"
 if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
   echo "The Mac application links a web runtime" >&2
