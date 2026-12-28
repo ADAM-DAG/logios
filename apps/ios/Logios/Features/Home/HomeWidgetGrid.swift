@@ -263,7 +263,7 @@ struct WidgetPicture: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let image = board.image(id, size)
         let widget = board.widget(id)
-        let page = live && widget?.ready != false && widget?.error == nil
+        let page = live && widget != nil && widget?.ready != false && widget?.error == nil
             ? store.api.widgetPageURL(id, size: size, scheme: board.scheme, version: widget?.version)
             : nil
         let showsPage = page != nil && loaded == page

@@ -75,7 +75,12 @@ final class WidgetBoard {
         for task in follows.values { task.cancel() }
     }
 
-    var widgets: [BoardWidget] = []
+    var widgets: [BoardWidget] = [] {
+        didSet {
+            let remaining = Set(widgets.map(\.id))
+            for old in oldValue where !remaining.contains(old.id) { forgetPictures(old.id) }
+        }
+    }
     var home: [HomeSlot] = []
     var runs: [WidgetRun] = [] {
         didSet { saveRuns(runs) }
@@ -101,7 +106,7 @@ final class WidgetBoard {
     @ObservationIgnored private var saveChain: Task<Void, Never>?
     @ObservationIgnored private var follows: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loadedVersions: [String: String] = [:]
-    @ObservationIgnored private var imageLoads: Set<String> = []
+    @ObservationIgnored private var imageLoads: [String: String] = [:]
     @ObservationIgnored private var finishing: Set<String> = []
 
     init() {
@@ -255,13 +260,27 @@ final class WidgetBoard {
     /// The newest picture that has arrived; an older version stays up while a new one loads.
     func image(_ id: String, _ size: WidgetSize) -> UIImage? { images[key(id, size, scheme)] }
 
+    private func forgetPictures(_ id: String) {
+        for size in WidgetSize.allCases {
+            for scheme in ["dark", "light"] {
+                let k = key(id, size, scheme)
+                imageLoads[k] = nil
+                loadedVersions[k] = nil
+                images[k] = nil
+            }
+        }
+    }
+
     func loadImage(_ id: String, _ size: WidgetSize, version known: String? = nil) async {
+        // A completed run can preload a picture just before its widget lands on Home.
+        guard known != nil || widget(id) != nil else { return }
         let scheme = scheme
         let k = key(id, size, scheme)
         let version = known ?? widget(id)?.version ?? "0"
-        guard loadedVersions[k] != version, !imageLoads.contains(k) else { return }
-        imageLoads.insert(k)
-        defer { imageLoads.remove(k) }
+        // Share a load only for the same version. An edit supersedes an older request.
+        guard loadedVersions[k] != version, imageLoads[k] != version else { return }
+        imageLoads[k] = version
+        defer { if imageLoads[k] == version { imageLoads[k] = nil } }
         let file = dir.appending(path: "\(Self.safe(k))-\(Self.safe(version)).png")
         if let img = UIImage(contentsOfFile: file.path(percentEncoded: false)) {
             images[k] = img
@@ -269,6 +288,7 @@ final class WidgetBoard {
             return
         }
         guard let data = await api.widgetImage(id, size: size, scheme: scheme, version: version),
+              imageLoads[k] == version,
               let img = UIImage(data: data)
         else { return }
         withAnimation(.easeOut(duration: 0.2)) { images[k] = img }
