@@ -1,3 +1,4 @@
+import { speechForm } from "@/lib/speech";
 import { pinNote } from "./pinNote";
 import { create } from "zustand";
 import { useEffect, useRef, useState } from "react";
@@ -45,8 +46,7 @@ export function Capture() {
     }
     change("transcribing");
     try {
-      const body = new FormData();
-      body.set("file", audio);
+      const body = speechForm(audio);
       const r = await fetch("/api/transcribe", {
         method: "POST",
         body,

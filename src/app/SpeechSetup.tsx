@@ -1,3 +1,4 @@
+import { speechForm } from "@/lib/speech";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AudioLines,
@@ -86,8 +87,7 @@ export function SpeechSetup({
     if (file.size > 9_000_000) return fail("Choose an audio clip under 9 MB.");
     setWorking("test");
     try {
-      const body = new FormData();
-      body.append("file", file);
+      const body = speechForm(file);
       const response = await fetch("/api/transcribe", { method: "POST", body });
       const result = await response.json();
       if (!response.ok || !result.text)
