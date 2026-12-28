@@ -7,6 +7,9 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+# The hub reads these settings during import. Only public model files are needed.
+os.environ.update(HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
+
 from aiohttp import web
 from faster_whisper import WhisperModel
 from faster_whisper.utils import download_model

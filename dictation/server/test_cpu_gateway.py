@@ -27,6 +27,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             "faster_whisper.utils": SimpleNamespace(download_model=self.download),
         }):
             spec.loader.exec_module(self.gateway)
+            self.assertEqual(os.environ["HF_HUB_DISABLE_TELEMETRY"], "1")
+            self.assertEqual(os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"], "1")
         self.client = TestClient(TestServer(self.gateway.app))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
