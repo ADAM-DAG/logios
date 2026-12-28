@@ -25,6 +25,34 @@ enum Shared {
             .appending(path: pairing.scope, directoryHint: .isDirectory)
     }
 
+    static func widgetDirectory(_ pairing: Pairing) -> URL {
+        cache(pairing).appending(path: "hermes-widgets", directoryHint: .isDirectory)
+    }
+
+    static func widgetListFile(_ pairing: Pairing) -> URL {
+        widgetDirectory(pairing).appending(path: "list.json")
+    }
+
+    /// Serialize only the short compare-and-write step across the app and WidgetKit.
+    static func updateWidgetList(_ pairing: Pairing, _ update: (HermesWidgetList.Cache) -> Void) {
+        guard pairing.current else { return }
+        NSFileCoordinator().coordinate(writingItemAt: widgetListFile(pairing), options: [], error: nil) { file in
+            update(HermesWidgetList.Cache(file: file))
+        }
+    }
+
+    /// WidgetKit can immediately go offline after the app deletes a widget.
+    static func forgetWidget(_ id: String, pairing: Pairing) {
+        updateWidgetList(pairing) { cache in
+            do {
+                try writeCache(cache.removing(id), to: cache.file)
+            } catch {
+                // If the smaller list can't be saved, don't serve the old one.
+                try? FileManager.default.removeItem(at: cache.file)
+            }
+        }
+    }
+
     static func writeCache(_ data: Data, to file: URL) throws {
         // The fallback container may be in Application Support. Keep snapshots
         // and widget images out of device backups there as well.

@@ -439,6 +439,30 @@ struct HermesWidgetList: Codable, Sendable {
     var widgets: [Item]
     var background: Background?
 
+    /// Keep a request started before a confirmed deletion from restoring the old list.
+    struct Cache: Sendable {
+        let file: URL
+        private let original: Data?
+
+        init(file: URL) {
+            self.file = file
+            original = try? Data(contentsOf: file)
+        }
+
+        var list: HermesWidgetList? {
+            original.flatMap { try? JSONDecoder().decode(HermesWidgetList.self, from: $0) }
+        }
+
+        func matches(_ other: Self) -> Bool { original == other.original }
+
+        func removing(_ id: String) throws -> Data {
+            // Even an empty list supersedes a first fetch still in flight.
+            var list = list ?? HermesWidgetList(widgets: [])
+            list.widgets.removeAll { $0.id == id }
+            return try JSONEncoder().encode(list)
+        }
+    }
+
     func selected(_ id: String?) -> Item? {
         guard let id else { return widgets.first }
         return widgets.first { $0.id == id }
