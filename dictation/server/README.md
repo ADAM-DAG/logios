@@ -34,7 +34,7 @@ bash fixtures.sh
 for model in nano 2b; do
   LD_LIBRARY_PATH=/usr/local/lib/ollama/cuda_v13 OPENBLAS_NUM_THREADS=1 "$D/env/bin/python" bench.py "$model"
 done
-PYTHONPATH="$D/pip.whl" "$D/env/bin/python" -m pip install --only-binary=:all: --target="$D/samples/tools" av==19.1.0
+echo 'av==19.1.0 --hash=sha256:11b038fd6a842030fb7d2bc9bb43c1fe3fe57009f98fe7c9ac9a5c26e1c4c190' | PYTHONPATH="$D/pip.whl" "$D/env/bin/python" -m pip --isolated install --only-binary=:all: --require-hashes --target="$D/samples/tools" -r /dev/stdin
 "$D/env/bin/python" formats.py
 ```
 
