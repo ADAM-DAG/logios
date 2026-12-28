@@ -10,6 +10,21 @@ fi
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
+  python3 - "$app" <<'PY'
+import plistlib, subprocess, sys
+from pathlib import Path
+app = Path(sys.argv[1])
+audio = "com.apple.security.device.audio-input"
+for target in (app, app / "Contents/Helpers/logios", app / "Contents/Helpers/logios-speech"):
+    data = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", str(target)],
+                                   stderr=subprocess.DEVNULL)
+    grants = plistlib.loads(data) if data else {}
+    if grants != ({audio: True} if target == app else {}):
+        sys.exit(f"Unexpected distribution entitlements on {target.name}")
+print("Only the Mac app has the audio input entitlement.")
+PY
+fi
 resources="$app/Contents/Resources"
 for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
   cmp "../../$name" "$resources/$name"

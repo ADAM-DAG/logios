@@ -92,7 +92,12 @@ if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
   sign=(--force --sign "$identity" --options runtime --timestamp)
 fi
 for target in "$contents/Helpers/logios-speech" "$contents/Helpers/logios" "$app"; do
-  codesign "${sign[@]}" "$target"
+  # Capture runs in the app. Neither helper should request audio access.
+  if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 && "$target" == "$app" ]]; then
+    codesign "${sign[@]}" --entitlements Unified/Logios.entitlements "$target"
+  else
+    codesign "${sign[@]}" "$target"
+  fi
   if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
     codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$target"
   fi
