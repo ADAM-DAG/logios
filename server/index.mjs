@@ -9,6 +9,7 @@ import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
 import { attachDrafts, saveReply } from "./drafts.mjs";
 import { Hono } from "hono";
+import { lstatSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { bodyLimit } from "hono/body-limit";
@@ -16,7 +17,7 @@ import { compress } from "hono/compress";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { cardId, customId, editTarget, provider } from "./providers.mjs";
 import { randomUUID, createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { key, randomKey, read, save, state, persist, migrateProfile } from "./state.mjs";
+import { key, randomKey, read, save, state, persist, migrateProfile, ticketProof } from "./state.mjs";
 import {
   config,
   inspect,
@@ -93,7 +94,8 @@ app.get("/api/health", (c) => {
 app.post("/api/login", async (c) => {
   const input = await c.req.json();
   const ticket = read("setup-ticket", null);
-  if (ticket && Date.now() < ticket.until && equals(input.ticket, ticket.token))
+  if (ticket && Date.now() < ticket.until && typeof input.ticket === "string" &&
+      /^[a-f0-9]{64}$/.test(input.ticket) && equals(ticket.proof, ticketProof(input.ticket)))
     save("setup-ticket", null);
   else if (!equals(input.key, key()))
     return c.json({ error: "Incorrect access key" }, 401);
@@ -445,13 +447,15 @@ app.all("/api/mail/:id/:action?", async (c) => {
 app.post("/api/push/register", registerPush);
 app.post("/api/push/test", notify);
 async function transcribe(c) {
-  if (!config("speech"))
+  const target = config("speech");
+  if (!target)
     return c.json({ error: "Connect dictation first" }, 409);
+  const body = await c.req.formData();
+  if (target !== config("speech"))
+    return c.json({ error: "The dashboard speech provider changed." }, 409);
   const response = await request("speech", "/v1/audio/transcriptions", {
-    method: "POST",
-    body: await c.req.formData(),
-    signal: AbortSignal.timeout(240000),
-  });
+    method: "POST", body, signal: AbortSignal.timeout(240000),
+  }, target);
   if (!response.ok) return c.json({ error: "Transcription failed" }, 422);
   const { text } = await response.json();
   if (typeof text !== "string" || !/[\p{L}\p{N}]/u.test(text))
@@ -470,9 +474,26 @@ app.post("/v1/audio/transcriptions", (c) => {
     !equals(c.req.header("authorization"), "Bearer " + secret)
   )
     return c.json({ error: "Unauthorized" }, 401);
+  if (config("speech") !== managed.speech)
+    return c.json({ error: "The dashboard speech provider changed." }, 409);
   return transcribe(c);
 });
 attach(app);
+// Match the embedded dashboard. Do not serve arbitrary dist files or follow links.
+const assets = new Set([
+  "/index.html", "/push-worker.js", "/icon.svg", "/manifest.webmanifest",
+  "/logios-180.png", "/logios-192.png", "/logios-512.png",
+  "/license.txt", "/notice.txt", "/third-party.txt", "/dependencies.txt",
+]);
+const bundle = /^\/assets\/[\w-][\w.-]*-[\w-]{8}\.(js|css)$/;
+app.use("*", async (c, next) => {
+  const path = c.req.path === "/" ? "/index.html" : c.req.path;
+  if (!assets.has(path) && !bundle.test(path)) return c.notFound();
+  const stat = path => lstatSync(path, { throwIfNoEntry: false });
+  if (!stat("dist")?.isDirectory() || (bundle.test(path) && !stat("dist/assets")?.isDirectory())
+      || !stat("dist" + path)?.isFile()) return c.notFound();
+  await next();
+});
 app.use("/assets/*", compress());
 app.use(
   "*",
@@ -480,7 +501,7 @@ app.use(
     root: "./dist",
     onFound(_path, c) {
       // Only the content-hashed Vite bundles can outlive a deployment.
-      if (/^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(c.req.path))
+      if (bundle.test(c.req.path))
         c.header("Cache-Control", "private, max-age=31536000, immutable");
     },
   }),

@@ -108,17 +108,20 @@ impl Store {
     }
     pub fn ticket(&self) -> Result<String> {
         let _l = self.lock("auth.lock")?;
-        self.owner()?;
+        let owner = self.owner()?;
         let token = random();
-        self.save("setup-ticket", &json!({"token":token,"until":now()+60_000}))?;
+        let proof = sign(&owner, &format!("ticket:{token}"));
+        self.save("setup-ticket", &json!({"proof":proof,"until":now()+60_000}))?;
         Ok(token)
     }
     pub fn login(&self, input: &V) -> Result<String> {
         let _l = self.lock("auth.lock")?;
         let key = self.owner()?;
         let t = self.read("setup-ticket")?;
+        let ticket = st(&input["ticket"]);
         if t["until"].as_i64().unwrap_or_default() > now()
-            && equals(st(&input["ticket"]), st(&t["token"]))
+            && hex_id(ticket, 64)
+            && equals(&sign(&key, &format!("ticket:{ticket}")), st(&t["proof"]))
         {
             self.save("setup-ticket", &V::Null)?
         } else if input.get("macMailKey").is_some() || !equals(st(&input["key"]), &key) {

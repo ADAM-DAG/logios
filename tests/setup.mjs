@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -673,7 +673,11 @@ try {
         .click();
       await page
         .locator('input[accept^="image/"]')
-        .setInputFiles("build/wizard-mobile.png");
+        .setInputFiles({
+          name: "test-place.png",
+          mimeType: "image/png",
+          buffer: Buffer.concat([readFileSync("build/wizard-mobile.png"), Buffer.from("extra-private-data")]),
+        });
       await page.getByLabel("Remove photo").waitFor();
       // The photo route is separate from the chat picker, which omits its default.
       await page.getByText(/Photo · .*test-vision/).waitFor();
@@ -682,6 +686,11 @@ try {
       await page.getByLabel("Send", { exact: true }).click();
       const data = (await sent).postDataJSON();
       assert.equal(data.model, "local:test-vision");
+      assert.equal(data.images.length, 1);
+      assert(data.images[0].startsWith("data:image/jpeg;base64,"));
+      const photo = Buffer.from(data.images[0].split(",")[1], "base64");
+      assert(!photo.includes("extra-private-data"));
+      assert(!photo.includes("Exif\x00\x00"));
       await page
         .getByText("Received the photo", { exact: false })
         .first()
@@ -710,7 +719,6 @@ try {
       await page.locator('img[alt="Review the draft"]').waitFor();
       await page.getByText("Add an inbox", { exact: true }).click();
       await page.getByLabel("IMAP host").waitFor();
-      assert.match(data.images[0].slice(0, 22), /^data:image\/png;base64,/);
     }
     console.log("Installer, private handoff and dashboard passed");
   }

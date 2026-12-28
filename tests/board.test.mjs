@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -17,7 +17,9 @@ function cli(name, ...args) {
 }
 
 test("private install, login, connectors, media, persistent state and revocation", async (t) => {
+  let audioRequests = 0;
   const mock = createServer((req, res) => {
+    if (req.url === "/v1/audio/transcriptions") ++audioRequests;
     res.setHeader("content-type", "application/json");
     res.end(
       JSON.stringify({
@@ -146,6 +148,10 @@ test("private install, login, connectors, media, persistent state and revocation
     env,
     encoding: "utf8",
   }).trim();
+  const pending = readFileSync(join(env.LOGIOS_HOME, "setup-ticket"), "utf8");
+  assert(!pending.includes(ticket));
+  assert.match(JSON.parse(pending).proof, /^[a-f0-9]{64}$/);
+  assert.equal((await api("login", { method: "POST", body: JSON.stringify({ ticket: JSON.parse(pending).proof }) })).status, 401);
   const redeem = () =>
     api("login", { method: "POST", body: JSON.stringify({ ticket }) });
   assert.equal((await redeem()).status, 200);
@@ -279,7 +285,16 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.deepEqual(await startup(), { ready: true });
   child.kill();
   await once(child, "exit");
+  env.LOGIOS_SERVICES = "voice";
+  env.SPEECH_KEY = randomBytes(32).toString("hex");
   await start();
+  // A phone paired to the stack must never inherit the custom web speech route.
+  const paired = (token) => fetch("http://127.0.0.1:" + PORT + "/v1/audio/transcriptions", {
+    method: "POST", headers: { authorization: "Bearer " + token }, body: form,
+  });
+  assert.equal((await paired(key)).status, 401);
+  assert.equal((await paired(env.SPEECH_KEY)).status, 409);
+  assert.equal(audioRequests, 1);
   assert.equal((await pushConfig()).publicKey, publicKey);
   assert.equal((await (await api("services", { headers })).json()).ready, true);
   assert.equal(

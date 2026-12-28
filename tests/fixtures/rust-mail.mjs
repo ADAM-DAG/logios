@@ -82,6 +82,15 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries, re
   const existing = await (await call("drafts/" + draft.id + "?view=phone")).json();
   assert.equal(existing.draft.base, draft.base);
   assert.equal(existing.draft.text, "First draft");
+  const compact = await (await call("snapshot?view=phone")).text();
+  const desktop = await (await call("snapshot")).text();
+  assert(Buffer.byteLength(compact) < Buffer.byteLength(desktop));
+  t.diagnostic("Two-inbox snapshot bytes, desktop " + Buffer.byteLength(desktop) +
+    ", phone " + Buffer.byteLength(compact));
+  if (process.env.LOGIOS_IOS_CONTRACTS) {
+    execFileSync(process.env.LOGIOS_IOS_CONTRACTS, ["--mail-snapshot"], { input: compact });
+    t.diagnostic("Swift decoded the Rust mail snapshot");
+  }
   const body = "Confirmed, thank you. Café at noon.";
   const signedAt = Date.now();
   const bytes = ["logios-draft-v1", "send", draft.id, draft.base,

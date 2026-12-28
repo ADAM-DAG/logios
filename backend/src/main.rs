@@ -361,7 +361,9 @@ async fn handle(a: &App, mut req: Request, mobile: bool) -> Result<Response> {
         return Ok(r);
     }
     let path = if speech {
-        "transcribe"
+        // A speech pairing authorizes only this stack's Whisper service.
+        // Never forward its recordings to a replacement dashboard connector.
+        "transcribe/whisper"
     } else {
         path.strip_prefix("/api/").unwrap()
     };

@@ -113,8 +113,14 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.name));
   async function signIn() {
-    const { token } = JSON.parse(readFileSync(ticket));
-    assert(!output.includes(token));
+    const pending = JSON.parse(readFileSync(ticket));
+    assert.match(pending.proof, /^[a-f0-9]{64}$/);
+    assert(!("token" in pending) && !output.includes("#ticket="));
+    // The launcher stores only a proof. Obtain a fresh test link through the
+    // compatible CLI against this disposable profile, never from stdout logs.
+    const token = execFileSync(process.execPath, ["server/key.mjs", "ticket"],
+      { env, encoding: "utf8" }).trim();
+    assert(!readFileSync(ticket, "utf8").includes(token));
     const login = page.waitForResponse(
       (response) => response.url() === base + "/api/login",
     );

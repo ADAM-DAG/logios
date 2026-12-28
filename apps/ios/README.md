@@ -40,6 +40,12 @@ Expand a Hermes search result to read a message or thread, draft a reply, or mar
 For the offline compatibility checks, run these commands from this directory on the Mac.
 
 ```sh
-swiftc -swift-version 6 Shared/Models.swift Shared/PhoneInvitation.swift Shared/ConnectionPolicy.swift Logios/Core/ChatMail.swift Logios/Core/ChatStreamStatus.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
+swiftc -warnings-as-errors -swift-version 6 Shared/Models.swift Shared/PhoneInvitation.swift Shared/ConnectionPolicy.swift Logios/Core/ChatMail.swift Logios/Core/ChatStreamStatus.swift Logios/Core/Inbox.swift Tests/Contracts.swift -o "${TMPDIR:-/tmp}/logios-contracts"
 "${TMPDIR:-/tmp}/logios-contracts"
+```
+
+To check the Swift decoder against a live test response, build the Rust dashboard, then run this from the repository root with `LOGIOS_RUST_BINARY` set to the absolute path of the executable. The fixture uses two synthetic TLS inboxes and a local outgoing mail server.
+
+```sh
+LOGIOS_IOS_CONTRACTS="${TMPDIR:-/tmp}/logios-contracts" node --test tests/mail.test.mjs
 ```
