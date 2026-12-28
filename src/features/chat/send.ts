@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { retryPlan } from "@/lib/chatRetry";
+import type { ChatMessage } from "@/lib/types";
 import { useStore, type Store } from "@/lib/store";
 
 /**
@@ -18,7 +20,7 @@ export const useQueue = create<{ items: Queued[] }>(() => ({ items: [] }));
 
 /** Hermes is still answering the last message. */
 export const isBusy = (s: Pick<Store, "hermesTyping" | "chat">) =>
-  s.hermesTyping || s.chat.slice(-12).some((m) => m.streaming);
+  s.hermesTyping || s.chat.some((m) => m.streaming);
 
 /** Send now, or queue behind the reply in progress. */
 export function send(text: string, images?: string[], photoModel?: string) {
@@ -43,9 +45,9 @@ export function send(text: string, images?: string[], photoModel?: string) {
 let draining = false;
 function drain() {
   const s = useStore.getState();
-  if (draining || isBusy(s)) return;
-  const [next, ...rest] = useQueue.getState().items;
-  if (!next) return;
+  const items = useQueue.getState().items;
+  if (draining || !items.length || isBusy(s)) return;
+  const [next, ...rest] = items;
   draining = true;
   useQueue.setState({ items: rest });
   s.sendChat(next.text, next.images, next.model);
@@ -62,21 +64,22 @@ export function newConversation() {
   useStore.getState().clearChat();
 }
 
-/**
- * Re-send the message that led to a failed reply. The failed pair is taken
- * out first, so the conversation reads as if it went through the first time.
- */
-export function retry(failedId: string) {
-  const { chat } = useStore.getState();
-  const at = chat.findIndex((m) => m.id === failedId);
-  if (at === -1) return;
-  let mine = at - 1;
-  while (mine >= 0 && chat[mine].role !== "me") mine--;
-  const part = mine >= 0 ? chat[mine].parts.find((p) => p.type === "text") : undefined;
-  if (!part || part.type !== "text") return;
-  const drop = new Set([failedId, ...(mine === at - 1 ? [chat[mine].id] : [])]);
-  useStore.setState({ chat: chat.filter((m) => !drop.has(m.id)) });
-  send(part.text);
+/** Only approve the completed review that is still on screen. */
+export function approveReview(message: ChatMessage) {
+  const state = useStore.getState();
+  if (state.chat.at(-1) !== message || message.role !== "hermes" || !message.runId ||
+      !message.mail?.confirm || message.error || isBusy(state)) return;
+  state.sendChat(message.mail.statusAction ?? "Allow once", undefined, "", true);
+}
+
+/** Re-send only the original text request, removing its pair by run ID. */
+export function retry(replyId: string, grantedMailModel?: string) {
+  const { chat, model, live } = useStore.getState();
+  const request = retryPlan(chat, replyId, model, grantedMailModel);
+  if (!live || request?.kind !== "text") return false;
+  useStore.setState({ chat: chat.filter((m) => m.id !== replyId && m.id !== request.id) });
+  send(request.text);
+  return true;
 }
 
 // Send the next queued message whenever Hermes finishes a reply.

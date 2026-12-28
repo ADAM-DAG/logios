@@ -174,15 +174,16 @@ const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
  */
 export async function followReply(runId: string, onEvent: (e: ChatEvent) => void, first?: () => Promise<Response>) {
   let failures = 0;
-  let open = first;
   for (;;) {
     try {
+      // The board may have accepted the POST even if the response was lost.
+      // Reconnect by ID only. Never replay a photo, prompt or one-time approval.
+      const open = first;
+      first = undefined;
       const res = await (open ? open() : fetch(`/api/chat/runs/${encodeURIComponent(runId)}`));
       if (res.ok && res.body) {
-        // The server has the reply now: follow it from here on.
-        open = undefined;
-        failures = 0;
         if (await readEvents(res, onEvent)) return;
+        throw new Error("The reply stream ended early.");
       } else if (res.status === 404 && !open) {
         throw new LostReply("This reply was lost. Try again.");
       } else if (res.status === 409) {
@@ -194,8 +195,7 @@ export async function followReply(runId: string, onEvent: (e: ChatEvent) => void
       }
     } catch (e) {
       if (e instanceof LostReply) throw e;
-      // The board is restarting or the network dropped. Starting the same
-      // reply twice is safe: the server treats it as a reconnect.
+      // Back off on dropped connections and prematurely closed streams.
       if (++failures > 8) throw new Error("The assistant isn't reachable right now.");
     }
     await wait(Math.min(1000 * 2 ** failures, 15e3));
