@@ -20,11 +20,12 @@ RUN python3 scripts/rust_beta.py --notices-only /app/rust-licenses.txt
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 WORKDIR /app
-RUN install -d -o 1000 -g 1000 -m 0700 /state
 COPY --from=native /app/backend/target/release/logios /usr/local/bin/logios
-COPY --from=web --chmod=0444 /app/LICENSE /app/NOTICE /app/THIRD_PARTY_NOTICES.md /app/dist/dependencies.txt /usr/share/doc/logios/
-COPY --from=web --chmod=0444 /app/node_modules/dejavu-fonts-ttf/LICENSE /usr/share/doc/logios/font-license.txt
-COPY --from=native --chmod=0444 /app/rust-licenses.txt /usr/share/doc/logios/
+COPY --from=web /app/LICENSE /app/NOTICE /app/THIRD_PARTY_NOTICES.md /app/dist/dependencies.txt /usr/share/doc/logios/
+COPY --from=web /app/node_modules/dejavu-fonts-ttf/LICENSE /usr/share/doc/logios/font-license.txt
+COPY --from=native /app/rust-licenses.txt /usr/share/doc/logios/
+RUN install -d -o 1000 -g 1000 -m 0700 /state \
+    && chmod 0755 /usr/share/doc/logios && chmod 0444 /usr/share/doc/logios/*
 USER 1000:1000
 ENV LOGIOS_HOME=/state HOST=0.0.0.0
 CMD ["logios","serve"]
