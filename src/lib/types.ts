@@ -256,6 +256,8 @@ export type ChatPart =
   | { type: "limit"; subscriptionId: string; windowId: string };
 
 export interface ChatMessage {
+  /** Describes the request after a reload without saving the uploaded photo. */
+  request?: { kind: "text"; model: string } | { kind: "photo" } | { kind: "approval" };
   mail?: {
     coverage?: string;
     confirm?: boolean;

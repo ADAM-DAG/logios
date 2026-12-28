@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { chatRequest } from "./chatRetry";
 import { api, followReply, streamChat, type ChatEvent, type LiveSnapshot } from "./api";
 import { createSnapshot, type Snapshot } from "./mock";
 import type {
@@ -474,7 +475,10 @@ export const useStore = create<Store>((set, get) => ({
     const trimmed = text.trim();
     if (!trimmed) return;
     const previous = get().chat.at(-1)?.runId;
-    const mine: ChatMessage = { id: uid(), role: "me", at: Date.now(), parts: [{ type: "text", text: trimmed }] };
+    const mine: ChatMessage = {
+      id: uid(), role: "me", at: Date.now(), parts: [{ type: "text", text: trimmed }],
+      request: chatRequest(model, images, confirm),
+    };
     set((s) => ({ chat: [...s.chat, mine], hermesTyping: true, chatOpen: true }));
 
     // Live: stream the real Hermes as a named reply, so a dropped connection

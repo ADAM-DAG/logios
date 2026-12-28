@@ -6,7 +6,7 @@ import { useStore } from "@/lib/store";
 import type { ChatMessage } from "@/lib/types";
 import type { AI } from "@/app/Models";
 import { settings, setupWithAI } from "@/lib/services";
-import { retry, send } from "./send";
+import { approveReview, retry, send } from "./send";
 
 export function MailResult({ message }: { message: ChatMessage }) {
   const info = message.mail!;
@@ -71,7 +71,7 @@ export function MailResult({ message }: { message: ChatMessage }) {
         body: JSON.stringify({ id: model.id, mail: true }),
       });
       void useStore.getState().refresh();
-      if (useStore.getState().chat.at(-1)?.id === message.id) retry(message.id);
+      if (!retry(message.id, model.id)) toast("Mail access updated. Ask your question again.");
     } catch {
       toast("Couldn’t update permissions. Check AI defaults.");
     } finally {
@@ -98,9 +98,7 @@ export function MailResult({ message }: { message: ChatMessage }) {
         <div className="flex gap-2 flex-wrap">
           <Button
             variant="solid"
-            onClick={() =>
-              useStore.getState().sendChat("Allow once", undefined, "", true)
-            }
+            onClick={() => approveReview(message)}
           >
             Allow once
           </Button>
@@ -193,9 +191,7 @@ export function MailResult({ message }: { message: ChatMessage }) {
           <Button
             variant="solid"
             disabled={busy}
-            onClick={() =>
-              useStore.getState().sendChat(statusAction, undefined, "", true)
-            }
+            onClick={() => approveReview(message)}
           >
             <Check size={14} /> {info.statusAction}
           </Button>
