@@ -1,11 +1,11 @@
 # Logios for Mac
 
-This local beta runs on Apple silicon with macOS 27 or later. The private build uses Developer ID signing when available and has no Apple notarization. When moving from an ad hoc build, macOS may ask for permissions once more. Windows and WSL2 are untested.
+Logios runs on Apple silicon with macOS 27 or later. See the [release notes](https://github.com/ADAM-DAG/logios/releases) for the signing and notarization status of your download. When moving from an ad hoc build, macOS may ask for permissions once more. Windows and WSL2 are untested.
 
 ## Install and open Logios
 
 1. Quit older copies of Logios, Logios Dictation and Typo Bouncer. They can compete for the same profile or keyboard shortcuts.
-2. Extract **Logios-Mac-Beta-53.zip**. Keep the prior app for rollback when updating. Drag **Logios.app** to **Applications**.
+2. Keep the prior app for rollback when updating. Open the disk image, drag **Logios.app** to **Applications** and eject the disk image. If you built a ZIP, extract it first.
 3. Open **Applications → Logios**. To keep it handy, Control-click the Dock icon and choose **Options → Keep in Dock**. Next time, open Logios from the Dock or Spotlight. No command is needed. If Spotlight finds multiple copies, check the location in Finder and use the one in Applications.
 
 Choose **Settings** or press **⌘,**. **This Mac** contains your shortcuts, microphone, permissions and startup options. **Dashboard** controls services, AI defaults, chat access and preferences for the machine in the top left. In a narrow window, use the menu above the settings. Choose **Done** to return to the dashboard.

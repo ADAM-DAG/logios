@@ -1,20 +1,65 @@
-# Logios
+<p align="center">
+  <img src="public/logios-180.png" width="92" height="92" alt="">
+</p>
 
-Created by ADAM DAG
+<h1 align="center">Logios</h1>
 
-A single-owner dashboard for a private server. Run a local AI assistant, read mail, dictate a message and see which services are reachable. The web app, SwiftUI dashboard, Mac push-to-talk app, Flutter recorder and speech servers live here together.
+<p align="center">
+  <strong>A personal dashboard for your Mac, your server and your iPhone.</strong><br>
+  Read mail, dictate a reply and check on your services from one place.
+</p>
 
-**Beta. Windows and WSL2 are untested.** Run Logios on localhost or behind private HTTPS for one owner. See the [security guide](SECURITY.md) for permissions, data sharing and reporting a problem. The [beta notes](BETA.md) cover testing and device requirements.
+<p align="center">
+  <a href="https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54"><strong>Download the beta</strong></a> &nbsp;·&nbsp;
+  <a href="#start-here">Quick start</a> &nbsp;·&nbsp;
+  <a href="dictation/mac/Unified/Guide.md">Mac guide</a> &nbsp;·&nbsp;
+  <a href="apps/ios/README.md">iPhone setup</a> &nbsp;·&nbsp;
+  <a href="SECURITY.md">Privacy</a>
+</p>
+
+Logios runs on a computer you control. Start with a quick note on your Mac. Connect an inbox when you want to read mail, or add a Linux server when you want your dashboard to stay online. There's no Logios account to create.
 
 ## Start here
 
+| Platform | Download | First step |
+| --- | --- | --- |
+| **Mac** · Apple silicon, macOS 27+ | [Disk image](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.54/Logios-0.9.0-beta.54-macOS-arm64.dmg) | Quit older copies, open the DMG and drag Logios to Applications. See the [release notes](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54) for signing status. |
+| **iPhone** · iOS 26+ | [Unsigned IPA](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.54/Logios-0.9.0-beta.54-iOS-unsigned.ipa) | [Sign the app and widget](apps/ios/README.md#unsigned-ipa) or build with Xcode, then pair with a private server. |
+| **Self-hosted** · Mac or Linux | [Source ZIP](https://github.com/ADAM-DAG/logios/archive/refs/tags/v0.9.0-beta.54.zip) | Extract the ZIP and run `python3 logios.py` from its root. Choose the machine and review the plan. |
+
+For the source launcher, use Python 3.9+. Building the dashboard locally also needs Node.js 24+ with npm and stable Rust. To run the stack on a Linux server, use [Docker with Compose and SSH](#on-a-remote-linux-server). Windows and WSL2 are untested.
+
+**Try it without an account.** On the Mac, choose **Set up manually**, open **Quick note** and type a line. To try speech, [choose a transcription service](dictation/mac/Unified/Guide.md#dictation) first. You can paste the result yourself without granting Accessibility.
+
+## What you can do
+
+- **Mail** — Read several inboxes, select a group of messages and mark them done. If you ask for a draft, review the account and recipients before sending.
+- **Ask** — Connect a local model, a provider or Hermes. The shield in chat shows what the assistant may use. Decide which inboxes it can read and which actions need approval.
+- **Dictation and writing** — Hold a shortcut to speak, then paste the transcript or review a correction. Choose local Whisper or a speech server you trust.
+- **Home** — Keep notes and service checks together, then pair your iPhone to bring selected widgets with you.
+
+## Keep your dashboard private
+
+Logios is designed for **one owner**. Use localhost, an SSH tunnel or private HTTPS. Keep the dashboard and pairing codes off the public internet.
+
+A remote model can receive the text and photos you send it. A remote speech service receives the audio you choose to transcribe. Automatic paste uses a broad macOS permission. The [security guide](SECURITY.md) explains what Hermes can access, how to revoke a phone and where data goes.
+
+## Explore the project
+
+[Beta checklist](BETA.md) · [Server setup](#on-a-remote-linux-server) · [Connections](#what-connects) · [Backups](#stack-backups-and-restore) · [Development](#development) · [Security reports](SECURITY.md#reporting-a-problem)
+
+Created by **ADAM DAG**. The platform uses [Apache 2.0](LICENSE). Dictation and Typo Bouncer retain their MIT licenses. [Redistribution notes](LICENSES.md) cover third-party software, optional services and model licenses.
+
+<details>
+<summary><strong>Full installation and reference guide</strong> · local setup, SSH, services, backups and development</summary>
+
 ### Logios.app for Apple silicon
 
-On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one app with Dock and menu bar controls. Quit older copies, open the DMG, drag Logios to Applications and eject the disk image. For the ZIP, extract and drag the app into Applications. Launch from Applications, then use Spotlight or the Dock. Close with ⌘W, bring the window back with ⌘0 in Logios or quit with ⌘Q. Choose where new services should run, then [connect ChatGPT, Hermes or another assistant](dictation/mac/Unified/Guide.md#set-up-with-ai) or choose **Set up manually**. Pick your tools and review the plan before Logios installs anything. **Open existing dashboard** can [reconnect to a running server on launch](dictation/mac/Unified/Guide.md#switch-dashboards). Use **Linux server → Use Tailscale** for the [private network guide](dictation/mac/Unified/Guide.md#over-tailscale). Reopen setup from the menu bar icon → **Set Up Logios…**. Press **⌘,** for **Logios → Settings…** to change [global shortcuts](dictation/mac/Unified/Guide.md#keyboard-shortcuts), permissions, speech recognition and startup machine. The Mac controls above the dashboard stay available on a server. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. The private beta uses Developer ID signing when available and has no Apple notarization.
+On macOS 27 or later, the [combined Mac beta](dictation/mac/Unified/Guide.md) puts the dashboard, Typo Bouncer and dictation in one app with Dock and menu bar controls. Quit older copies, open the DMG, drag Logios to Applications and eject the disk image. For the ZIP, extract and drag the app into Applications. Launch from Applications, then use Spotlight or the Dock. Close with ⌘W, bring the window back with ⌘0 in Logios or quit with ⌘Q. Choose where new services should run, then [connect ChatGPT, Hermes or another assistant](dictation/mac/Unified/Guide.md#set-up-with-ai) or choose **Set up manually**. Pick your tools and review the plan before Logios installs anything. **Open existing dashboard** can [reconnect to a running server on launch](dictation/mac/Unified/Guide.md#switch-dashboards). Use **Linux server → Use Tailscale** for the [private network guide](dictation/mac/Unified/Guide.md#over-tailscale). Reopen setup from the menu bar icon → **Set Up Logios…**. Press **⌘,** for **Logios → Settings…** to change [global shortcuts](dictation/mac/Unified/Guide.md#keyboard-shortcuts), permissions, speech recognition and startup machine. The Mac controls above the dashboard stay available on a server. Apple Intelligence proofreads on this Mac by default. Local dictation needs a separate Whisper installation. You can also choose your own services. Check the release notes for the signing and notarization status of the exact download.
 
 ### Mac and Linux dashboard ZIPs
 
-Choose the **Rust preview ZIP** for Apple silicon, Linux x86-64 or Linux ARM64. On Linux, `uname -m` reports `x86_64` or `aarch64`. Extract the entire folder in a private location. The frontend and fonts are built into the executable. It runs offline without Node.js, npm, Deno, Python, Docker or Rust installed. Use test accounts until you have checked your integrations.
+If you [build a dashboard ZIP](#build-a-dashboard-zip), choose the one for your processor. The native Mac DMG already includes its own dashboard. On Linux, `uname -m` reports `x86_64` or `aarch64`. Extract the entire folder in a private location. The frontend and fonts are built into the executable. It runs offline without Node.js, npm, Deno, Python, Docker or Rust installed. Use test accounts until you have checked your integrations.
 
 - **Mac** — Double-click **Start Logios.command** to sign in and open Home. If Finder blocks the unsigned script, open Terminal in the extracted folder and run `bash "Start Logios.command"`.
 - **Linux** — Open a terminal in the extracted Logios folder and run `sh start.sh`. Open the private link in a browser on the same computer within one minute. Run the command again for a new link. The launcher shows links only in an interactive terminal.
@@ -381,8 +426,10 @@ Dependencies, container images, models and trademarks have their own terms. Chec
 
 ## Signing and distribution
 
-The installer ZIP contains source and launcher scripts. It does not contain a signed Mac application. For an outside-the-store Mac release, package the finished app, sign it with a Developer ID Application identity, enable hardened runtime and secure timestamps, then [notarize it with Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Staple the ticket to the app or disk image and verify it on a clean Mac before sharing it. The Mac dictation build script currently signs for local testing.
+The installer ZIP contains source and launcher scripts. It does not contain a signed Mac application. For an outside-the-store Mac release, package the finished app, sign it with a Developer ID Application identity, enable hardened runtime and secure timestamps, then [notarize it with Apple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Staple the ticket to the app or disk image and verify it on a clean Mac before sharing it. For the combined app, set `LOGIOS_DISTRIBUTION_SIGN=1` and `SIGN_IDENTITY` to your Developer ID Application certificate fingerprint when running both `build-unified` and `build-dmg`. This signs the helpers, app and disk image with secure timestamps. Notarization is a separate step. Recompute the published checksum after stapling.
 
 An Apple [Team ID](https://developer.apple.com/help/glossary/team-id/) identifies the developer account. Keep signing private keys, exported identities, provisioning profiles, APNs keys and notarization credentials out of Git and public release files. Review signed artifacts for embedded device identifiers and private configuration.
 
 For iPhone, follow the [source build instructions](apps/ios/README.md) with your own team. [Ad hoc builds](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/) require registered devices. [TestFlight](https://developer.apple.com/testflight/) supports external beta testers. For push, the current server needs credentials for the team and bundle that signed the client. Never distribute a shared APNs signing key to self-hosted servers.
+
+</details>

@@ -25,7 +25,13 @@ test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = ap
 version=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
 xcrun swift installer.swift "$work"
 dmgbuild -s disk_image.py -D "work=$work" "Logios Beta $version" "$output"
-codesign --sign - --timestamp=none "$output"
+if [[ ${LOGIOS_DISTRIBUTION_SIGN:-0} == 1 ]]; then
+  : "${SIGN_IDENTITY:?Choose a Developer ID Application certificate}"
+  codesign --sign "$SIGN_IDENTITY" --timestamp "$output"
+  codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$output"
+else
+  codesign --sign - --timestamp=none "$output"
+fi
 codesign --verify --strict "$output"
 hdiutil verify "$output" -quiet
 (cd "$(dirname "$output")" && shasum -a 256 "$(basename "$output")" > "$output.sha256")
