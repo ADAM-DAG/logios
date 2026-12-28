@@ -46,7 +46,8 @@ with zipfile.ZipFile(src) as z:
         (dst / part / name).write_bytes(z.read(prefix + name))
 info = plistlib.loads(Path("Info.plist").read_bytes())
 info.update(CFBundleName="Logios", CFBundleDisplayName="Logios", CFBundleExecutable="Logios",
-            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="53", LSUIElement=False, LSMinimumSystemVersion="27.0",
+            CFBundleIdentifier="app.logios.mac.beta", CFBundleVersion="54", LSUIElement=False, LSMinimumSystemVersion="27.0",
+            NSHumanReadableCopyright="Copyright 2026 ADAM DAG",
             NSLocalNetworkUsageDescription="Connect to the services you choose in Logios.",
             NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
 (dst / "Info.plist").write_bytes(plistlib.dumps(info))

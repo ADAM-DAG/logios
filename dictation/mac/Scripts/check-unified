@@ -10,6 +10,15 @@ fi
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+resources="$app/Contents/Resources"
+for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+  cmp "../../$name" "$resources/$name"
+done
+cmp LICENSE "$resources/Dictation license.txt"
+cmp Vendor/TypoBouncer/LICENSE "$resources/Typo Bouncer license.txt"
+for name in "Rust licenses.txt" "Frontend licenses.txt" "Font license.txt"; do
+  test -s "$resources/$name"
+done
 # Once a beta uses certificate signing, an accidental switch to ad hoc signing
 # or to another team would invalidate the identity macOS uses for permissions.
 previous=${LOGIOS_PREVIOUS_APP:-/Applications/Logios.app}
@@ -31,8 +40,6 @@ mkdir "$work/bundle-home"
 HOME="$work/bundle-home" CFFIXED_USER_HOME="$work/bundle-home" LOGIOS_T3_DIR="$work/bundle-home" \
   "$app/Contents/MacOS/Logios" --check-native
 python3 Tests/paired-client.py "$app/Contents/Helpers/logios-speech" "$work/speech-test"
-cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
-cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"
 # Verify both the manual and agent paths from the extracted payload.
 python3 -m zipfile -e "$app/Contents/Resources/Logios-Setup.zip" "$work/setup"
 (
