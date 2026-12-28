@@ -546,7 +546,7 @@ private struct DraftCard: View {
         .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {
             if let reviewed {
-                if !reviewed.draft.needsMac && !drafting {
+                if !reviewed.draft.needsMac && !drafting && store.conflictingEdit(reviewed.draft) == nil {
                     Button("Send", systemImage: "arrow.up.circle") { Task { await store.act(on: reviewed, .send) } }
                     Button("Delete draft", systemImage: "trash", role: .destructive) { Task { await store.act(on: reviewed, .delete) } }
                 }
