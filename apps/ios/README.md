@@ -9,6 +9,14 @@ The dashboard uses SwiftUI, iOS 26 or newer, Swift 6, Xcode and XcodeGen. It inc
 3. For a device, replace `org.example.logios` throughout this directory with a unique reverse-domain ID before generation. Set your team on both targets and register the same App Group in both. Configure the Push Notifications capability for the signed targets. Without push entitlements, remove the aps-environment entries from both entitlements files for a local build. Build and run on your phone.
 4. On the connected Mac, choose **Settings → Machines & Stats → Pair iPhone**. On the iPhone, connect to the same Tailscale network and choose **Scan QR Code** in Logios. For a separate, manually configured HTTPS dashboard, choose **Connect manually** and enter its origin and the key from `python3 logios.py key`. The app and widget use the shared group for Keychain access. Use the gear on Home to reconnect. QR pairing uses a limited phone credential. A manually entered owner key grants full dashboard access. Keep the device private. Caches are separated by server and credential. A rejected credential stops access to that cache, but revocation cannot remotely erase offline data.
 
+## Unsigned IPA
+
+The [beta release](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54) includes an unsigned iPhone archive for people who manage their own signing. It cannot be installed by tapping the download. Building from source in Xcode is the simplest way to choose the capabilities that match your account.
+
+If you sign the IPA, keep the widget extension. For an app ID such as `com.example.personal.logios`, use `com.example.personal.logios.widgets` for the widget and `group.com.example.personal.logios` as the App Group on both targets. Replace the example with your registered IDs. Use matching entitlements and provisioning profiles. Sign the extension first, then the containing app. Push requires your own configuration. Never share a provisioned build or upload your keys to a signing website.
+
+To reproduce the unsigned archive on a Mac with Xcode and XcodeGen, run `apps/ios/scripts/unsigned-ipa /tmp/Logios-unsigned.ipa` from the repository root. It builds the committed revision in a fresh directory and checks the package for embedded signatures and provisioning files.
+
 ## Private phone endpoint
 
 On the Linux host, enable HTTPS in your tailnet, restrict tailnet access to your devices and make sure ports 18784 and 8444 are available. Add `LOGIOS_PHONE_HOST=machine.tailnet.ts.net:8444` to the private stack.env with your actual Tailscale DNS name. Run `python3 logios.py update-dashboard` with this version, then `tailscale serve --bg --https=8444 http://127.0.0.1:18784`. Keep Funnel off. No change to the Mac tunnel or dashboard origin is necessary.

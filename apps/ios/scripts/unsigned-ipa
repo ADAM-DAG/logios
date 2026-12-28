@@ -30,6 +30,12 @@ for target in "$app" "$widget"; do
     echo "Expected an unsigned bundle" >&2
     exit 1
   fi
+  # Xcode's build action retains local object paths even in Release mode.
+  xcrun strip -S -x "$target/$executable"
+  if LC_ALL=C grep -aqE '/(var/folders|Users|Volumes)/' "$target/$executable"; then
+    echo "Found a local build path in $executable" >&2
+    exit 1
+  fi
 done
 for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
   cmp "$name" "$app/$name"
