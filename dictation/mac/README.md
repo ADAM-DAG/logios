@@ -10,7 +10,7 @@ Click in a text field, hold **Fn / Globe** while speaking, then release to trans
 
 **Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. Logios checks modifier state and the total key-down count to detect combinations. It does not read or store the keys you type for Fn.
 
-New installations copy to this Mac by default. An explicit earlier choice is preserved. With **Paste Automatically** on, Logios checks the original app and focused field, skips secure fields and prefers writing directly to an editable selection. If it needs ⌘V, it uses a temporary local clipboard and restores the previous items only if the clipboard is unchanged. If Logios cannot confirm the target or protect the clipboard, use **Copy Last Transcript** before quitting.
+New installations copy to this Mac by default. An explicit earlier choice is preserved. With **Paste Automatically** on, Logios checks the original app and focused field and skips secure fields. Native fields can accept direct edits. Web editors and T3 Code use the app's normal ⌘V action. Logios uses a temporary local clipboard for paste and restores the previous items only if the clipboard is unchanged. **Inserted** and **Pasted** mean the editor confirmed the text at the caret. For **Check text**, look in the field first. If the text is missing, choose **Copy Last Transcript** before quitting.
 
 ## Input and accuracy
 

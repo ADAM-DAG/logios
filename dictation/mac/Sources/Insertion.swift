@@ -53,8 +53,7 @@ import Carbon
     return EnglishContext.terms(text)
   }
 
-  private static func prefix(_ field: AXUIElement?, limit: Int) -> String? {
-    guard let field else { return nil }
+  private static func selectionRange(_ field: AXUIElement) -> NSRange? {
     var selection: CFTypeRef?
     var range = CFRange()
     guard
@@ -62,16 +61,27 @@ import Carbon
         == .success,
       let selection, CFGetTypeID(selection) == AXValueGetTypeID(),
       AXValueGetValue(selection as! AXValue, .cfRange, &range),
-      range.location > 0, range.length == 0
+      range.location >= 0, range.length >= 0, range.location < NSNotFound,
+      range.length <= Int.max - range.location
     else { return nil }
-    let size = min(limit, range.location)
-    var prior = CFRange(location: range.location - size, length: size)
+    return NSRange(location: range.location, length: range.length)
+  }
+
+  private static func string(_ field: AXUIElement, in range: NSRange) -> String? {
+    var requested = CFRange(location: range.location, length: range.length)
     var value: CFTypeRef?
-    guard let index = AXValueCreate(.cfRange, &prior),
+    guard let index = AXValueCreate(.cfRange, &requested),
       AXUIElementCopyParameterizedAttributeValue(
         field, kAXStringForRangeParameterizedAttribute as CFString, index, &value) == .success
     else { return nil }
     return value as? String
+  }
+
+  private static func prefix(_ field: AXUIElement?, limit: Int) -> String? {
+    guard let field, let range = selectionRange(field), range.location > 0, range.length == 0
+    else { return nil }
+    let size = min(limit, range.location)
+    return string(field, in: NSRange(location: range.location - size, length: size))
   }
 
   private static var pending: (items: [NSPasteboardItem], version: Int)?
@@ -167,6 +177,69 @@ import Carbon
       field, kAXSelectedTextAttribute as CFString, &writable) == .success && writable.boolValue
   }
 
+  // Chromium accepts AXSelectedText writes in web content without dispatching
+  // an edit. Choose one delivery method before writing to avoid duplicates.
+  static func prefersPaste(appID: String?, roles: some Sequence<String>) -> Bool {
+    if appID == "com.t3tools.t3code" { return true }
+    for role in roles {
+      switch role {
+      case "AXWebArea": return true
+      // An ARIA toolbar can itself be inside a webpage.
+      case kAXWindowRole, kAXApplicationRole: return false
+      default: continue
+      }
+    }
+    // Unknown or deeply nested hierarchy. Use the editor's normal paste path.
+    return true
+  }
+
+  private static func prefersPaste(in field: AXUIElement, app: NSRunningApplication) -> Bool {
+    let deadline = ContinuousClock.now.advanced(by: .milliseconds(70))
+    let ancestors = sequence(first: field) { element -> AXUIElement? in
+      var parent: CFTypeRef?
+      guard ContinuousClock.now < deadline,
+        AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent) == .success,
+        let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
+      else { return nil }
+      let next = parent as! AXUIElement
+      AXUIElementSetMessagingTimeout(next, 0.06)
+      return next
+    }
+    let roles = ancestors.prefix(32).lazy.map { element in
+      var role: CFTypeRef?
+      _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+      return role as? String ?? ""
+    }
+    return prefersPaste(appID: app.bundleIdentifier, roles: roles)
+  }
+
+  // AX offsets are UTF-16. Read only the replacement range, never the entire
+  // document. A successful AX call or a posted key event isn't evidence of text.
+  static func matchesInsertion(
+    _ text: String, before: NSRange, after: NSRange, read: (NSRange) -> String?
+  ) -> Bool {
+    let length = text.utf16.count
+    guard length > 0, before.location >= 0, before.location <= Int.max - length,
+      after.length == 0, after.location == before.location + length
+    else { return false }
+    return read(NSRange(location: before.location, length: length)) == text
+  }
+
+  private static func confirmed(
+    _ text: String, from before: NSRange?, in field: AXUIElement, target: Target
+  ) async -> Bool {
+    guard let before else { return false }
+    // Give the editor time to process its event and publish the new AX state.
+    for delay in [20, 40, 80, 160] {
+      do { try await Task.sleep(for: .milliseconds(delay)) } catch { return false }
+      guard target.matches(focusedField()), !secureField(field) else { return false }
+      if let after = selectionRange(field),
+        matchesInsertion(text, before: before, after: after, read: { string(field, in: $0) })
+      { return true }
+    }
+    return false
+  }
+
   static func deliver(_ text: String, to target: Target?, automatic: Bool, formatted: Bool) async
     -> String
   {
@@ -192,15 +265,17 @@ import Carbon
       return "Review text • use Copy Last"
     }
     restorePending()
-    // Prefer the exact text control. This neither reads the clipboard nor
-    // posts a keyboard event. Do not retry an ambiguous write as a paste.
-    if settable(field) {
+    if settable(field), !prefersPaste(in: field, app: app) {
+      let before = selectionRange(field)
       guard target.matches(focusedField()), !secureField(field), modifiersReleased else {
         return "Focus changed • use Copy Last"
       }
       let result = AXUIElementSetAttributeValue(
         field, kAXSelectedTextAttribute as CFString, insertion as CFString)
-      if result == .success { return "Inserted" }
+      if result == .success {
+        return await confirmed(insertion, from: before, in: field, target: target)
+          ? "Inserted" : "Check text • Copy Last"
+      }
       if result != .attributeUnsupported && result != .notImplemented {
         return "Use Copy Last Transcript"
       }
@@ -231,6 +306,7 @@ import Carbon
     let version = board.changeCount
     // Do not read or replace something the user just copied.
     guard board.string(forType: marker) == nonce else { return "Use Copy Last Transcript" }
+    let before = selectionRange(field)
     guard target.matches(focusedField()), !secureField(field), modifiersReleased,
       board.changeCount == version
     else {
@@ -243,6 +319,7 @@ import Carbon
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
       if pending?.version == version { restorePending() }
     }
-    return "Pasted"
+    return await confirmed(insertion, from: before, in: field, target: target)
+      ? "Pasted" : "Check text • Copy Last"
   }
 }
