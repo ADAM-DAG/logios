@@ -7,16 +7,22 @@ import { Button, Card, CardHeader, IconButton } from "@/ui";
 import { useStore } from "@/lib/store";
 import { settings } from "@/lib/services";
 
-// Keep the unsaved draft across tab changes, but never put recordings or text in browser storage.
-const useDraft = create<{ text: string }>(() => ({ text: "" }));
+// A pin or transcription belongs to the in-memory draft across tab changes.
+// The microphone and its permissions stay with the mounted card.
+const useDraft = create<{
+  text: string;
+  pending?: "transcribing" | "saving";
+  error: string;
+}>(() => ({ text: "", error: "" }));
 const write = (text: string) => useDraft.setState({ text });
+const warn = (error: string) => useDraft.setState({ error });
 export function Capture() {
-  const text = useDraft((s) => s.text);
-  const [mode, change] = useState<
-    "idle" | "requesting" | "recording" | "transcribing" | "saving"
+  const { text, pending, error } = useDraft();
+  const [input, change] = useState<
+    "idle" | "requesting" | "recording" | "transcribing"
   >("idle");
+  const mode = pending ?? input;
   const [seconds, elapsed] = useState(0);
-  const [error, warn] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const alive = useRef(true);
@@ -32,19 +38,20 @@ export function Capture() {
       const r = recorder.current;
       if (r) {
         r.onstop = null;
+        r.onerror = null;
         if (r.state !== "inactive") r.stop();
         r.stream.getTracks().forEach((t) => t.stop());
       }
     };
   }, []);
   async function transcribe(audio: File) {
-    warn("");
+    change("idle");
+    if (useDraft.getState().pending) return;
     if (audio.size > 15 * 1024 * 1024) {
       warn("Choose a recording under 15 MB.");
-      change("idle");
       return;
     }
-    change("transcribing");
+    useDraft.setState({ pending: "transcribing", error: "" });
     try {
       const body = speechForm(audio);
       const r = await fetch("/api/transcribe", {
@@ -54,19 +61,18 @@ export function Capture() {
       });
       const data = await r.json();
       if (!r.ok || !data.text?.trim()) {
-        if (alive.current) warn(data.error || "No speech detected. Try again.");
+        warn(data.error || "No speech detected. Try again.");
         return;
       }
       write(
         [useDraft.getState().text, data.text.trim()].filter(Boolean).join(" "),
       );
     } catch {
-      if (alive.current)
-        warn(
-          "No transcript received. Check Dictation in Services or try a shorter clip.",
-        );
+      warn(
+        "No transcript received. Check Dictation in Services or try a shorter clip.",
+      );
     } finally {
-      if (alive.current) change("idle");
+      useDraft.setState({ pending: undefined });
     }
   }
   function finish(discard = false) {
@@ -124,13 +130,14 @@ export function Capture() {
       change("recording");
     } catch {
       stream?.getTracks().forEach((t) => t.stop());
+      if (!alive.current) return;
       change("idle");
       warn("Allow microphone access in your browser or choose an audio file.");
     }
   }
   async function pin() {
-    change("saving");
-    warn("");
+    if (useDraft.getState().pending) return;
+    useDraft.setState({ pending: "saving", error: "" });
     try {
       await pinNote(text);
       toast("Pinned to Home");
@@ -138,7 +145,7 @@ export function Capture() {
     } catch {
       warn("Could not pin this note. Check your connection or widget limit.");
     } finally {
-      change("idle");
+      useDraft.setState({ pending: undefined });
     }
   }
   return (
