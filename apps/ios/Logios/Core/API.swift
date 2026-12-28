@@ -1,15 +1,21 @@
 import Foundation
 
 /// The private server verifies the paired credential on every request.
-enum API {
+struct API: Sendable {
+    let pairing = Pairing()
+
     struct Failure: LocalizedError {
         var message: String
         var errorDescription: String? { message }
     }
 
-    private static func request(_ path: String, method: String = "GET", body: (any Encodable)? = nil, timeout: TimeInterval = 30) throws -> URLRequest {
-        var req = URLRequest(url: Shared.server.appending(path: path))
-        Pairing.authorize(&req)
+    private func request(_ path: String, method: String = "GET", body: (any Encodable)? = nil, timeout: TimeInterval = 30) throws -> URLRequest {
+        var url = pairing.server.appending(path: path)
+        if path == "api/chat/models" || path.hasPrefix("api/mail/") ||
+            path == "api/drafts" || path.hasPrefix("api/drafts/") {
+            url.append(queryItems: [.init(name: "view", value: "phone")])
+        }
+        var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -17,8 +23,8 @@ enum API {
         return req
     }
 
-    private static func send<T: Decodable>(_ req: URLRequest, as: T.Type = T.self) async throws -> T {
-        let (data, res) = try await URLSession.shared.data(for: req)
+    private func send<T: Decodable>(_ req: URLRequest, as: T.Type = T.self) async throws -> T {
+        let (data, res) = try await pairing.data(for: req)
         if let http = res as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             let msg = (try? JSONDecoder().decode(ServerError.self, from: data))?.error ?? "\(http.statusCode)"
             throw Failure(message: msg)
@@ -29,40 +35,40 @@ enum API {
     struct ServerError: Decodable { var error: String? }
     struct OK: Decodable { var ok: Bool?; var message: String? }
 
-    static func snapshot() async throws -> (Snapshot, Data) { try await Shared.fetchSnapshot() }
+    func snapshot() async throws -> Snapshot { try await Shared.fetchSnapshot(pairing: pairing) }
 
-    static func inbox() async throws -> Inbox {
+    func inbox() async throws -> Inbox {
         try await send(request("api/mail/workspace"))
     }
 
-    static func saveGroups(_ groups: [Inbox.Group], previous: [Inbox.Group]) async throws -> [Inbox.Group] {
+    func saveGroups(_ groups: [Inbox.Group], previous: [Inbox.Group]) async throws -> [Inbox.Group] {
         struct Response: Decodable { var groups: [Inbox.Group] }
         return try await send(request("api/mail/groups", method: "POST",
             body: ["previous": previous, "groups": groups]), as: Response.self).groups
     }
 
-    static func label(_ id: String, as bucket: MailBucket) async throws {
+    func label(_ id: String, as bucket: MailBucket) async throws {
         _ = try await send(request("api/mail/label", method: "POST",
             body: ["id": id, "label": bucket.rawValue]), as: OK.self)
     }
 
-    static func mail(_ id: String) async throws -> MailDetail {
+    func mail(_ id: String) async throws -> MailDetail {
         try await send(request("api/mail/\(id)"))
     }
 
     /// Ask Hermes to read the conversation. Slow (10 to 60 seconds).
-    static func brief(_ id: String) async throws -> MailDetail {
+    func brief(_ id: String) async throws -> MailDetail {
         try await send(request("api/mail/\(id)/brief", method: "POST", timeout: 240))
     }
 
     /// Hermes writes the reply now, or revises `current` following `instruction`.
-    static func writeDraft(_ id: String, instruction: String?, current: String?) async throws -> MailDetail {
+    func writeDraft(_ id: String, instruction: String?, current: String?) async throws -> MailDetail {
         struct B: Encodable { var instruction: String?; var current: String? }
         return try await send(request("api/mail/\(id)/write", method: "POST", body: B(instruction: instruction, current: current), timeout: 240))
     }
 
     /// Logios statuses: open (needs him), waiting (on the other side), done.
-    static func setStatus(_ ids: [String], _ status: String) async throws {
+    func setStatus(_ ids: [String], _ status: String) async throws {
         struct B: Encodable { var ids: [String]; var status: String }
         _ = try await send(request("api/mail/status", method: "POST", body: B(ids: ids, status: status)), as: OK.self)
     }
@@ -70,26 +76,26 @@ enum API {
     struct DraftResult: Decodable { var ok: Bool?; var message: String?; var draft: MailDraft? }
 
     /// Hand a reply to Logios as a draft. It comes back as the draft, once Logios has made it.
-    static func saveDraft(_ id: String, body: String) async throws -> MailDraft? {
+    func saveDraft(_ id: String, body: String) async throws -> MailDraft? {
         struct B: Encodable { var body: String }
         let r: DraftResult = try await send(request("api/mail/\(id)/draft", method: "POST", body: B(body: body), timeout: 30))
         if r.ok != true { throw Failure(message: r.message ?? "rejected") }
         return r.draft
     }
 
-    static func createDraft(_ message: NewMail) async throws -> MailDraft {
+    func createDraft(_ message: NewMail) async throws -> MailDraft {
         struct Response: Decodable { let draft: MailDraft }
         return try await send(request("api/mail/new", method: "POST", body: message), as: Response.self).draft
     }
 
     /// Every unsent draft, fresh from Logios.
-    static func drafts() async throws -> [MailDraft] {
+    func drafts() async throws -> [MailDraft] {
         struct R: Decodable { var drafts: [MailDraft] }
         return try await send(request("api/drafts", timeout: 15), as: R.self).drafts
     }
 
     /// One draft, or what became of it: sent (with who to), or gone.
-    static func draftState(_ id: String) async throws -> DraftState {
+    func draftState(_ id: String) async throws -> DraftState {
         struct R: Decodable { var state: String; var draft: MailDraft?; var to: String?; var toName: String? }
         let r = try await send(request("api/drafts/\(id)", timeout: 15), as: R.self)
         switch r.state {
@@ -104,43 +110,43 @@ enum API {
 
     /// Edit, send or delete a draft, signed on this phone. Logios checks the
     /// signature and that the draft is still what was signed for.
-    static func draftAction(_ id: String, _ signed: DraftKey.Signed) async throws -> MailDraft? {
+    func draftAction(_ id: String, _ signed: DraftKey.Signed) async throws -> MailDraft? {
         let r: DraftResult = try await send(request("api/mail/drafts/\(id)", method: "POST", body: signed, timeout: 40))
         if r.ok != true { throw Failure(message: r.message ?? "Logios refused") }
         return r.draft
     }
 
     /// Hermes rewrites a draft as told. Slow (10 to 60 seconds).
-    static func reviseDraft(_ id: String, instruction: String?, current: String) async throws -> String {
+    func reviseDraft(_ id: String, instruction: String?, current: String) async throws -> String {
         struct B: Encodable { var instruction: String?; var current: String }
         struct R: Decodable { var draft: String }
         return try await send(request("api/mail/drafts/\(id)/write", method: "POST", body: B(instruction: instruction, current: current), timeout: 240), as: R.self).draft
     }
 
     /// Offers this phone's draft key to the board. nil trusted: Logios didn't say.
-    static func registerDraftKey(_ key: String, name: String) async throws -> Bool? {
-        struct B: Encodable { var key: String; var name: String }
+    func registerDraftKey(_ key: String) async throws -> Bool? {
+        struct B: Encodable { var key: String }
         struct R: Decodable { var id: String?; var trusted: Bool? }
-        return try await send(request("api/mail/device", method: "POST", body: B(key: key, name: name), timeout: 15), as: R.self).trusted
+        return try await send(request("api/mail/device", method: "POST", body: B(key: key), timeout: 15), as: R.self).trusted
     }
 
     /// The models the chat can use (his Claude subscription's), and the efforts.
-    static func chatModels() async throws -> ChatModels {
+    func chatModels() async throws -> ChatModels {
         try await send(request("api/chat/models", timeout: 25))
     }
 
     /// Hermes goes through the inbox and says what matters. Slow (30 to 120 seconds).
-    static func digest() async throws -> Digest {
+    func digest() async throws -> Digest {
         try await send(request("api/digest", method: "POST", timeout: 300))
     }
 
     /// Where the board sends pushes. `env` is sandbox (Xcode builds) or production (TestFlight).
-    static func registerPush(token: String, env: String, device: String) async throws {
-        struct B: Encodable { var token: String; var env: String; var device: String }
-        _ = try await send(request("api/push/register", method: "POST", body: B(token: token, env: env, device: device)), as: OK.self)
+    func registerPush(token: String, env: String) async throws {
+        struct B: Encodable { var token: String; var env: String }
+        _ = try await send(request("api/push/register", method: "POST", body: B(token: token, env: env)), as: OK.self)
     }
 
-    static func saveSubscriptions(_ subs: [Subscription]) async throws {
+    func saveSubscriptions(_ subs: [Subscription]) async throws {
         _ = try await send(request("api/subscriptions", method: "PUT", body: subs), as: OK.self)
     }
 
@@ -178,55 +184,55 @@ enum API {
 
     /// Send a message to Hermes as reply `id` and stream it (server-sent events).
     /// The reply keeps going on the board if this connection drops; `followReply` picks it up.
-    static func sendChat(_ text: String, images: [String] = [], id: String, session: String?, label: String?, model: String?, effort: String?, previous: String?, confirm: Bool) -> AsyncThrowingStream<ChatEvent, Error> {
+    func sendChat(_ text: String, images: [String] = [], id: String, session: String?, label: String?, model: String?, effort: String?, previous: String?, confirm: Bool) -> AsyncThrowingStream<ChatEvent, Error> {
         struct B: Encodable { var text: String; var images: [String]?; var id: String; var session: String?; var label: String?; var model: String?; var effort: String?; var previous: String?; var confirm: Bool? }
         let body = B(text: text, images: images.isEmpty ? nil : images, id: id, session: session, label: label, model: model, effort: effort, previous: previous, confirm: confirm ? true : nil)
         return events { try request("api/chat", method: "POST", body: body, timeout: 900) }
     }
 
     /// A reply already on its way: where it stands, then the rest of it.
-    static func followReply(_ id: String) -> AsyncThrowingStream<ChatEvent, Error> {
+    func followReply(_ id: String) -> AsyncThrowingStream<ChatEvent, Error> {
         events { try request("api/chat/runs/\(id)", timeout: 900) }
     }
 
-    static func stopReply(_ id: String) async throws {
+    func stopReply(_ id: String) async throws {
         _ = try await send(request("api/chat/runs/\(id)/stop", method: "POST", timeout: 10), as: OK.self)
     }
 
     /// The Live Activity's push token, so the board can move it while the app is away.
-    static func attachActivity(_ id: String, token: String, env: String) async {
+    func attachActivity(_ id: String, token: String, env: String) async {
         struct B: Encodable { var token: String; var env: String }
-        _ = try? await URLSession.shared.data(for: request("api/chat/runs/\(id)/activity", method: "POST", body: B(token: token, env: env)))
+        _ = try? await pairing.data(for: request("api/chat/runs/\(id)/activity", method: "POST", body: B(token: token, env: env)))
     }
 
     // MARK: Hermes widgets on Home
 
     /// Every widget Hermes made, and the ones on Home in order.
-    static func widgets() async throws -> WidgetBoardState {
+    func widgets() async throws -> WidgetBoardState {
         try await send(request("api/widgets", timeout: 15))
     }
 
     /// Saves Home's order and sizes. Widgets left out stay on the board, off Home.
-    static func saveHome(_ items: [HomeSlot]) async throws -> [HomeSlot] {
+    func saveHome(_ items: [HomeSlot]) async throws -> [HomeSlot] {
         struct B: Encodable { var items: [HomeSlot] }
         struct R: Decodable { var home: [HomeSlot] }
         return try await send(request("api/home/widgets", method: "PUT", body: B(items: items)), as: R.self).home
     }
 
     /// Deletes a widget everywhere, the iOS Home Screen widget too.
-    static func deleteWidget(_ id: String) async throws {
+    func deleteWidget(_ id: String) async throws {
         _ = try await send(request("api/widgets/\(id)", method: "DELETE"), as: OK.self)
     }
 
     /// Hermes makes a widget, or changes `widget`, as reply `id`. Follow it with `followReply`.
-    static func askWidget(_ text: String, id: String, widget: String?, size: WidgetSize?) async throws {
+    func askWidget(_ text: String, id: String, widget: String?, size: WidgetSize?) async throws {
         struct B: Encodable { var id: String; var text: String; var widget: String?; var size: WidgetSize? }
         _ = try await send(request("api/widgets/ask", method: "POST", body: B(id: id, text: text, widget: widget, size: size)), as: OK.self)
     }
 
     /// The board's picture of a widget, nil while it isn't rendered.
-    static func widgetImage(_ id: String, size: WidgetSize, scheme: String, version: String?) async -> Data? {
-        var comps = URLComponents(url: Shared.server.appending(path: "api/widgets/\(id)/image"), resolvingAgainstBaseURL: false)
+    func widgetImage(_ id: String, size: WidgetSize, scheme: String, version: String?) async -> Data? {
+        var comps = URLComponents(url: pairing.server.appending(path: "api/widgets/\(id)/image"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [
             URLQueryItem(name: "family", value: size.rawValue),
             URLQueryItem(name: "scheme", value: scheme),
@@ -234,17 +240,16 @@ enum API {
         ]
         guard let url = comps?.url else { return nil }
         var req = URLRequest(url: url)
-        Pairing.authorize(&req)
         req.timeoutInterval = 15
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
+        guard let (data, res) = try? await pairing.data(for: req),
               (res as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
         return data
     }
 
     /// The board's live page of a widget at one size, for a web view.
-    static func widgetPageURL(_ id: String, size: WidgetSize, scheme: String, version: String?) -> URL? {
-        var comps = URLComponents(url: Shared.server.appending(path: "api/widgets/\(id)/page"), resolvingAgainstBaseURL: false)
+    func widgetPageURL(_ id: String, size: WidgetSize, scheme: String, version: String?) -> URL? {
+        var comps = URLComponents(url: pairing.server.appending(path: "api/widgets/\(id)/page"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [
             URLQueryItem(name: "family", value: size.rawValue),
             URLQueryItem(name: "scheme", value: scheme),
@@ -253,24 +258,23 @@ enum API {
         return comps?.url
     }
 
-    /// The page's HTML, for when the web view can't load it itself.
-    static func widgetPage(_ url: URL) async -> String? {
+    /// Fetch widget HTML here so WebKit never handles the board credential.
+    func widgetPage(_ url: URL) async -> String? {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        Pairing.authorize(&req)
         req.setValue("text/html", forHTTPHeaderField: "Accept")
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
+        guard let (data, res) = try? await pairing.data(for: req),
               (res as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    private static func events(_ make: @escaping @Sendable () throws -> URLRequest) -> AsyncThrowingStream<ChatEvent, Error> {
+    private func events(_ make: @escaping @Sendable () throws -> URLRequest) -> AsyncThrowingStream<ChatEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     var req = try make()
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    let (bytes, res) = try await URLSession.shared.bytes(for: req)
+                    let (bytes, res) = try await pairing.bytes(for: req)
                     if let http = res as? HTTPURLResponse, http.statusCode != 200 {
                         if ChatStreamStatus.canResume(http.statusCode) {
                             throw URLError(.networkConnectionLost)

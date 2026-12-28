@@ -6,6 +6,7 @@ import { AlertCircle, ArrowDown, Inbox, Mail, PenLine, RotateCw, SquarePen, Term
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { retryPlan } from "@/lib/chatRetry";
 import { clock } from "@/lib/format";
 import { useHotkeys } from "@/lib/hotkeys";
 import { usePhone, useWide } from "@/lib/media";
@@ -204,18 +205,24 @@ function Time({ at, className }: { at: number; className?: string }) {
 }
 
 function Failed({ message }: { message: ChatMessage }) {
+  const kind = useStore((s) => retryPlan(s.chat, message.id, s.model)?.kind);
+  const hint = kind === "photo" ? "Attach the photo again to resend this message."
+    : kind === "approval" ? "Ask for a new review before approving again."
+    : kind === "changed" ? "The model changed. Send a new message to use it."
+    : undefined;
   const raw = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join(" ")
     .trim();
   const reason = !raw || /failed to fetch|networkerror|load failed/i.test(raw) ? "Couldn't reach the assistant" : raw;
   return (
-    <div className="flex h-6 items-center gap-2 text-sm" data-error>
+    <div className="flex min-h-6 items-center gap-2 text-sm" data-error>
       <AlertCircle size={14} strokeWidth={1.75} className="shrink-0 text-bad" aria-hidden />
-      <p className="min-w-0 flex-1 truncate text-t2" title={reason}>
-        {reason}
-      </p>
-      <button
+      <div className="min-w-0 flex-1 text-t2">
+        <p className="truncate" title={reason}>{reason}</p>
+        {hint && <p className="text-xs">{hint}</p>}
+      </div>
+      {kind === "text" && <button
         type="button"
         onClick={() => retry(message.id)}
         data-retry
@@ -223,7 +230,7 @@ function Failed({ message }: { message: ChatMessage }) {
       >
         <RotateCw size={12} strokeWidth={1.75} aria-hidden />
         Retry
-      </button>
+      </button>}
     </div>
   );
 }
@@ -530,6 +537,7 @@ export default function ChatPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
+  const [conversation, setConversation] = useState(0);
   const stick = useRef(true);
   const settled = useRef(false);
   const userAt = useRef(0);
@@ -709,7 +717,10 @@ export default function ChatPanel() {
             chat.length > 0 && (
               <IconButton
                 label="New conversation"
-                onClick={newConversation}
+                onClick={() => {
+                  newConversation();
+                  setConversation((current) => current + 1);
+                }}
                 data-new-conversation
                 className="max-sm:size-10"
               >
@@ -861,12 +872,13 @@ export default function ChatPanel() {
         )}
         {!live && !empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
         <Composer
+          key={conversation}
           ref={composer}
           phone={phone}
           connected={!!connected}
           offline={offline}
           needsModel={needsModel}
-          photoModel={photoModel}
+          photoModel={catalog === "ready" ? photoModel : undefined}
         />
       </div>
     </div>

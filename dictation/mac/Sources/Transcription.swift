@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -21,6 +22,15 @@ struct Connection: Equatable {
   let token: String
   let certificate: Data
 
+  // Bind both live and final audio to the exact pairing at record time.
+  // The helper receives only this identifier, never the token, in its environment.
+  var identifier: String {
+    var digest = SHA256()
+    digest.update(data: Data("speech-v1\n\(endpoint.absoluteString)\n\(token)\n".utf8))
+    digest.update(data: certificate)
+    return Data(digest.finalize()).base64EncodedString()
+  }
+
   static func load() throws -> Connection {
     let home = FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Library/Application Support/Logios Dictation")
@@ -29,7 +39,9 @@ struct Connection: Equatable {
         .trimmingCharacters(in: .whitespacesAndNewlines)
     }
     guard let raw = try? read("url"), let endpoint = URL(string: raw),
-      endpoint.scheme == "https", endpoint.host != nil, endpoint.user == nil,
+      endpoint.scheme == "https", endpoint.host?.isEmpty == false, endpoint.user == nil,
+      endpoint.path(percentEncoded: true) == "/v1/audio/transcriptions",
+      (1...65535).contains(endpoint.port ?? 443),
       endpoint.password == nil, endpoint.query == nil, endpoint.fragment == nil,
       let token = try? read("token"), !token.isEmpty, !token.contains(where: { $0.isWhitespace }),
       let der = try? Data(contentsOf: home.appendingPathComponent("server.der")),
@@ -112,7 +124,8 @@ final class PinnedTLS: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   ) {
     let space = challenge.protectionSpace
     guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-      space.host == connection.endpoint.host, let trust = space.serverTrust,
+      space.host == connection.endpoint.host, space.port == (connection.endpoint.port ?? 443),
+      let trust = space.serverTrust,
       let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
       SecCertificateCopyData(leaf) as Data == connection.certificate,
       SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
@@ -188,14 +201,17 @@ enum Transcriber {
   // Previews stay in memory and yield immediately on a busy server. Only a
   // final request can retry or fall back to the offline recognizer.
   static func remote(
-    _ audio: Data, language: String, clean: Bool, accurate: Bool, preview: Bool = false
+    _ audio: Data, language: String, clean: Bool, accurate: Bool, preview: Bool = false,
+    expectedPair: String? = nil
   ) async throws -> ResultText {
     #if BUNDLED_SPEECH
     let text = try await PairedSpeech.run(
-      preview ? .preview : .final, audio: audio, language: language, clean: clean, accurate: accurate)
+      preview ? .preview : .final, audio: audio, language: language, clean: clean, accurate: accurate,
+      expectedPair: expectedPair)
     return try result(text, local: false)
     #else
     let connection = try Connection.load()
+    guard expectedPair == nil || expectedPair == connection.identifier else { throw DictationError.setup }
     let session = await SpeechSessions.shared.session(for: connection, preview: preview)
     let request = connection.request(
       audio, language: language, clean: clean, accurate: accurate)
@@ -217,12 +233,14 @@ enum Transcriber {
   }
 
   static func transcribe(
-    _ file: URL, recording: Data? = nil, language: String, clean: Bool, route: Route, accurate: Bool = false
+    _ file: URL, recording: Data? = nil, language: String, clean: Bool, route: Route,
+    accurate: Bool = false, expectedPair: String? = nil, expectedProvider: String? = nil
   ) async throws -> ResultText {
     #if LOGIOS_UNIFIED
     if route == .connected { throw DictationError.unreachable }
     if route == .dashboard {
-      guard let url = UserDefaults.standard.string(forKey: "speechProvider") else {
+      guard let url = UserDefaults.standard.string(forKey: "speechProvider"),
+        expectedProvider == nil || url == expectedProvider else {
         throw DictationError.setup
       }
       return try await Companion.bundled.transcribe(
@@ -233,7 +251,8 @@ enum Transcriber {
     if route.usesPair {
       do {
         return try await remote(
-          recording ?? Data(contentsOf: file), language: language, clean: clean, accurate: accurate)
+          recording ?? Data(contentsOf: file), language: language, clean: clean, accurate: accurate,
+          expectedPair: expectedPair)
       } catch {
         try Task.checkCancellation()
         let problem = error as? DictationError ?? .unreachable
@@ -275,6 +294,7 @@ enum Transcriber {
 
   static func result(_ raw: String, local: Bool) throws -> ResultText {
     let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.utf8.count <= 64_000 else { throw DictationError.tooLong }
     guard !text.isEmpty, !["[blank_audio]", "[silence]", "(silence)"].contains(text.lowercased())
     else {
       throw DictationError.empty

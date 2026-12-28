@@ -134,6 +134,19 @@ async fn fetch(a: &App, v: &V, offset: u32, sent: bool) -> Result<Vec<V>> {
 }
 async fn inbox(a: &App, v: &V, fresh: bool) -> Result<V> {
     let key = format!("imap:{}", hash(v.to_string()));
+    let pending = {
+        let mut requests = a.inbox_requests.lock().unwrap();
+        requests.retain(|_, request| request.strong_count() > 0);
+        let slot = requests.entry(key.clone()).or_default();
+        slot.upgrade().unwrap_or_else(|| {
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            *slot = Arc::downgrade(&lock);
+            lock
+        })
+    };
+    // Recheck the cache after the first caller finishes. Cancellation drops
+    // the guard, allowing the next caller to retry without a stuck entry.
+    let _fetch = pending.lock().await;
     if let Some((_, entry)) = a
         .cache
         .lock()
@@ -328,7 +341,7 @@ fn authorize(draft: &V, input: &V, der: &[u8]) -> Result<()> {
     VerifyingKey::from_public_key_der(der)?.verify(msg.as_bytes(), &sig)?;
     Ok(())
 }
-async fn signed(a: &App, id: &str, v: &V) -> Result<Response> {
+async fn signed(a: &App, id: &str, v: &V, compact: bool) -> Result<Response> {
     // Check and consume the revision in the same transaction, before opening SMTP.
     let (action, draft, smtp, text) = a.edit(|d| {
         let draft = &d["drafts"][id];
@@ -384,7 +397,7 @@ async fn signed(a: &App, id: &str, v: &V) -> Result<Response> {
         Ok((action, d["drafts"][id].clone(), smtp, text))
     })?;
     if action == "update" {
-        return reply(json!({"ok":true,"draft":draft}));
+        return reply(json!({"ok":true,"draft":if compact {phone::draft(&draft)} else {draft}}));
     }
     if action == "delete" {
         return ok();
@@ -458,6 +471,17 @@ async fn deliver(
     content::prune(a, &expired);
     ok()
 }
+pub fn draft_list(d: &V, compact: bool) -> Vec<V> {
+    vals(&d["drafts"])
+        .map(|draft| {
+            if compact {
+                phone::draft(draft)
+            } else {
+                draft.clone()
+            }
+        })
+        .collect()
+}
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     match (i.method.as_str(), p) {
@@ -473,7 +497,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             )
             .await?
         }
-        ("POST", ["mail", "compose"]) => compose(a, v),
+        ("POST", ["mail", "compose"]) => compose(a, v, false),
         ("POST", ["mail", "new"]) => new_draft(a, v),
         ("POST", ["mail", "label"]) => {
             let id = st(&v["id"]);
@@ -486,14 +510,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
         }
         ("POST", ["mail", "approve"]) => approve(a, i).await,
         ("POST", ["mail", "assistant"]) => assistant(a, v).await,
-        ("GET", ["drafts"]) => {
-            reply(json!({"drafts":vals(&a.data()["drafts"]).collect::<Vec<_>>()}))
-        }
+        ("GET", ["drafts"]) => reply(json!({"drafts":draft_list(&a.data(), i.phone_view())})),
         ("GET", ["drafts", id]) => {
             let d = a.data();
             let draft = &d["drafts"][*id];
             reply(if draft.is_object() {
-                json!({"state":"draft","draft":draft})
+                json!({"state":"draft","draft":if i.phone_view() { phone::draft(draft) } else { draft.clone() }})
             } else {
                 json!({"state":"gone"})
             })
@@ -508,17 +530,19 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                     return missing();
                 }
                 remove(&mut d["mailRules"], id);
+                remove(&mut d["access"], &format!("account-{id}"));
+                d["accessRevision"] = json!(uid());
                 d["accounts"] = V::Array(list);
                 d["inboxGroups"] = inbox_view::groups(d);
                 remove(&mut d["plugins"], "mail");
                 d["digest"] = V::Null;
                 Ok(previous)
             })?;
+            a.cache
+                .lock()
+                .await
+                .remove(&format!("imap:{}", hash(removed.to_string())));
             if removed["google"].is_string() {
-                a.cache
-                    .lock()
-                    .await
-                    .remove(&format!("imap:{}", hash(removed.to_string())));
                 let revoked = gmail::disconnect(a, &removed).await;
                 return reply(json!({"ok":true,"revoked":revoked}));
             }
@@ -554,7 +578,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
         ("POST", ["mail", "drafts", id, "write"]) => {
             let d = a.data();
             let mailbox = st(&d["drafts"][*id]["account"]);
-            if mailbox.is_empty() && !accounts(&d).is_empty() {
+            if mailbox.is_empty() {
                 return missing();
             }
             permitted(&d, mailbox, &["read", "draft"])?;
@@ -565,7 +589,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             );
             reply(json!({"draft":chat::mail_run(a,&d,&task).await?}))
         }
-        ("POST", ["mail", "drafts", id]) => signed(a, id, v).await,
+        ("POST", ["mail", "drafts", id]) => signed(a, id, v, i.phone_view()).await,
         ("GET", ["mail", id]) | ("POST", ["mail", id, "brief" | "write" | "draft"]) => {
             let d = a.data();
             let Some(m) = collect(a, &d).await.1.into_iter().find(|x| x["id"] == *id) else {
@@ -579,7 +603,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 Some("draft") => {
                     ensure!(!st(&v["body"]).trim().is_empty());
                     let draft = reply_draft(&m, st(&v["body"]), "app");
+                    let phone = i.phone_view();
                     a.edit(|d| {
+                        // Paired devices edit existing drafts via the signed, revision-checked route.
+                        if phone && !d["drafts"][*id].is_null() {
+                            return fail(409, "A reply already exists. Review it in Drafts.");
+                        }
                         if content::needs_mac(&d["drafts"][*id]) {
                             return fail(
                                 409,
@@ -589,7 +618,9 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                         d["drafts"][*id] = draft.clone();
                         Ok(())
                     })?;
-                    return reply(json!({"ok":true,"draft":draft}));
+                    return reply(
+                        json!({"ok":true,"draft":if phone {phone::draft(&draft)} else {draft}}),
+                    );
                 }
                 Some(action) => {
                     permitted(
@@ -648,6 +679,15 @@ fn account(d: &V, id: &str) -> Result<V> {
 }
 async fn workspace(a: &App, i: &Input) -> Result<Response> {
     let d = a.data();
+    if i.phone_view() {
+        // The native inbox selector needs no messages, SMTP settings, cached
+        // recipients, search cursors, or service probes.
+        let boxes = accounts(&d).iter().map(|acc| json!({
+            "id":account_id(acc), "user":acc["user"], "label":field(acc,"label",st(&acc["user"])),
+            "sending":acc["smtp"].is_object(),
+        })).collect::<Vec<_>>();
+        return reply(json!({"groups":inbox_view::groups(&d),"boxes":boxes}));
+    }
     if i.q("fresh") == "1" {
         a.cache
             .lock()
@@ -719,12 +759,15 @@ fn new_draft(a: &App, v: &V) -> Result<Response> {
         || st(&v["subject"]).len() > 998
         || st(&v["subject"]).contains(['\r', '\n'])
     {
-        return fail(422, "Choose an inbox, one email address and a plain text message.");
+        return fail(
+            422,
+            "Choose an inbox, one email address and a plain text message.",
+        );
     }
-    compose(a, v)
+    compose(a, v, true)
 }
 
-fn compose(a: &App, v: &V) -> Result<Response> {
+fn compose(a: &App, v: &V, compact: bool) -> Result<Response> {
     let [to, cc, bcc] = content::recipients(v)?;
     let subject = st(&v["subject"]);
     let (text, html) = content::format_body(v)?;
@@ -801,7 +844,7 @@ fn compose(a: &App, v: &V) -> Result<Response> {
         Ok((draft, old))
     })?;
     content::prune(a, &old);
-    reply(json!({"draft":draft}))
+    reply(json!({"draft":if compact {phone::draft(&draft)} else {draft}}))
 }
 
 // Approval covers every visible field, the exact revision and the action.

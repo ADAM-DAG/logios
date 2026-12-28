@@ -1,21 +1,28 @@
-import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, statSync, readFileSync, writeFileSync, renameSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { randomBytes } from "node:crypto";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import { createHmac, randomBytes } from "node:crypto";
+import { profileProtection } from "./profile.mjs";
 
-export const home =
+const configured =
   process.env.LOGIOS_HOME || join(homedir(), ".local/share/logios");
-if (
-  resolve(home) === process.cwd() ||
-  resolve(home).startsWith(process.cwd() + sep)
-) {
-  throw Error("Keep private data outside the repository");
+if (!isAbsolute(configured)) throw Error("Use an absolute profile directory");
+function outsideProject(path) {
+  if (path === process.cwd() || path.startsWith(process.cwd() + sep))
+    throw Error("Keep private data outside the repository");
+  return path;
 }
-mkdirSync(home, { recursive: true, mode: 0o700 });
+mkdirSync(outsideProject(resolve(configured)), { recursive: true, mode: 0o700 });
+export const home = outsideProject(realpathSync(configured));
+if ((statSync(home).mode & 0o077) !== 0)
+  throw Error("Use a private profile directory with permissions 700");
 export const randomKey = () => randomBytes(32).toString("hex");
+export function ticketProof(token) {
+  return createHmac("sha256", key()).update("ticket:" + token).digest("hex");
+}
 export function issueTicket() {
   const token = randomKey();
-  save("setup-ticket", { token, until: Date.now() + 60000 });
+  save("setup-ticket", { proof: ticketProof(token), until: Date.now() + 60000 });
   return token;
 }
 export function save(name, value) {
@@ -44,4 +51,10 @@ export const state = read("settings.json", {
   status: {},
   devices: [],
 });
-export const persist = () => save("settings.json", state);
+export const profile = profileProtection(home, read, save);
+const migrate = profile.unlock(state);
+export const persist = () => profile.saveSettings(state);
+export function migrateProfile() {
+  if (migrate) persist();
+  profile.migratePrivate("web-push.json");
+}

@@ -13,11 +13,11 @@ pub fn apple_ready(a: &App) -> bool {
 pub fn enabled(a: &App, d: &V) -> bool {
     (!arr(&d["devices"]).is_empty() && apple_ready(a))
         || a.disk
-            .read(FILE)
+            .read_private(FILE)
             .is_ok_and(|v| !arr(&v["browsers"]).is_empty())
 }
 fn store(a: &App) -> Result<V> {
-    let data = a.disk.read(FILE)?;
+    let data = a.disk.read_private(FILE)?;
     if data.is_object() {
         return Ok(data);
     }
@@ -27,17 +27,17 @@ fn store(a: &App) -> Result<V> {
         "privateKey": B64.encode(secret.to_bytes()),
     });
     let v = json!({"keys":keys,"browsers":[]});
-    a.disk.save(FILE, &v)?;
+    a.disk.save_private(FILE, &v)?;
     Ok(v)
 }
 fn delete(a: &App, id: &str) -> Result<()> {
-    let mut d = a.disk.read(FILE)?;
+    let mut d = a.disk.read_private(FILE)?;
     if !id.is_empty() && !d.is_null() {
         let old = arr(&d["browsers"]);
         let new = old.iter().filter(|x| x["id"] != id).collect::<Vec<_>>();
         if new.len() != old.len() {
             d["browsers"] = json!(new);
-            a.disk.save(FILE, &d)?
+            a.disk.save_private(FILE, &d)?
         }
     }
     Ok(())
@@ -127,6 +127,13 @@ pub fn valid_device(d: &V) -> Result<()> {
 }
 async fn apple(a: &App, device: &V, kind: &str, payload: V) -> Result<bool> {
     valid_device(device)?;
+    // Recheck at delivery, including an in-flight chat that outlives pairing.
+    // Old unscoped registrations must be refreshed by a signed-in app.
+    let pairing = st(&device["pairing"]);
+    if !equals(pairing, &sign(&a.disk.owner()?, "push:owner")) && !phone::active(&a.disk, pairing)?
+    {
+        return Ok(false);
+    }
     let config = a.disk.read("apns.json")?;
     let bundle = st(&config["bundle"]);
     let key = SigningKey::from_pkcs8_pem(&std::fs::read_to_string(a.disk.home.join("apns.p8"))?)?;
@@ -176,7 +183,7 @@ async fn alerts(a: &App, body: &str, route: &str) -> usize {
     .count()
 }
 pub async fn broadcast(a: &App, body: &str, route: &str) {
-    let data = a.disk.read(FILE).unwrap_or_default();
+    let data = a.disk.read_private(FILE).unwrap_or_default();
     let web = join_all(
         arr(&data["browsers"])
             .iter()
@@ -195,20 +202,39 @@ pub fn widgets(a: App) {
         .await;
     });
 }
-pub fn activity(a: App, dev: V, p: V) {
-    tokio::spawn(async move {
-        let done = p["done"] == true;
-        let t = now() / 1000;
-        let mut aps = json!({
-            "timestamp": t,
-            "event": if done{"end"}else{"update"},
-            "content-state": {"activity":(!done).then_some("Writing"),"preview":if done{cut(st(&p["text"]),160)}else{String::new()},"done":done,"failed":p["failed"],"stopped":p["stopped"]},
-        });
-        if done {
-            aps["dismissal-date"] = json!(t + 90)
-        }
-        let _ = apple(&a, &dev, "liveactivity", json!({"aps":aps})).await;
+// Push providers need progress and completion, never the prompt, reply, tool
+// output, mail content, or a device name. Keep that boundary in the type.
+fn activity_payload(done: bool, failed: bool, stopped: bool, t: i64) -> V {
+    let mut aps = json!({
+        "timestamp": t,
+        "event": if done{"end"}else{"update"},
+        "content-state": {"activity":(!done).then_some("Writing"),"preview":"","done":done,"failed":failed,"stopped":stopped},
     });
+    if done {
+        aps["dismissal-date"] = json!(t + 90)
+    }
+    json!({"aps":aps})
+}
+pub fn activity(a: App, dev: V, done: bool, failed: bool, stopped: bool) {
+    tokio::spawn(async move {
+        let _ = apple(
+            &a,
+            &dev,
+            "liveactivity",
+            activity_payload(done, failed, stopped, now() / 1000),
+        )
+        .await;
+    });
+}
+
+pub fn registration(a: &App, i: &Input) -> Result<V> {
+    let mut dev = json!({"token":i.data["token"], "env":i.data["env"]});
+    if i.mobile {
+        dev["pairing"] = json!(cookie(&i.h, "logios"));
+    } else {
+        dev["pairing"] = json!(sign(&a.disk.owner()?, "push:owner"));
+    }
+    Ok(dev)
 }
 pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
@@ -240,7 +266,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 "id": id,
                 "subscription": {"endpoint":url.as_str(),"keys":{"auth":s["keys"]["auth"],"p256dh":s["keys"]["p256dh"]}},
             }));
-            a.disk.save(FILE, &d)?;
+            a.disk.save_private(FILE, &d)?;
             let mut r = ok()?;
             set_cookie(&mut r, a, COOKIE, &id, 31536000)?;
             Ok(r)
@@ -268,7 +294,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             a.edit(|d| {
                 let mut list = arr(&d[k]).to_vec();
                 list.retain(|dev| dev["token"] != v["token"]);
-                list.push(json!({"token":v["token"],"env":v["env"]}));
+                list.push(registration(a, i)?);
                 d[k] = json!(&list[list.len().saturating_sub(10)..]);
                 Ok(())
             })?;

@@ -4,7 +4,7 @@
 
 ## Try it
 
-**Combined Mac app, Beta 46** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Open the DMG, drag Logios into Applications and eject the disk. You can also copy the app from the combined ZIP. Open **Applications → Logios**. Press **⌘,** to open **Dictation**. Edit the shortcut and choose **Test Fn** to verify a press and release without recording. Choose **Test dictation** to check your chosen engine or **Test dashboard** to check the dashboard separately. Choose **Use for Mac dictation…** to route your shortcut to a running Whisper server. Choose where to run new services, then connect [an AI assistant](dictation/mac/Unified/Guide.md#set-up-with-ai) or choose **Set up manually**. The assistant prepares a plan from your selected tools. Logios checks the plan and runs approved Docker installations. You handle sign-ins privately. Reopen setup from the menu bar icon → **Set Up Logios…**. See the [Mac guide](dictation/mac/Unified/Guide.md) for Tailscale, the per-machine Docker steps, multiple inboxes, recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
+**Combined Mac app** — On Apple silicon with macOS 27 or later, quit any older dashboard, Logios Dictation and Typo Bouncer. Open the DMG, drag Logios into Applications and eject the disk. You can also copy the app from the combined ZIP. Open **Applications → Logios**. Press **⌘,** to open **Dictation**. Edit the shortcut and choose **Test Fn** to verify a press and release without recording. New installations copy text on this Mac for manual paste. Only enable **Paste automatically** if you want to grant [Accessibility](SECURITY.md#what-can-use-the-mac). Choose **Test dictation** to check your chosen engine or **Test dashboard** to check the dashboard separately. Choose **Use for Mac dictation…** to route your shortcut to a running Whisper server. Choose where to run new services, then connect [an AI assistant](dictation/mac/Unified/Guide.md#set-up-with-ai) or choose **Set up manually**. The assistant prepares a plan from your selected tools. Logios checks the plan and runs approved Docker installations. You handle sign-ins privately. Reopen setup from the menu bar icon → **Set Up Logios…**. See the [Mac guide](dictation/mac/Unified/Guide.md) for Tailscale, the per-machine Docker steps, multiple inboxes, recording, proofreading and adding plugins. The shared dashboard profile contains saved settings and pinned notes. The combined app uses a private loopback port and clears its local chat cache when you quit.
 
 **Try setup from chat** — Open **Ask → Set up Logios with AI** on the Mac or the updated server. Try “Set up Gmail for summaries and track my GitHub pull requests”. Choose **Create setup plan**, then open each step to review and save it. Enter passwords only in the connection forms. Outgoing mail and AI summaries each require a separate choice.
 
@@ -18,7 +18,7 @@
 
 This build updates the bundled SQLite dependency for [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). The local Rust audit still reports maintenance warnings for chrono, chrono-tz, pin-utils, rustybuzz and ttf-parser. Test real providers with non-sensitive data first.
 
-**Rust dashboard preview** — Extract the ZIP for your processor into a private folder. The dashboard can start offline without a JavaScript runtime or package manager. The Apple silicon build has been run locally. Both Linux builds need runtime testing.
+**Rust dashboard preview** — Extract the ZIP for your processor into a private folder. The dashboard can start offline without a JavaScript runtime or package manager. The Apple silicon build ran locally. The Linux x86-64 server ran in isolated containers. The standalone Linux packages still need end-to-end testing.
 
 - **Mac** — Double-click **Start Logios.command** to open Home.
 - **Linux** — Run `sh start.sh` in the extracted Logios folder. Open the private terminal link on the same computer within one minute. Run the command again for a fresh link.
@@ -35,13 +35,13 @@ Pin a note, stop with Control-C and reopen to check that the note is still there
 
 | Target | Checked | Still to check |
 | --- | --- | --- |
-| Combined Mac app | Ad hoc ZIP and disk image, isolated WebKit sign-in, Mac Settings, shortcut registration and conflicts, window re-entry, Apple Intelligence sample, mock speech and editing providers | Installed Finder and Spotlight launch, live microphone, physical Fn and shortcuts, selection and paste in real apps, a real server |
+| Combined Mac app | Isolated native sign-in, Mac settings, shortcut registration and conflicts, window re-entry, Apple Intelligence sample, mock speech and editing providers | Installed Finder and Spotlight launch, live microphone, physical Fn and shortcuts, selection and paste in real apps, a real server |
 | Rust dashboard on Apple silicon | Chrome sign-in, offline restart, sign-out, rendering, saved notes, installer handoff, connector settings and phone-width layouts | Finder launch on a second Mac and real providers |
-| Rust dashboard on Linux | Cross-compiled standalone x86-64 and ARM64 executables | Native launch, terminal sign-in, memory and persistence on each architecture |
-| Rust Docker stack | Installer unit tests and transfer manifest | Image build, fresh installation, backup and recovery |
+| Rust dashboard on Linux | Native x86-64 release build and server tests, cross-compiled ARM64 executable | ARM64 launch, standalone ZIP sign-in, memory and persistence on each architecture |
+| Rust Docker stack | Installer tests, transfer manifest, Compose configuration, x86-64 dashboard and speech images running offline with read-only filesystems | Fresh installation, live providers, backup and recovery |
 | Windows and WSL2 | Untested | Installation and day-to-day use |
-| iPhone dashboard and widget | Simulator builds and the app’s first connection screen | Pairing, alerts and widget updates on a signed physical device |
-| Dictation clients | Mac build and local checks, Flutter tests, Android debug build and iOS simulator build | Recording and transcription with your microphone and paired service |
+| iPhone dashboard and widget | Unsigned release and simulator builds, local mailbox and chat fixtures, Swift decoding of Rust responses | Pairing, alerts and widget updates on a signed physical device |
+| Dictation clients | Mac build and local checks, Flutter tests, Android debug build and unsigned iOS build, six audio formats and offline CPU inference with generated samples | Recording and transcription with your microphone and paired service |
 
 The mail tests use two local TLS inboxes and a local outgoing mail service. They check signed replies, threading and rejection of repeat sends. Chat and photo tests use simulated providers. Browser registration uses synthetic keys. Live delivery has not been verified. Verify delivery to an inbox and device you control before depending on alerts or replies.
 

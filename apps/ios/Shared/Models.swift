@@ -113,7 +113,7 @@ struct MailDraft: Codable, Hashable, Identifiable, Sendable {
 
     var hasFiles: Bool { attachments == true || files?.isEmpty == false }
     var needsMac: Bool {
-        hasFiles || formatting != nil || to.contains(",") ||
+        hasFiles || formatting != nil || to.wholeMatch(of: /[^\s,;<>@]+@[^\s,;<>@]+/) == nil ||
             cc?.addresses.isEmpty == false || bcc?.addresses.isEmpty == false
     }
     var url: String?
@@ -399,4 +399,72 @@ struct MailDetail: Codable, Sendable {
     var summary: String?
     var brief: [String]?
     var draft: String?
+}
+
+// MARK: - Home Screen widgets
+
+/// The board's list of Hermes widgets.
+struct HermesWidgetList: Codable, Sendable {
+    /// One atomic record prevents partially refreshed light and dark pictures from mixing.
+    struct Pictures: Codable, Sendable {
+        let id: String
+        let version: String
+        let dark: Data
+        let light: Data
+    }
+
+    struct Item: Codable, Sendable {
+        var id: String
+        var title: String
+        var version: String?
+        var ready: Bool?
+
+        func pictureFile(in directory: URL, size: String) -> URL {
+            let safe = String(id.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+            return directory.appending(path: "\(safe)-\(size).plist")
+        }
+
+        func cachedImages(in directory: URL, size: String) -> Pictures? {
+            guard ready != false, let version,
+                  let data = try? Data(contentsOf: pictureFile(in: directory, size: size)),
+                  let pair = try? PropertyListDecoder().decode(Pictures.self, from: data),
+                  pair.id == id, pair.version == version else { return nil }
+            return pair
+        }
+    }
+    struct Background: Codable, Sendable {
+        var dark: String
+        var light: String
+    }
+    var widgets: [Item]
+    var background: Background?
+
+    /// Keep a request started before a confirmed deletion from restoring the old list.
+    struct Cache: Sendable {
+        let file: URL
+        private let original: Data?
+
+        init(file: URL) {
+            self.file = file
+            original = try? Data(contentsOf: file)
+        }
+
+        var list: HermesWidgetList? {
+            original.flatMap { try? JSONDecoder().decode(HermesWidgetList.self, from: $0) }
+        }
+
+        func matches(_ other: Self) -> Bool { original == other.original }
+
+        func removing(_ id: String) throws -> Data {
+            // Even an empty list supersedes a first fetch still in flight.
+            var list = list ?? HermesWidgetList(widgets: [])
+            list.widgets.removeAll { $0.id == id }
+            return try JSONEncoder().encode(list)
+        }
+    }
+
+    func selected(_ id: String?) -> Item? {
+        guard let id else { return widgets.first }
+        return widgets.first { $0.id == id }
+    }
 }

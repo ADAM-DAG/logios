@@ -82,12 +82,14 @@ export function modelOptions(services) {
 
 // Never retry a private request with a different provider.
 export async function resolveModel(task, override) {
-  const choice = override || state.routes?.[task];
+  const configured = state.routes?.[task];
+  if (task === "vision" && override && override !== configured) throw Error("Photo destination changed");
+  const choice = override || configured;
   if (choice === "off") throw Error("Choose a model in AI defaults.");
   const connected = providers.map((id) => config(id));
   if (choice && !provider(choice)) throw Error("Unknown model");
   const services = choice ? [await inspect(provider(choice))] : await catalog();
-  if (providers.some((id, i) => config(id) !== connected[i]))
+  if (state.routes?.[task] !== configured || providers.some((id, i) => config(id) !== connected[i]))
     throw Error("Connection changed");
   const { models, routes } = modelOptions(services);
   const selected = choice || routes[task];
@@ -99,9 +101,15 @@ export async function resolveModel(task, override) {
 
 let pulling = false;
 export function attachModels(app) {
-  app.get("/api/chat/models", async (c) =>
-    c.json(modelOptions(await catalog())),
-  );
+  app.get("/api/chat/models", async (c) => {
+    const options = modelOptions(await catalog());
+    if (c.req.query("view") !== "phone") return c.json(options);
+    const { provider, current, efforts, routes, models } = options;
+    return c.json({
+      provider, current, efforts, routes: { vision: routes.vision },
+      models: models.map(({ id, label }) => ({ id, label })),
+    });
+  });
   app.put("/api/models", async (c) => {
     const input = await c.req.json();
     const available = (await catalog()).flatMap(options);

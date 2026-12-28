@@ -12,6 +12,8 @@ import {
 } from "react";
 import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
+import { photoData } from "@/lib/photo";
+import { speechForm } from "@/lib/speech";
 import { useStore } from "@/lib/store";
 import { setupWithAI } from "@/lib/services";
 import { inboxPrompts, livePrompts, prompts } from "./bus";
@@ -58,23 +60,54 @@ export const Composer = forwardRef<
   const commands = live ? LIVE_COMMANDS : COMMANDS;
   const photo = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState("");
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const photoAttempt = useRef(0);
+  const transcription = useRef<AbortController | null>(null);
   const fresh = useStore((s) => !s.chat.length);
   const missingModel = image ? !photoModel : needsModel;
   const audio = useRef<HTMLInputElement>(null);
   const [converting, setConverting] = useState(false);
+  // A new conversation unmounts this composer. Ignore work still finishing for the old one.
+  useLayoutEffect(() => () => {
+    photoAttempt.current++;
+    transcription.current?.abort();
+  }, []);
+
+  async function attach(file: File) {
+    const attempt = ++photoAttempt.current;
+    setReadingPhoto(true);
+    try {
+      const prepared = await photoData(file);
+      if (attempt === photoAttempt.current) setImage(prepared);
+    } catch (error) {
+      if (attempt === photoAttempt.current) {
+        useStore.getState().toast(error instanceof Error && !(error instanceof DOMException)
+          ? error.message : "Couldn’t load the photo. Choose it again.");
+      }
+    } finally {
+      if (attempt === photoAttempt.current) setReadingPhoto(false);
+    }
+  }
+
   async function transcribe(file: File) {
-    const data = new FormData();
-    data.append("file", file);
+    transcription.current?.abort();
+    const controller = new AbortController();
+    transcription.current = controller;
     setConverting(true);
     try {
-      const r = await fetch("/api/transcribe", { method: "POST", body: data });
+      const r = await fetch("/api/transcribe", {
+        method: "POST", body: speechForm(file), signal: controller.signal,
+      });
       const result = await r.json();
-      if (!r.ok) throw Error(result.error);
-      setValue((v) => [v, result.text].filter(Boolean).join(" "));
+      if (!r.ok || typeof result.text !== "string") throw Error(result.error || "Couldn’t transcribe this recording.");
+      if (!controller.signal.aborted) setValue((v) => [v, result.text].filter(Boolean).join(" "));
     } catch (e) {
-      useStore.getState().toast((e as Error).message);
+      if (!controller.signal.aborted) useStore.getState().toast((e as Error).message);
     } finally {
-      setConverting(false);
+      if (!controller.signal.aborted) {
+        transcription.current = null;
+        setConverting(false);
+      }
     }
   }
   const [value, setValue] = useState("");
@@ -128,6 +161,7 @@ export const Composer = forwardRef<
       goal: text.trim().replace(/^\/setup(?:\s+|$)/i, ""),
     });
   const send = (text = value) => {
+    if (readingPhoto || converting) return;
     if (live && connected && !image && /^\/setup(?:\s|$)/i.test(text.trim())) {
       setup(text);
       return;
@@ -189,7 +223,7 @@ export const Composer = forwardRef<
     if (e.key === "ArrowUp" && value === "") {
       const chat = useStore.getState().chat;
       const last = [...chat].reverse().find((m) => m.role === "me");
-      const text = last?.parts.find((p) => p.type === "text");
+      const text = last?.request?.kind === "text" && last.parts.find((p) => p.type === "text");
       if (text && text.type === "text") {
         e.preventDefault();
         setValue(text.text);
@@ -198,11 +232,11 @@ export const Composer = forwardRef<
     }
   };
 
-  const empty = offline || missingModel || (!image && value.trim() === "");
+  const empty = readingPhoto || converting || offline || missingModel || (!image && value.trim() === "");
 
   return (
     <div className="relative px-3 pb-3 pt-2 max-sm:pb-2">
-      {live && connected && !image && (fresh || /setup|install|connect/i.test(value)) && (
+      {live && connected && !image && !readingPhoto && !converting && (fresh || /setup|install|connect/i.test(value)) && (
         <button type="button" className="mb-2 rounded-lg bg-card border border-line px-3 py-1.5 text-sm text-t1 hover:bg-card-hover" onClick={() => setup(value)}>
           {value.trim() ? "Use this for setup" : "Set up Logios with AI"}
         </button>
@@ -282,30 +316,19 @@ export const Composer = forwardRef<
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
-            if (!file) return;
-            if (
-              file.size > 4400000 ||
-              !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-            ) {
-              useStore
-                .getState()
-                .toast("Choose a JPEG, PNG or WebP under 4.4 MB.");
-              return;
-            }
-            const reader = new FileReader();
-            reader.onload = () => setImage(String(reader.result));
-            reader.readAsDataURL(file);
+            if (file) void attach(file);
           }}
         />
         {connected && (
           <button
             type="button"
             className="p-1 text-t2"
+            disabled={readingPhoto}
             aria-label={image ? "Remove photo" : "Attach photo"}
             title={image ? "Remove photo" : "Attach photo"}
             onClick={() => (image ? setImage("") : photo.current?.click())}
           >
-            {image ? (
+            {readingPhoto ? <Loader size={16} className="animate-spin" /> : image ? (
               <span className="relative block">
                 <img
                   alt=""

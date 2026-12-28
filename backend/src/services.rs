@@ -17,7 +17,12 @@ pub static CATALOG: LazyLock<V> = LazyLock::new(|| {
         ),
         ("n8n", "n8n", "Workflow automation", "/healthz"),
         ("speech", "Dictation", "Speech to text", "/health"),
-        ("mail", "Mail", "Connect Gmail, Hostinger Mail or other IMAP inboxes", ""),
+        (
+            "mail",
+            "Mail",
+            "Connect Gmail, Hostinger Mail or other IMAP inboxes",
+            "",
+        ),
     ] {
         m[id] = json!({"name":name,"detail":detail,"path":path});
     }
@@ -278,15 +283,7 @@ pub async fn inspect(a: &App, d: &V, id: &str, s: &V, fresh: bool) -> V {
             .unwrap_or(json!({}));
     }
     if id == "mail" {
-        let (boxes, _) = mail::collect(a, d).await;
-        let n = boxes.iter().filter(|b| b["online"] == true).count();
-        if !boxes.is_empty() {
-            info["status"] = json!(if n == 0 { "down" } else { "up" });
-            info["detail"] = json!(format!("{n} of {} inboxes online", boxes.len()));
-            info["partial"] = json!(n > 0 && n < boxes.len());
-        }
-        info["mailboxes"] = json!(boxes);
-        return info;
+        return mail_info(mail::collect(a, d).await.0);
     }
     if !s.is_object() {
         return info;
@@ -355,7 +352,26 @@ pub async fn inspect(a: &App, d: &V, id: &str, s: &V, fresh: bool) -> V {
     }
     info
 }
+fn mail_info(boxes: Vec<V>) -> V {
+    let entry = &CATALOG["mail"];
+    let mut info = json!({"id":"mail","name":entry["name"],"detail":entry["detail"],"managed":false,"status":"unknown"});
+    let n = boxes.iter().filter(|b| b["online"] == true).count();
+    if !boxes.is_empty() {
+        info["status"] = json!(if n == 0 { "down" } else { "up" });
+        info["detail"] = json!(format!("{n} of {} inboxes online", boxes.len()));
+        info["partial"] = json!(n > 0 && n < boxes.len());
+    }
+    info["mailboxes"] = json!(boxes);
+    info
+}
+
 pub async fn all(a: &App, d: &V, fresh: bool) -> Vec<V> {
+    with_inbox(a, d, fresh).await.0
+}
+
+// Every snapshot needs both the connection state and the list. Collect them
+// together so they describe the same page, even across a cache expiry.
+pub async fn with_inbox(a: &App, d: &V, fresh: bool) -> (Vec<V>, Vec<V>) {
     let ids = CATALOG.as_object().unwrap().keys().chain(
         d["plugins"]
             .as_object()
@@ -363,7 +379,19 @@ pub async fn all(a: &App, d: &V, fresh: bool) -> Vec<V> {
             .keys()
             .filter(|k| custom(k)),
     );
-    join_all(ids.map(|id| async move { inspect(a, d, id, &config(d, id), fresh).await })).await
+    let checks = join_all(
+        ids.filter(|id| id.as_str() != "mail")
+            .map(|id| async move { inspect(a, d, id, &config(d, id), fresh).await }),
+    );
+    let (mut services, (boxes, rows)) = tokio::join!(checks, mail::collect(a, d));
+    let index = CATALOG
+        .as_object()
+        .unwrap()
+        .keys()
+        .position(|k| k == "mail")
+        .unwrap();
+    services.insert(index, mail_info(boxes));
+    (services, rows)
 }
 pub fn public(s: &V) -> V {
     let mut v = s.clone();
@@ -377,6 +405,12 @@ fn validate(id: &str, v: &V) -> Result<V> {
         return cards::validate(id, v);
     }
     let secret = st(&v["secret"]);
+    if secret.len() > 8192
+        || secret.chars().any(char::is_control)
+        || (!secret.is_empty() && st(&v["url"]).contains(secret))
+    {
+        return fail(422, "Enter a valid API key separately from the URL.");
+    }
     if id == "n8n" && v["url"].is_null() && managed(id).is_object() {
         if secret.trim().is_empty() {
             return fail(422, "Enter the API key from your n8n editor.");

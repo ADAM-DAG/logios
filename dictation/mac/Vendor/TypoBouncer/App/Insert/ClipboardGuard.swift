@@ -17,7 +17,7 @@ final class ClipboardGuard {
     private let maximumBytes: Int
     private let ownershipType = NSPasteboard.PasteboardType("com.itsadamdag.TypoBouncer.temporary")
 
-    init(pasteboard: NSPasteboard = .general, maximumBytes: Int = 256 * 1_024 * 1_024) {
+    init(pasteboard: NSPasteboard = .general, maximumBytes: Int = 8 * 1_024 * 1_024) {
         self.pasteboard = pasteboard
         self.maximumBytes = maximumBytes
     }
@@ -25,7 +25,16 @@ final class ClipboardGuard {
     func snapshot() throws -> Snapshot {
         let count = pasteboard.changeCount
         var total = 0
-        let items = try (pasteboard.pasteboardItems ?? []).map { item in
+        let sources = pasteboard.pasteboardItems ?? []
+        guard !sources.isEmpty || (pasteboard.types ?? []).isEmpty,
+              sources.count <= 32, sources.allSatisfy({ item in
+            item.types.count <= 32 && item.types.allSatisfy { type in
+                let name = type.rawValue.lowercased()
+                return !name.contains("concealed") && !name.contains("promis")
+                    && !name.contains("transient") && !name.contains("password")
+            }
+        }) else { throw AppFailure.clipboardUnavailable }
+        let items = try sources.map { item in
             let saved = try item.types.map { type -> (NSPasteboard.PasteboardType, Data) in
                 guard let data = item.data(forType: type) else { throw AppFailure.clipboardUnavailable }
                 guard data.count <= maximumBytes - total else { throw AppFailure.clipboardTooLarge }
@@ -47,7 +56,7 @@ final class ClipboardGuard {
         item.setString(token, forType: ownershipType)
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        pasteboard.clearContents()
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         guard pasteboard.writeObjects([item]) else {
             // Nothing was committed by us; only restore if the clipboard is still empty.
             if pasteboard.pasteboardItems?.isEmpty != false { restore(snapshot) }
@@ -73,7 +82,7 @@ final class ClipboardGuard {
             for (type, data) in saved.data { item.setData(data, forType: type) }
             return item
         }
-        pasteboard.clearContents()
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         if !items.isEmpty { pasteboard.writeObjects(items) }
     }
 }

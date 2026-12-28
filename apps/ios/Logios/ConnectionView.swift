@@ -5,7 +5,7 @@ import VisionKit
 struct ConnectionView: View {
     var onConnected: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @Environment(AppStore.self) private var store
+    @EnvironmentObject private var delegate: AppDelegate
     @State private var address = Shared.defaults.string(forKey: "server") ?? ""
     @State private var key = ""
     @State private var message = ""
@@ -116,9 +116,10 @@ struct ConnectionView: View {
                     try await Pairing.connect(address.trimmingCharacters(in: .whitespacesAndNewlines),
                                               key.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
+                delegate.connected()
                 Push.registerIfAllowed()
                 if let onConnected { onConnected() }
-                else { await store.refresh(); dismiss() }
+                else { dismiss() }
             } catch {
                 message = (error as? Pairing.ConnectionError)?.reason
                     ?? "Couldn’t reach Logios. Check that Tailscale is connected and try again."

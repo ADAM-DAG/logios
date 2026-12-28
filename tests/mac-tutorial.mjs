@@ -938,7 +938,7 @@ try {
   await page.reload();
   await page.getByLabel("Quick note text").waitFor();
   assert.equal(await page.locator(".welcome-mark").count(), 0);
-  await page.getByLabel("Services", { exact: true }).click();
+  await click("Services");
   await click("Setup planner");
   await heading("Welcome to Logios");
   if (await button("This Mac").isVisible()) await click("This Mac");
@@ -974,7 +974,8 @@ try {
       .getByLabel("Server URL")
       .fill("http://127.0.0.1:" + provider.address().port);
     await click("Test and save");
-    await click("Two inboxes with AI summaries");
+    await page.getByLabel("Setup model").selectOption("local:sample");
+    await page.getByLabel("What should I set up?").fill("Two inboxes with AI summaries");
     await shot("goal");
     assert.equal(calls.length, 0);
     await click("Create setup plan");

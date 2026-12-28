@@ -48,6 +48,9 @@ struct ChatDraftCard: View {
             if let d = store.draft(id) {
                 if let exit = store.leavingDrafts[id] {
                     leaving(d, exit)
+                } else if store.conflictingEdit(d) != nil {
+                    Button("Review changed draft · " + d.shownSubject) { store.composing = .draft(d.id) }
+                        .padding(16)
                 } else if d.needsMac {
                     Button("Review on Mac · " + d.shownSubject) { store.composing = .draft(d.id) }
                         .padding(16)
@@ -98,12 +101,12 @@ struct ChatDraftCard: View {
                 .padding(.bottom, 12)
             Hairline()
             ZStack(alignment: .topLeading) {
-                TextField("Write the mail", text: Binding(get: { store.draftText(d) }, set: { store.editDraft(d.id, $0) }), axis: .vertical)
+                TextField("Write the mail", text: Binding(get: { store.draftText(d) }, set: { store.editDraft(d, $0) }), axis: .vertical)
                     .font(.body)
                     .lineSpacing(4)
                     .foregroundStyle(Palette.t1)
                     .focused($editing)
-                    .disabled(revising)
+                    .disabled(revising || store.savingDraft == d.id)
                     .opacity(revising ? 0.35 : 1)
                 if revising {
                     HStack(spacing: 8) {
@@ -125,7 +128,8 @@ struct ChatDraftCard: View {
     }
 
     private func header(_ d: MailDraft) -> some View {
-        HStack(spacing: 8) {
+        let reviewed = store.review(d)
+        return HStack(spacing: 8) {
             if d.byHermes {
                 LogiosMark(size: 13, color: Palette.t2)
             } else {
@@ -150,7 +154,7 @@ struct ChatDraftCard: View {
                 }
                 Button("Delete draft", systemImage: "trash", role: .destructive) {
                     editing = false
-                    store.deleteDraft(d.id)
+                    Task { await store.act(on: reviewed, .delete) }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -180,26 +184,28 @@ struct ChatDraftCard: View {
     }
 
     private func footer(_ d: MailDraft, edited: Bool, revising: Bool) -> some View {
-        let empty = store.draftText(d).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let reviewed = store.review(d)
+        let empty = reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(spacing: 10) {
             if edited && !revising {
-                LButton(kind: .ghost, action: { store.discardDraftEdits(d.id); editing = false }) {
+                LButton(kind: .ghost, action: { store.discardDraftEdits(reviewed); editing = false }) {
                     Text("Undo changes")
                 }
                 .transition(.opacity)
             }
             Spacer(minLength: 0)
             if edited && !revising {
-                LButton(kind: .soft, action: { editing = false; Task { await store.saveDraftEdits(d.id) } }) {
+                LButton(kind: .soft, action: { editing = false; Task { await store.saveDraftEdits(reviewed) } }) {
                     Text("Save")
                 }
                 .transition(.opacity)
             }
-            LButton(kind: .solid, disabled: empty || revising, action: { editing = false; store.sendDraft(d.id) }) {
+            LButton(kind: .solid, disabled: empty || revising, action: { editing = false; Task { await store.act(on: reviewed, .send) } }) {
                 Image(systemName: "arrow.up").fontWeight(.bold)
                 Text("Send")
             }
         }
+        .disabled(store.savingDraft == d.id)
     }
 
     // MARK: Leaving, done, loading

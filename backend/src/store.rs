@@ -108,17 +108,20 @@ impl Store {
     }
     pub fn ticket(&self) -> Result<String> {
         let _l = self.lock("auth.lock")?;
-        self.owner()?;
+        let owner = self.owner()?;
         let token = random();
-        self.save("setup-ticket", &json!({"token":token,"until":now()+60_000}))?;
+        let proof = sign(&owner, &format!("ticket:{token}"));
+        self.save("setup-ticket", &json!({"proof":proof,"until":now()+60_000}))?;
         Ok(token)
     }
     pub fn login(&self, input: &V) -> Result<String> {
         let _l = self.lock("auth.lock")?;
         let key = self.owner()?;
         let t = self.read("setup-ticket")?;
+        let ticket = st(&input["ticket"]);
         if t["until"].as_i64().unwrap_or_default() > now()
-            && equals(st(&input["ticket"]), st(&t["token"]))
+            && hex_id(ticket, 64)
+            && equals(&sign(&key, &format!("ticket:{ticket}")), st(&t["proof"]))
         {
             self.save("setup-ticket", &V::Null)?
         } else if input.get("macMailKey").is_some() || !equals(st(&input["key"]), &key) {
@@ -129,21 +132,41 @@ impl Store {
         let tag = format!("{expiry}.{}", random());
         Ok(format!("{tag}.{}", sign(&key, &format!("web:{tag}"))))
     }
+    fn web_expiry(key: &str, token: &str) -> Option<i64> {
+        let (tag, signature) = token.rsplit_once('.')?;
+        let expiry = tag.split('.').next()?.parse::<i64>().ok()?;
+        (expiry > now() && equals(signature, &sign(key, &format!("web:{tag}")))).then_some(expiry)
+    }
     pub fn authorized(&self, h: &HeaderMap) -> Result<bool> {
         let key = self.owner()?;
+        let token = cookie(h, "logios");
         if equals(header(h, "authorization"), &format!("Bearer {key}")) {
-            return Ok(true);
+            // Never let a bearer request select an arbitrary browser/phone job.
+            return Ok(token.is_empty());
         }
-        let Some((t, s)) = cookie(h, "logios").rsplit_once('.') else {
-            return Ok(false);
+        Ok(Self::web_expiry(&key, token).is_some()
+            && self
+                .read("revoked-sessions.json")?
+                .get(hash(token))
+                .is_none())
+    }
+    pub fn logout(&self, token: &str) -> Result<()> {
+        if token.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.lock("auth.lock")?;
+        let Some(expiry) = Self::web_expiry(&self.owner()?, token) else {
+            return Ok(());
         };
-        Ok(t.split('.')
-            .next()
-            .unwrap_or_default()
-            .parse::<i64>()
-            .unwrap_or_default()
-            > now()
-            && equals(s, &sign(&key, &format!("web:{t}"))))
+        // Keep only the digest of this login until it would have expired.
+        let mut revoked = self.read("revoked-sessions.json")?;
+        revoked[hash(token)] = json!(expiry);
+        let t = now();
+        revoked
+            .as_object_mut()
+            .context("Invalid sessions")?
+            .retain(|_, expiry| expiry.as_i64().unwrap_or_default() > t);
+        self.save("revoked-sessions.json", &revoked)
     }
     pub fn cli(&self, cmd: &str) -> Result<()> {
         match cmd {

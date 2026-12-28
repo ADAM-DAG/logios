@@ -58,6 +58,9 @@ try {
   await page.route("**/api/transcribe", (route) => {
     tests++;
     assert.match(route.request().headers()["content-type"], /multipart/);
+    const upload = route.request().postDataBuffer().toString();
+    assert.match(upload, /filename="speech\.wav"/);
+    assert(!upload.includes("demo.wav"));
     return route.fulfill({ json: { text: "Hello from the test clip." } });
   });
   const ticket = execFileSync(binary, ["ticket"], {

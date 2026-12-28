@@ -15,6 +15,7 @@ struct MailComposer: View {
 
     @State private var instruction = ""
     @State private var confirmClose = false
+    @State private var confirmDiscard = false
     @State private var working = false
     /// The conversation's messages when the app's lists don't have it (an older or handled one).
     @State private var fetched: [MailMessage]?
@@ -43,6 +44,8 @@ struct MailComposer: View {
         if let draft { return store.draftText(draft) }
         return mail?.draft ?? ""
     }
+
+    private var conflict: DraftReview? { draft.flatMap(store.conflictingEdit) }
 
     private var hermesBusy: Bool {
         if let draft { return store.revisingDrafts.contains(draft.id) }
@@ -93,7 +96,25 @@ struct MailComposer: View {
                 }
                 field("Subject:", draft?.shownSubject ?? Self.reSubject(mail?.subject ?? ""), clip: draft?.hasFiles == true)
                 Hairline()
-                if draft?.needsMac == true {
+                if let conflict {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("This draft changed elsewhere.", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.warn)
+                        Text("Latest draft").font(.footnote.weight(.semibold)).foregroundStyle(Palette.t2)
+                        Text(text).textSelection(.enabled)
+                        Hairline()
+                        Text("Your edits for \(conflict.draft.to)").font(.footnote.weight(.semibold)).foregroundStyle(Palette.t2)
+                        Text(conflict.text).textSelection(.enabled)
+                        Text("Copy anything you want to keep before discarding your earlier edits.")
+                            .font(.footnote).foregroundStyle(Palette.t2)
+                        Button("Discard earlier edits", role: .destructive) { confirmDiscard = true }
+                            .confirmationDialog("Discard your earlier edits?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                                Button("Discard edits", role: .destructive) { store.discardDraftEdits(conflict) }
+                            }
+                    }
+                    .padding(16)
+                } else if draft?.needsMac == true {
                     Text("Review and send this draft on your Mac.")
                         .font(.footnote).foregroundStyle(Palette.t2).padding(16)
                     Text(text).textSelection(.enabled).padding(.horizontal, 16)
@@ -111,13 +132,13 @@ struct MailComposer: View {
         .navigationTitle(draft?.kind == .new ? "New Message" : "Reply")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if draft?.needsMac != true { hermes } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if draft?.needsMac != true && conflict == nil { hermes } }
         .animation(Motion.smooth, value: hermesBusy)
         .task {
             if let m = mail {
                 await store.loadMail(m.id)
             } else if let d = draft, d.kind == .reply, let conversation = d.conversation {
-                fetched = try? await API.mail(conversation).messages
+                fetched = try? await store.api.mail(conversation).messages
             }
         }
         .onAppear {
@@ -152,7 +173,7 @@ struct MailComposer: View {
 
     private func setText(_ value: String) {
         if let draft {
-            store.editDraft(draft.id, value)
+            store.editDraft(draft, value)
         } else if let mail {
             store.updateDraft(mail.id, value)
         }
@@ -175,9 +196,11 @@ struct MailComposer: View {
                 Button(draft == nil ? "Delete draft" : "Discard changes", role: .destructive) { discard() }
             }
         }
-        if draft?.needsMac != true {
+        if draft?.needsMac != true && conflict == nil {
+            let reviewed = draft.map(store.review)
+            let reply = mail
             ToolbarItem(placement: .confirmationAction) {
-                Button(action: send) {
+                Button(action: { send(reviewed, reply: reply) }) {
                     if working {
                         Spinner(size: 12, color: .black)
                     } else {
@@ -193,27 +216,26 @@ struct MailComposer: View {
         }
     }
 
-    private func send() {
+    private func send(_ reviewed: DraftReview?, reply: Mail?) {
         focus = nil
-        if let draft {
-            store.sendDraft(draft.id)
-            if store.leavingDrafts[draft.id] != nil { dismiss() }
-            return
-        }
-        guard let mail else { return }
+        guard !working else { return }
         working = true
         Task {
-            let ok = await store.sendReply(mail.id)
-            working = false
-            if ok { dismiss() }
+            defer { working = false }
+            if let reviewed {
+                if await store.act(on: reviewed, .send) { dismiss() }
+            } else if let reply, await store.sendReply(reply) {
+                dismiss()
+            }
         }
     }
 
     private func save() {
         if let draft {
+            let reviewed = store.review(draft)
             working = true
             Task {
-                let ok = await store.saveDraftEdits(draft.id)
+                let ok = await store.saveDraftEdits(reviewed)
                 working = false
                 if ok { store.show("Draft saved"); dismiss() }
             }
@@ -229,7 +251,7 @@ struct MailComposer: View {
 
     private func discard() {
         if let draft {
-            store.discardDraftEdits(draft.id)
+            store.discardDraftEdits(store.review(draft))
         } else if let mail {
             store.discardDraft(mail.id)
         }
@@ -311,7 +333,8 @@ struct MailComposer: View {
         instruction = ""
         focus = nil
         if let draft {
-            Task { await store.reviseDraft(draft.id, instruction: t) }
+            let reviewed = store.review(draft)
+            Task { await store.reviseDraft(reviewed, instruction: t) }
         } else if let mail {
             Task { await store.draftWithHermes(mail.id, instruction: t) }
         }

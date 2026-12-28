@@ -235,7 +235,7 @@ final class ProofreadingCoordinator {
 
     func copyCorrection() {
         guard let result, !working, !applying else { return }
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
         NSPasteboard.general.setString(result.corrected, forType: .string)
         message = String(localized: "Correction copied."); changed?()
     }

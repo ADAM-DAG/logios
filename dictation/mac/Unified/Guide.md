@@ -182,7 +182,7 @@ For advice, choose **Set up with AI → Ask my own AI agent**, pick a topic and 
 
 ## Services
 
-Open Settings to connect or disconnect services, choose AI models and manage dashboard cards. Logios uses the local Rust beta profile at ~/.local/share/logios-rust. It can contain credentials and messages stored unencrypted on disk. Keep it private and use test accounts.
+Open Settings to connect or disconnect services, choose AI models and manage dashboard cards. Logios uses the local Rust beta profile at ~/.local/share/logios-rust. The profile contains messages and the keys that protect saved credentials. Keep it private and encrypt backups.
 
 Choose **+ Custom** to make a shortcut, a health check or a JSON card without writing any code. For a JSON card, enter a service URL and a check URL on the same origin. Use **Find fields** or type up to six mappings such as **Running = stats.running**. Review the data and choose **Test and save**.
 
@@ -214,7 +214,7 @@ Open **Settings → Dictation** to change your shortcut and choose where recordi
 
 To transcribe on your Mac, choose **Whisper on This Mac**. Expand **Set up local Whisper**, install whisper-cli with `brew install whisper-cpp`, download a compatible Whisper model and select its .bin file with **Choose Model…**. The default location is ~/.cache/whisper/ggml-small.bin. These are separate downloads. Apple Intelligence handles writing assistance.
 
-1. Open **Settings → Permissions**. Microphone allows recording. Accessibility allows automatic paste and reading selected text for proofreading. Without automatic paste, use ⌘V. Fn works without Input Monitoring or Accessibility. Check the copy in Applications, restart if macOS asks and choose **Check Again**.
+1. Allow the microphone in **Settings → Permissions**. By default Logios copies your transcript on this Mac. Paste with ⌘V. Fn works without Input Monitoring or Accessibility. To insert into the original field, turn on **Settings → Dictation → Paste automatically** and allow Accessibility for Logios. This broad macOS permission also enables proofreading selected text. Hermes cannot use it through Logios. If the editor changes or Logios cannot verify the field, choose **Copy Last Transcript** instead.
 2. Tap **Control-Shift-Space** once to start dictating and again to finish. You can also hold the combination while speaking, or choose **Start Dictation** in the menu bar. Escape cancels a recording.
 3. With **Hold Fn to dictate** on, hold Fn alone and release to finish. If it opens emoji, set the globe key action to **Do Nothing** in macOS Keyboard settings. Check the Wispr Flow option in **Shortcuts** if Fn is paused.
 

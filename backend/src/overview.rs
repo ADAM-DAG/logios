@@ -99,11 +99,10 @@ fn handled(rows: &[V], status: &V) -> Vec<V> {
  }))
  }).collect()
 }
-pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
+pub async fn snapshot(a: &App, fresh: bool, compact: bool) -> Result<V> {
     let d = a.data();
-    let list = services::all(a, &d, fresh).await;
+    let (list, rows) = services::with_inbox(a, &d, fresh).await;
     let time = now();
-    let models = chatgpt::options(a, &d, &list);
     let mut checks = vec![];
     let mut apps = vec![];
     let mut panels = json!({});
@@ -113,12 +112,12 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
     }
     for s in &list {
         let id = st(&s["id"]);
-        if s["installed"].is_object() && s["launchUrl"].is_null() {
+        if !compact && s["installed"].is_object() && s["launchUrl"].is_null() {
             let mut app = json!({"id":id,"name":s["name"]});
             merge(&mut app, s["installed"].clone());
             apps.push(app)
         }
-        if s["panel"].is_object() && !arr(&d["hiddenCards"]).contains(&s["id"]) {
+        if !compact && s["panel"].is_object() && !arr(&d["hiddenCards"]).contains(&s["id"]) {
             panels[id] = s["panel"].clone();
             merge(
                 &mut panels[id],
@@ -146,34 +145,45 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
             }
         }
         if s["status"] != "unknown" {
-            let mut item = services::public(s);
-            remove(&mut item, "mailboxes");
-            checks.push(item)
+            if compact {
+                checks.push(phone::fields(
+                    s,
+                    &["id", "name", "status", "latencyMs", "detail"],
+                ));
+            } else {
+                let mut item = services::public(s);
+                remove(&mut item, "mailboxes");
+                checks.push(item)
+            }
         }
     }
-    if models["plan"]["connected"] == true {
-        checks.push(json!({"id":"chatgpt","name":"ChatGPT","status":"up","detail":"Plan connected","checkedAt":time}));
-    }
-    let board = a.clone();
-    let history = tokio::task::spawn_blocking(move || history::summary(&board))
-        .await?
-        .unwrap_or_default();
-    let mut context = json!({
-        "apps": apps,
-        "panels": panels,
-        "services": checks,
-        "schedule": schedule(&d),
-        "samples": sample(a,&checks,time),
-        "reports": reports(),
-        "chatStatus": models["chatStatus"],
-        "history": history,
-        "mailDesk": true,
-        "chatRoute":models["routes"]["chat"],
-        "inboxCount":mail::accounts(&d).len(),
-        "mailModel": arr(&models["models"]).iter().find(|m|m["id"]==models["routes"]["mail"]).map(|m|&m["label"]),
-    });
-    if managed("n8n").is_object() && config(&d, "n8n")["url"] == managed("n8n")["url"] {
-        context["n8nPort"] = json!(port())
+    let mut context = V::Null;
+    if !compact {
+        let models = chatgpt::options(a, &d, &list);
+        if models["plan"]["connected"] == true {
+            checks.push(json!({"id":"chatgpt","name":"ChatGPT","status":"up","detail":"Plan connected","checkedAt":time}));
+        }
+        let board = a.clone();
+        let history = tokio::task::spawn_blocking(move || history::summary(&board))
+            .await?
+            .unwrap_or_default();
+        context = json!({
+            "apps": apps,
+            "panels": panels,
+            "services": checks,
+            "schedule": schedule(&d),
+            "samples": sample(a,&checks,time),
+            "reports": reports(),
+            "chatStatus": models["chatStatus"],
+            "history": history,
+            "mailDesk": true,
+            "chatRoute":models["routes"]["chat"],
+            "inboxCount":mail::accounts(&d).len(),
+            "mailModel": arr(&models["models"]).iter().find(|m|m["id"]==models["routes"]["mail"]).map(|m|&m["label"]),
+        });
+        if managed("n8n").is_object() && config(&d, "n8n")["url"] == managed("n8n")["url"] {
+            context["n8nPort"] = json!(port())
+        }
     }
     let mut machines = vec![json!({
         "id": "server",
@@ -227,7 +237,6 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
         }
         code["usage"] = crate::telemetry::usage_days(&report);
     }
-    let (_, rows) = mail::collect(a, &d).await;
     let mails = rows
         .iter()
         .filter(|m| {
@@ -241,12 +250,11 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
         &mut code,
         json!({
             "generatedAt": time,
-            "overview": context,
             "machines": machines,
             "subscriptions": subscriptions,
             "sources": sources,
-            "mails": mails,
-            "drafts": vals(&d["drafts"]).collect::<Vec<_>>(),
+            "mails": if compact { V::Array(mails.iter().map(|m|phone::mail_summary(m)).collect()) } else { json!(mails) },
+            "drafts": mail::draft_list(&d, compact),
             "mailCounts": {"needs":needs,"fyi":mails.len()-needs},
             "mailTotalToday": rows.iter().filter(|m|m["receivedAt"].as_i64().is_some_and(|t|t>=today)).count(),
             "handled": handled(&rows,&d["status"]),
@@ -255,6 +263,11 @@ pub async fn snapshot(a: &App, fresh: bool) -> Result<V> {
             "feed": arr(&d["feed"]),
         }),
     );
+    if compact {
+        phone::limit_report(&mut code);
+    } else {
+        code["overview"] = context;
+    }
     Ok(code)
 }
 fn digest(data: &V) -> V {
@@ -340,7 +353,7 @@ pub async fn api(a: &App, i: &Input) -> Result<Response> {
             reply(json!({"enabled":enabled}))
         }
         ("POST", "digest") => {
-            let result = digest(&snapshot(a, false).await?);
+            let result = digest(&snapshot(a, false, false).await?);
             a.edit(|d| {
                 d["digest"] = result.clone();
                 Ok(())
@@ -360,7 +373,7 @@ fn due(schedule: &V) -> Option<String> {
         .then_some(stamp)
 }
 async fn briefing(a: &App, s: &V, stamp: String) -> Result<()> {
-    let result = digest(&snapshot(a, false).await?);
+    let result = digest(&snapshot(a, false, false).await?);
     a.edit(|d| {
         ensure!(&d["schedule"] == s);
         let mut lines = vec![st(&result["headline"]).to_owned()];

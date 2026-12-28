@@ -34,7 +34,12 @@ class RecorderPage extends StatefulWidget {
 
 class _RecorderPageState extends State<RecorderPage>
     with WidgetsBindingObserver {
-  static const store = FlutterSecureStorage();
+  static const store = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
+  static const clipboard = MethodChannel('app.logios/clipboard');
   static const key = 'logios.pairing';
   AudioRecorder? mic;
   Pairing? pair;
@@ -301,8 +306,14 @@ class _RecorderPageState extends State<RecorderPage>
               if (transcript.isNotEmpty && idle)
                 TextButton.icon(
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: transcript));
-                    if (mounted) setState(() => status = 'Copied');
+                    try {
+                      await clipboard.invokeMethod<void>('copy', transcript);
+                      if (mounted) setState(() => status = 'Copied');
+                    } on PlatformException {
+                      if (mounted) {
+                        setState(() => status = 'Could not copy text.');
+                      }
+                    }
                   },
                   icon: const Icon(Icons.copy_rounded, size: 18),
                   label: const Text('Copy text'),

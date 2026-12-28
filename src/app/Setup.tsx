@@ -1,5 +1,5 @@
-import { MailboxSettings, type Mailbox } from "./MailboxSettings";
-import { Integration, type IntegrationItem } from "./Integration";
+import type { Mailbox } from "./MailboxSettings";
+import type { IntegrationItem } from "./Integration";
 import { clearBrowserPush } from "./WebNotifications";
 import type { AI } from "./Models";
 import {
@@ -25,14 +25,11 @@ import {
 import { ChevronRight, RefreshCw, LogOut, Search, X } from "lucide-react";
 import { Button, Card, Mark, Wordmark } from "@/ui";
 import { startLiveSync } from "@/lib/store";
-import { Preferences, type Options } from "./Preferences";
-import { SetupTour, type TourStart } from "./SetupTour";
-import { ProviderForm } from "./ProviderForm";
+import type { Options } from "./Preferences";
+import type { TourStart } from "./SetupTour";
 import { ServiceButton, configured } from "./ServiceButton";
 
-import { SetupStart } from "./SetupStart";
 import { machineBridge, Manager } from "./Machines";
-import { SetupAssistant } from "./SetupAssistant";
 import {
   currentPlan,
   tools,
@@ -42,9 +39,17 @@ import {
   setupGoal,
   emptyPlan,
 } from "./agentPlan";
-import { SetupGuide } from "./SetupGuide";
 import { App } from "./App";
 
+// Defer account setup, provider editors and onboarding on regular dashboard visits.
+const SetupTour = lazy(async () => ({ default: (await import("./SetupTour")).SetupTour }));
+const SetupStart = lazy(async () => ({ default: (await import("./SetupStart")).SetupStart }));
+const SetupGuide = lazy(async () => ({ default: (await import("./SetupGuide")).SetupGuide }));
+const SetupAssistant = lazy(async () => ({ default: (await import("./SetupAssistant")).SetupAssistant }));
+const MailboxSettings = lazy(async () => ({ default: (await import("./MailboxSettings")).MailboxSettings }));
+const Preferences = lazy(async () => ({ default: (await import("./Preferences")).Preferences }));
+const Integration = lazy(async () => ({ default: (await import("./Integration")).Integration }));
+const ProviderForm = lazy(async () => ({ default: (await import("./ProviderForm")).ProviderForm }));
 const AgentSetup = lazy(async () => ({
   default: (await import("./AgentSetup")).AgentSetup,
 }));
@@ -489,8 +494,13 @@ export function Setup() {
       await change(signOut ? "logout" : "ready");
       if (signOut) {
         await clearBrowserPush().catch(() => {});
-        for (const k of Object.keys(localStorage))
-          if (k.startsWith("hermes.")) localStorage.removeItem(k);
+        for (const type of ["sessionStorage", "localStorage"] as const) {
+          try {
+            const storage = window[type];
+            for (const k of Object.keys(storage))
+              if (k.startsWith("hermes.")) storage.removeItem(k);
+          } catch { /* Storage may be disabled. The login has already been revoked. */ }
+        }
         location.replace("/");
         return;
       }
@@ -1014,7 +1024,7 @@ export function Setup() {
     </main>
   );
   return (
-    <>
+    <Suspense fallback={<p role="status" className="p-6 text-t2">Loading settings…</p>}>
       {setup === "start" && ai && (
         <SetupStart
           intro={route === "welcome"}
@@ -1153,6 +1163,6 @@ export function Setup() {
           </Suspense>
         ))}
       {settingsPage}
-    </>
+    </Suspense>
   );
 }

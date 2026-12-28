@@ -12,5 +12,15 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let clipboard = FlutterMethodChannel(
+      name: "app.logios/clipboard", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    clipboard.setMethodCallHandler { call, result in
+      guard call.method == "copy", let text = call.arguments as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+      result(nil)
+    }
   }
 }

@@ -1,8 +1,9 @@
 import { readReply } from "./stream.mjs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { streamSSE } from "hono/streaming";
+import { mailAllowed } from "./mail.mjs";
 import { attachWidgets } from "./widgets.mjs";
-import { activity } from "./push.mjs";
+import { activity, pushPairing } from "./push.mjs";
 import { config, request } from "./plugins.mjs";
 import { state, persist } from "./state.mjs";
 import { attachModels, resolveModel } from "./models.mjs";
@@ -25,6 +26,16 @@ export async function complete(
   const model = await resolveModel(task, choice);
   return generate(model, text, conversation, signal, images, publish);
 }
+export async function mailTask(account, draft, text) {
+  if (!mailAllowed(account, draft)) throw Error("Mail access is off");
+  const accessRevision = state.accessRevision;
+  const route = state.routes?.mail;
+  const model = await resolveModel("mail");
+  if (accessRevision !== state.accessRevision || route !== state.routes?.mail ||
+      !mailAllowed(account, draft)) throw Error("Mail access changed");
+  return generate(model, text, "mail-" + randomUUID(), AbortSignal.timeout(180000), []);
+}
+
 async function generate(
   { id, settings, name },
   text,
@@ -72,6 +83,7 @@ async function generate(
       headers,
       body: JSON.stringify({
         model: name,
+        ...(agent ? { tools: [], tool_choice: "none" } : {}),
         stream: !!publish,
         ...(id === "ollama" ? { think: false } : {}),
         messages: [
@@ -173,19 +185,22 @@ export function attach(app) {
       if (!stream.aborted && !stream.closed) await send("done");
     });
   }
+  const runKey = (c, id) => (c.get("client") || "local") + ":" + id;
   function run(
+    c,
     id,
     task,
     failure = "Check your connection and AI defaults in Services.",
   ) {
     if (typeof id !== "string" || !/^[-a-zA-Z0-9._]{1,120}$/.test(id))
       throw Error();
-    if (runs.has(id)) return runs.get(id);
+    const key = runKey(c, id);
+    if (runs.has(key)) return runs.get(key);
     if (runs.size >= 100) throw Error();
     const controller = new AbortController();
     const state = { text: "", done: false, failed: false };
     const job = { controller, state };
-    runs.set(id, job);
+    runs.set(key, job);
     job.ready = Promise.resolve()
       .then(() =>
         task(
@@ -208,7 +223,7 @@ export function attach(app) {
       .finally(() => {
         state.done = true;
         void activity(job.device, state).catch(() => {});
-        setTimeout(() => runs.delete(id), 600000).unref();
+        setTimeout(() => runs.delete(key), 600000).unref();
       });
     return job;
   }
@@ -240,11 +255,12 @@ export function attach(app) {
     return follow(
       c,
       run(
+        c,
         id,
         (signal, publish) =>
           complete(
             text || "Describe this image.",
-            client || session,
+            createHash("sha256").update(runKey(c, client || session)).digest("hex"),
             signal,
             images,
             model,
@@ -257,7 +273,7 @@ export function attach(app) {
     );
   });
   app.post("/api/chat/runs/:id/activity", async (c) => {
-    const job = runs.get(c.req.param("id"));
+    const job = runs.get(runKey(c, c.req.param("id")));
     if (!job) return c.notFound();
     const { env, token } = await c.req.json();
     if (
@@ -265,13 +281,13 @@ export function attach(app) {
       !/^[a-f0-9]{32,256}$/i.test(token)
     )
       return c.json({ error: "Invalid activity" }, 400);
-    job.device = { env, token };
+    job.device = { env, token, pairing: pushPairing() };
     void activity(job.device, job.state).catch(() => {});
     return c.json({ ok: true });
   });
-  app.get("/api/chat/runs/:id", (c) => follow(c, runs.get(c.req.param("id"))));
+  app.get("/api/chat/runs/:id", (c) => follow(c, runs.get(runKey(c, c.req.param("id")))));
   app.post("/api/chat/runs/:id/stop", (c) => {
-    runs.get(c.req.param("id"))?.controller.abort();
+    runs.get(runKey(c, c.req.param("id")))?.controller.abort();
     return c.json({ ok: true });
   });
   app.post("/api/chat/reset", (c) => {

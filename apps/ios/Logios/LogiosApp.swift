@@ -11,13 +11,23 @@ struct LogiosApp: App {
         WindowGroup {
             Group {
                 if paired {
-                    RootView()
+                    RootView().id(ObjectIdentifier(store))
                 } else {
-                    ConnectionView { store.needsPairing = false; paired = true }
+                    ConnectionView { paired = true }
                 }
             }
-            .onChange(of: store.needsPairing) { _, expired in if expired { paired = false } }
+            .onChange(of: store.needsPairing) { _, expired in
+                if expired {
+                    store.disconnect()
+                    paired = false
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
+            .environment(\.openURL, OpenURLAction { url in
+                ConnectionPolicy.externalLink(url) ? .systemAction : .discarded
+            })
             .environment(store)
+            .environmentObject(delegate)
             .preferredColorScheme(.dark)
             .tint(.white)
             .onOpenURL { url in

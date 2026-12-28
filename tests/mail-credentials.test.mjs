@@ -150,3 +150,66 @@ test(
     assert.deepEqual(read("settings.json"), changed);
   },
 );
+
+test("connector and push credentials migrate, survive both servers and stay bound to the destination", async () => {
+  const root = home();
+  const token = randomUUID();
+  const push = randomUUID();
+  const subscription = randomUUID();
+  const profile = {
+    plugins: { compatible: { url: "https://models.example.invalid/v1", secret: token } },
+    devices: [{ token: push, env: "sandbox" }],
+    widgetDevices: [],
+  };
+  const write = (name, value) =>
+    writeFileSync(join(root, name), JSON.stringify(value), { mode: 0o600 });
+  const load = (name) => JSON.parse(readFileSync(join(root, name)));
+  const check = () => {
+    for (const name of ["settings.json", "profile-key.json", "web-push.json"]) {
+      const path = join(root, name);
+      assert.equal(statSync(path).mode & 0o777, 0o600);
+      for (const secret of [token, push, subscription]) {
+        assert(!readFileSync(path, "utf8").includes(secret));
+      }
+    }
+    assert(load("settings.json").profileSecretsV1);
+    assert(load("web-push.json").profileSecretsV1);
+  };
+  const node = () => spawnSync(process.execPath, ["--input-type=module", "-e",
+    'import {migrateProfile, persist, state, profile} from "./server/state.mjs";' +
+    'migrateProfile(); const expected = JSON.parse(await new Response(process.stdin).text());' +
+    'if (state.plugins.compatible.secret !== expected.token || state.devices[0].token !== expected.push || ' +
+    'profile.readPrivate("web-push.json").keys.privateKey !== expected.subscription) process.exit(1);' +
+    'persist();',
+  ], {
+    env: { PATH: process.env.PATH, LOGIOS_HOME: root },
+    input: JSON.stringify({ token, push, subscription }),
+  }).status;
+  const seed = () => {
+    write("settings.json", profile);
+    write("web-push.json", { keys: { privateKey: subscription }, browsers: [] });
+  };
+  seed();
+  assert.equal(node(), 0);
+  check();
+  if (binary) {
+    assert(await boot(root));
+    check();
+    seed();
+    assert(await boot(root));
+    check();
+    assert.equal(node(), 0);
+    check();
+    const missing = home();
+    const copy = readFileSync(join(root, "settings.json"));
+    writeFileSync(join(missing, "settings.json"), copy, { mode: 0o600 });
+    assert.equal(await boot(missing), false);
+    assert(!existsSync(join(missing, "profile-key.json")));
+  }
+  const changed = load("settings.json");
+  changed.plugins.compatible.url = "https://another.example.invalid";
+  write("settings.json", changed);
+  assert.notEqual(node(), 0);
+  if (binary) assert.equal(await boot(root), false);
+  assert.deepEqual(load("settings.json"), changed);
+});

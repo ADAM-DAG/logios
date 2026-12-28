@@ -55,10 +55,10 @@ def certificate(name):
     return ssl.PEM_cert_to_DER_cert(pem.read_text())
 
 
-def run(action):
+def run(action, **extra):
     out = subprocess.run(
         [client, action, "en", "verbatim", "2b"], check=True, timeout=15,
-        env={"HOME": str(home), "CFFIXED_USER_HOME": str(home)},
+        env={"HOME": str(home), "CFFIXED_USER_HOME": str(home), **extra},
         input=b"" if action == "health" else b"test-audio", capture_output=True,
     )
     return json.loads(out.stdout)
@@ -76,6 +76,8 @@ with http.server.HTTPServer(("127.0.0.1", 0), Gateway) as server:
         (pair / "server.der").write_bytes(pin)
         assert run("health") == {"text": "ok"}
         assert run("final") == run("preview") == {"text": "Test passed."}
+        assert "error" in run("final", LOGIOS_SPEECH_PAIR="different-at-record-time")
+        assert "error" in run("preview", LOGIOS_SPEECH_PAIR="different-at-record-time")
         (pair / "server.der").write_bytes(other)
         assert "error" in run("health") and "error" in run("final")
         assert requests == ["/health", "/v1/audio/transcriptions", "/v1/audio/transcriptions"]

@@ -48,6 +48,8 @@ def notices(modules):
             p for p in sorted(folder.iterdir())
             if p.is_file() and p.name.lower().startswith(("license", "licence", "notice", "copying"))
         ]
+        if name == "web-push":
+            lines.append("Unmodified source at https://registry.npmjs.org/web-push/-/web-push-" + package["version"] + ".tgz")
         if name == "@resvg/resvg-js":
             lines.append("Unmodified renderer source at https://github.com/yisibl/resvg-js/tree/v" + package["version"])
         if name.startswith("@resvg/resvg-js-"):

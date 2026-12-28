@@ -1,16 +1,16 @@
 # Logios Dictation for Mac
 
-Click in a text field, hold **Fn / Globe** while speaking, then release to transcribe and paste. The app never presses Return. Escape cancels. Recordings stop after 4 minutes 55 seconds.
+Click in a text field, hold **Fn / Globe** while speaking, then release to transcribe. Paste with ⌘V. The app never presses Return. Escape cancels. Recordings stop after 4 minutes 55 seconds.
 
 ## First use
 
 1. Open the waveform menu and choose **Start Dictation** to grant microphone access.
-2. For automatic paste, choose **Allow Auto-Paste…** and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. You can also paste manually with ⌘V. Fn works without Input Monitoring or Accessibility.
+2. For optional insertion, turn on **Paste Automatically**, choose **Allow Auto-Paste…** if prompted and enable Logios Dictation in System Settings → Privacy & Security → Accessibility. Fn works without Input Monitoring or Accessibility.
 3. Quit Wispr Flow to free Fn. If Flow already uses another shortcut, enable **Shortcuts → Use Fn While Flow Is Open**. If the Globe key opens emoji or switches input sources, use **Shortcuts → Keyboard Settings…** and set the Globe key action to **Do Nothing**.
 
 **Control + Shift + Space** also works. Hold to dictate or tap once to start hands-free and again to finish. Fn is hold-only. A quick Fn tap or a keyboard shortcut like Fn–Arrow discards the recording. Logios checks modifier state and the total key-down count to detect combinations. It does not read or store the keys you type for Fn.
 
-**Paste Automatically** is on by default. When possible, Logios checks for a change of editor or field and falls back to copying for manual paste. It restores the previous clipboard after sending ⌘V unless another copy has taken place. For marked concealed items and promised files it tries direct insertion instead. **Copy Last Transcript** recovers the last result until quit. Some apps expose only limited focus information or ignore simulated paste.
+New installations copy to this Mac by default. An explicit earlier choice is preserved. With **Paste Automatically** on, Logios checks the original app and focused field, skips secure fields and prefers writing directly to an editable selection. If it needs ⌘V, it uses a temporary local clipboard and restores the previous items only if the clipboard is unchanged. If Logios cannot confirm the target or protect the clipboard, use **Copy Last Transcript** before quitting.
 
 ## Input and accuracy
 

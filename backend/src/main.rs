@@ -36,6 +36,7 @@ mod mail;
 mod mail_credentials;
 mod overview;
 mod phone;
+mod profile;
 mod push;
 mod server_setup;
 mod services;
@@ -60,6 +61,8 @@ struct Board {
     mac_readings: Mutex<HashMap<String, V>>,
     mail_keys: Mutex<HashMap<String, (i64, Vec<u8>)>>,
     mail_work: tokio::sync::Mutex<()>,
+    // A slow inbox must never hold the cache lock or delay a different account.
+    inbox_requests: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     cache: tokio::sync::Mutex<HashMap<String, (i64, V)>>,
     samples: Mutex<Vec<V>>,
     stats: Mutex<sysinfo::System>,
@@ -74,7 +77,7 @@ impl Board {
         let mut guard = self.settings.lock().unwrap();
         let mut next = guard.clone();
         let result = f(&mut next)?;
-        self.disk.save("settings.json", &next)?;
+        self.disk.save_settings(&next)?;
         *guard = next;
         Ok(result)
     }
@@ -169,6 +172,7 @@ fn missing<T>() -> Result<T> {
     fail(404, "Not found")
 }
 struct Input {
+    mobile: bool,
     method: String,
     path: String,
     query: HashMap<String, String>,
@@ -177,6 +181,11 @@ struct Input {
     body: Bytes,
 }
 impl Input {
+    // The restricted listener always uses the phone response, even without
+    // the query parameter used by native clients on the dashboard port.
+    fn phone_view(&self) -> bool {
+        self.mobile || self.q("view") == "phone"
+    }
     fn q(&self, key: &str) -> &str {
         self.query.get(key).map_or("", String::as_str)
     }
@@ -201,11 +210,17 @@ async fn respond(a: &App, req: Request, mobile: bool) -> Response {
             .into_response()
     });
     let h = res.headers_mut();
+    h.insert(
+        "permissions-policy",
+        "camera=(), geolocation=(), display-capture=(), usb=()"
+            .parse()
+            .unwrap(),
+    );
     h.entry(hdr::CACHE_CONTROL)
         .or_insert("no-store".parse().unwrap());
     h.insert(hdr::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     h.insert(hdr::REFERRER_POLICY, "no-referrer".parse().unwrap());
-    h.entry(hdr::CONTENT_SECURITY_POLICY).or_insert("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'".parse().unwrap());
+    h.entry(hdr::CONTENT_SECURITY_POLICY).or_insert("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'".parse().unwrap());
     res
 }
 fn static_file(path: &str, h: &HeaderMap, head: bool) -> Result<Response> {
@@ -244,19 +259,25 @@ fn static_file(path: &str, h: &HeaderMap, head: bool) -> Result<Response> {
     Ok(res)
 }
 async fn handle(a: &App, mut req: Request, mobile: bool) -> Result<Response> {
+    let headers = req.headers();
+    if headers.get_all(hdr::HOST).iter().count() != 1
+        || [hdr::ORIGIN, hdr::AUTHORIZATION, hdr::COOKIE]
+            .iter()
+            .any(|k| headers.get_all(k).iter().count() > 1)
+    {
+        return fail(403, "Ambiguous request headers");
+    }
     if mobile && let Some(response) = phone::check(&a.disk, &mut req).await? {
         return Ok(response);
     }
     let (parts, body) = req.into_parts();
     let h = parts.headers;
-    if h.get_all(hdr::HOST).iter().count() != 1 || h.get_all(hdr::ORIGIN).iter().count() > 1 {
-        return fail(403, "Ambiguous request origin");
-    }
     let host = header(&h, "host");
     let origin = header(&h, "origin");
     let local = matches_re(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", host);
     let external = a.origin.as_deref();
-    if !mobile && !local
+    if !mobile
+        && !local
         && external
             .and_then(|s| s.split_once("://"))
             .is_none_or(|(_, v)| v != host)
@@ -340,13 +361,16 @@ async fn handle(a: &App, mut req: Request, mobile: bool) -> Result<Response> {
         return Ok(r);
     }
     let path = if speech {
-        "transcribe"
+        // A speech pairing authorizes only this stack's Whisper service.
+        // Never forward its recordings to a replacement dashboard connector.
+        "transcribe/whisper"
     } else {
         path.strip_prefix("/api/").unwrap()
     };
     ensure!(!path.to_ascii_lowercase().contains("%2f"));
     let decoded = percent_encoding::percent_decode_str(path).decode_utf8()?;
     let input = Input {
+        mobile,
         method: method.into(),
         path: decoded.into_owned(),
         query,
@@ -362,6 +386,7 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
     let p = parts.as_slice();
     match (i.method.as_str(), p) {
         ("POST", ["logout"]) => {
+            a.disk.logout(cookie(&i.h, "logios"))?;
             a.mac_readings
                 .lock()
                 .unwrap()
@@ -379,8 +404,15 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
             ok()
         }
         ("GET", ["snapshot"]) => {
-            let mut snap = overview::snapshot(a, i.q("fresh") == "1").await?;
-            control::append_mac(a, i, &mut snap);
+            let compact = i.phone_view();
+            let mut snap = overview::snapshot(a, !compact && i.q("fresh") == "1", compact).await?;
+            if !compact {
+                let login = cookie(&i.h, "logios");
+                if !login.is_empty() {
+                    snap["browserScope"] = json!(hash(format!("browser-cache:{login}")));
+                }
+                control::append_mac(a, i, &mut snap);
+            }
             reply(snap)
         }
         ("GET", ["host-stats"]) => reply(overview::stats(a)?),
@@ -533,10 +565,20 @@ async fn execute(cmd: String) -> Result<()> {
         data.is_object() && data["plugins"].is_object(),
         "Invalid profile"
     );
+    let migrate = disk
+        .unlock_settings(&mut data)
+        .context("Cannot unlock credentials. Check the private profile and profile-key.json")?;
     if bound.is_some() {
         mail_credentials::migrate(&disk, &mut data).context(
             "Cannot unlock mail credentials. Check the private profile and mail-key.json",
         )?;
+        if migrate {
+            disk.save_settings(&data)?;
+        }
+        disk.migrate_private("web-push.json")?;
+        if desktop || companion {
+            disk.migrate_private("chatgpt.json")?;
+        }
     }
     let origin = env::var("LOGIOS_ORIGIN").ok().filter(|s| !s.is_empty());
     if let Some(ref address) = origin {
@@ -580,6 +622,7 @@ async fn execute(cmd: String) -> Result<()> {
         mac_readings: Default::default(),
         mail_keys: Default::default(),
         mail_work: Default::default(),
+        inbox_requests: Default::default(),
         cache: Default::default(),
         samples: Default::default(),
         stats: Mutex::new({

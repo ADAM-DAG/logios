@@ -263,8 +263,8 @@ struct WidgetPicture: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let image = board.image(id, size)
         let widget = board.widget(id)
-        let page = live && widget?.ready != false && widget?.error == nil
-            ? API.widgetPageURL(id, size: size, scheme: board.scheme, version: widget?.version)
+        let page = live && widget != nil && widget?.ready != false && widget?.error == nil
+            ? store.api.widgetPageURL(id, size: size, scheme: board.scheme, version: widget?.version)
             : nil
         let showsPage = page != nil && loaded == page
         Palette.card
@@ -287,7 +287,7 @@ struct WidgetPicture: View {
             }
             .overlay {
                 if let page {
-                    LiveWidgetPage(url: page) { ok in
+                    LiveWidgetPage(api: store.api, url: page) { ok in
                         withAnimation(.easeOut(duration: 0.25)) { loaded = ok ? page : nil }
                     }
                     .opacity(showsPage ? 1 : 0)

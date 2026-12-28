@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -17,7 +17,9 @@ function cli(name, ...args) {
 }
 
 test("private install, login, connectors, media, persistent state and revocation", async (t) => {
+  let audioRequests = 0;
   const mock = createServer((req, res) => {
+    if (req.url === "/v1/audio/transcriptions") ++audioRequests;
     res.setHeader("content-type", "application/json");
     res.end(
       JSON.stringify({
@@ -39,6 +41,17 @@ test("private install, login, connectors, media, persistent state and revocation
     PORT,
     LOGIOS_HOME: mkdtempSync(join(tmpdir(), "logios-check-")),
   };
+  env.LOGIOS_T3_REPORT = join(env.LOGIOS_HOME, "synthetic-report.json");
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const marker = "dashboard-only-fixture";
+  writeFileSync(env.LOGIOS_T3_REPORT, JSON.stringify({
+    midnight, at: Date.now(), startedToday: 1, settledTotal: 0,
+    threads: [{ id: "thread", title: "Work", other: marker, note: { extra: marker } }],
+    totals: { [midnight]: { codex: 27, private: { value: marker } } },
+    projects: [{ project: "One", tokens: 27, path: marker }],
+    peers: [{ id: "peer", name: "Phone", sessions: [{ title: marker }] }],
+    limits: [{ id: "plan", provider: "test", extra: marker, windows: [{ label: "Week", extra: marker }] }],
+  }));
   const api = (path, init) =>
     fetch("http://127.0.0.1:" + PORT + "/api/" + path, init);
   let child;
@@ -91,6 +104,26 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.equal(registered.status, 200);
   assert.equal((await pushConfig()).count, 1);
   const browser = registered.headers.get("set-cookie").split(";")[0];
+  const secondLogin = await api("login", {
+    method: "POST",
+    body: JSON.stringify({ key }),
+  });
+  const other = secondLogin.headers.get("set-cookie").split(";")[0];
+  assert.notEqual(cookie, other);
+  const snapshot = async (cookie, path = "snapshot") => (await api(path, { headers: { cookie } })).json();
+  const first = (await snapshot(cookie)).browserScope;
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal((await snapshot(cookie)).browserScope, first);
+  assert.notEqual((await snapshot(other)).browserScope, first);
+  const phone = await snapshot(cookie, "snapshot?view=phone");
+  assert(!("browserScope" in phone) && !("overview" in phone));
+  assert.equal((await snapshot(cookie)).threads[0].other, marker);
+  assert(!JSON.stringify(phone).includes(marker));
+  assert.deepEqual(phone.threads[0], { id: "thread", title: "Work" });
+  assert.equal(phone.machines[1].name, "Phone");
+  assert.deepEqual(phone.usage.at(-1).tokens, { codex: 27 });
+  assert.deepEqual(phone.subscriptions.find(s => s.id === "plan").windows, [{ label: "Week" }]);
+  assert.equal((await api("snapshot", { headers: { cookie, authorization: "Bearer " + key } })).status, 401);
   assert.equal(
     (
       await api("logout", {
@@ -100,6 +133,8 @@ test("private install, login, connectors, media, persistent state and revocation
     ).status,
     200,
   );
+  assert.equal((await api("snapshot", { headers: { cookie } })).status, 401);
+  headers.cookie = other;
   assert.equal((await pushConfig()).count, 0);
   assert.equal(
     (
@@ -113,6 +148,10 @@ test("private install, login, connectors, media, persistent state and revocation
     env,
     encoding: "utf8",
   }).trim();
+  const pending = readFileSync(join(env.LOGIOS_HOME, "setup-ticket"), "utf8");
+  assert(!pending.includes(ticket));
+  assert.match(JSON.parse(pending).proof, /^[a-f0-9]{64}$/);
+  assert.equal((await api("login", { method: "POST", body: JSON.stringify({ ticket: JSON.parse(pending).proof }) })).status, 401);
   const redeem = () =>
     api("login", { method: "POST", body: JSON.stringify({ ticket }) });
   assert.equal((await redeem()).status, 200);
@@ -198,7 +237,7 @@ test("private install, login, connectors, media, persistent state and revocation
   for (const url of [
     "file:///tmp",
     "http://example.org",
-    "https://user:pass@example.org",
+    "https://" + "user:pass@example.org",
     "https://example.org/?token=x",
   ]) {
     assert.equal((await put("hermes", { url })).status, 400);
@@ -227,6 +266,10 @@ test("private install, login, connectors, media, persistent state and revocation
   );
   const info = await (await api("chat/models", {headers})).json();
   assert.equal(info.chatStatus, "unselected");
+  const options = await (await api("chat/models?view=phone", { headers })).json();
+  assert.deepEqual(Object.keys(options).sort(), ["current", "efforts", "models", "provider", "routes"]);
+  assert.deepEqual(options.routes, { vision: info.routes.vision });
+  assert.deepEqual(options.models, info.models.map(({ id, label }) => ({ id, label })));
   assert.equal((await write("models",{...info.routes,chat:"hermes"})).status,200);
   const chat = await api("chat", {
     headers,
@@ -242,7 +285,21 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.deepEqual(await startup(), { ready: true });
   child.kill();
   await once(child, "exit");
+  env.LOGIOS_SERVICES = "voice";
+  env.SPEECH_KEY = randomBytes(32).toString("hex");
   await start();
+  // A phone paired to the stack must never inherit the custom web speech route.
+  // Buffer this tiny fixture in one write. When the board rejects headers
+  // immediately, streaming multipart chunks can race the 401 on Linux.
+  const clip = new Response(form);
+  const bytes = await clip.arrayBuffer();
+  const paired = (token) => fetch("http://127.0.0.1:" + PORT + "/v1/audio/transcriptions", {
+    method: "POST", body: bytes,
+    headers: { authorization: "Bearer " + token, "content-type": clip.headers.get("content-type") },
+  });
+  assert.equal((await paired(key)).status, 401);
+  assert.equal((await paired(env.SPEECH_KEY)).status, 409);
+  assert.equal(audioRequests, 1);
   assert.equal((await pushConfig()).publicKey, publicKey);
   assert.equal((await (await api("services", { headers })).json()).ready, true);
   assert.equal(

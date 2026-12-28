@@ -8,15 +8,18 @@ struct StopHermesIntent: LiveActivityIntent {
 
     @Parameter(title: "Reply") var runId: String
 
+    @Parameter(title: "Pairing") var scope: String
+
     init() {}
-    init(runId: String) { self.runId = runId }
+    init(runId: String, scope: String) { self.runId = runId; self.scope = scope }
 
     func perform() async throws -> some IntentResult {
-        var req = URLRequest(url: Shared.server.appending(path: "api/chat/runs/\(runId)/stop"))
-        Pairing.authorize(&req)
+        let pairing = Pairing()
+        guard pairing.scope == scope, UUID(uuidString: runId) != nil else { return .result() }
+        var req = URLRequest(url: pairing.server.appending(path: "api/chat/runs/\(runId)/stop"))
         req.httpMethod = "POST"
         req.timeoutInterval = 10
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await pairing.data(for: req)
         return .result()
     }
 }

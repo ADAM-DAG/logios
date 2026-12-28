@@ -1,9 +1,15 @@
 import http2 from "node:http2";
 import { sendWeb, webCount } from "./web-push.mjs";
 import { existsSync, readFileSync } from "node:fs";
-import { sign } from "node:crypto";
+import { createHmac, sign } from "node:crypto";
 import { join } from "node:path";
-import { home, state, persist, read } from "./state.mjs";
+import { home, key, state, persist, read } from "./state.mjs";
+
+// Keep owner registrations interoperable with the native server. A Node
+// preview never sends to registrations that require a separate phone pairing.
+export function pushPairing() {
+  return createHmac("sha256", key()).update("push:owner").digest("hex");
+}
 
 export function appleReady() {
   return !!read("apns.json", null) && existsSync(join(home, "apns.p8"));
@@ -24,7 +30,7 @@ export async function registerPush(c) {
   const field = c.req.path.includes("/widgets/") ? "widgetDevices" : "devices";
   state[field] = [
     ...(state[field] ?? []).filter((d) => d.token !== token),
-    { token, env },
+    { token, env, pairing: pushPairing() },
   ].slice(-10);
   persist();
   return c.json({ ok: true });
@@ -54,6 +60,7 @@ function providerToken(team, keyId) {
   return cached.token;
 }
 async function send(device, body, type = "alert", payload, route = "home") {
+  if (device.pairing !== pushPairing()) return false;
   const { team, keyId, bundle } = read("apns.json");
   const token = providerToken(team, keyId);
   const host =
@@ -125,7 +132,7 @@ export async function activity(device, run) {
     event: run.done ? "end" : "update",
     "content-state": {
       activity: run.done ? null : "Writing",
-      preview: run.done ? run.text.slice(0, 160) : "",
+      preview: "",
       done: run.done,
       failed: run.failed,
       stopped: run.stopped ?? false,

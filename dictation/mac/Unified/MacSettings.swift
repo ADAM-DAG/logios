@@ -460,7 +460,7 @@ struct MacSettings: View {
       }
       permission(
         "Accessibility", "accessibility",
-        "Optional. Allows automatic paste and reading selected text for proofreading. Leave it off to paste with ⌘V.",
+        "macOS gives Logios control across apps. Logios uses it for automatic paste and proofreading. Hermes can’t use this permission. Leave it off to paste with ⌘V.",
         app.canPaste
       ) { app.showAccessibility() }
       LabeledContent("Fn works without Input Monitoring") {

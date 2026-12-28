@@ -5,7 +5,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -145,6 +145,13 @@ const browser = await chromium.launch(
 );
 const session = process.argv.includes("--server");
 if (session) env.LOGIOS_PLAN_PORT = env.PORT;
+const mailbox = { host: "127.0.0.1", user: "user@example.invalid" };
+const account = createHash("sha256").update(JSON.stringify([mailbox.host, mailbox.user]))
+  .digest("hex").slice(0, 20);
+writeFileSync(join(env.LOGIOS_HOME, "settings.json"), JSON.stringify({
+  plugins: {}, accounts: [mailbox], drafts: { demo: { account } },
+  access: { read: "allow", draft: "allow", ["account-" + account]: "allow" },
+}), { mode: 0o600 });
 let child = fixtureBoard(env);
 try {
   for (let n = 0; n < 80; n++) {
@@ -225,7 +232,12 @@ try {
     });
   };
   if (session) checkSession();
-  else assert.equal(statSync(credentialPath).mode & 0o777, 0o600);
+  else {
+    assert.equal(statSync(credentialPath).mode & 0o777, 0o600);
+    const saved = readFileSync(credentialPath, "utf8");
+    assert(JSON.parse(saved).profileSecretsV1);
+    assert.doesNotMatch(saved, /fixture-access|fixture-refresh/);
+  }
   const choice = catalog.models[0].id;
   assert(
     (await api("services/hermes", { url: "https://hermes.test" }, "PUT")).ok(),

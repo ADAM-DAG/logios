@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -673,13 +673,24 @@ try {
         .click();
       await page
         .locator('input[accept^="image/"]')
-        .setInputFiles("build/wizard-mobile.png");
+        .setInputFiles({
+          name: "test-place.png",
+          mimeType: "image/png",
+          buffer: Buffer.concat([readFileSync("build/wizard-mobile.png"), Buffer.from("extra-private-data")]),
+        });
       await page.getByLabel("Remove photo").waitFor();
-      await page.getByLabel("Chat model").selectOption("local:test-vision");
+      // The photo route is separate from the chat picker, which omits its default.
+      await page.getByText(/Photo · .*test-vision/).waitFor();
+      assert.equal(await page.getByLabel("Chat model").inputValue(), "");
       const sent = page.waitForRequest((r) => r.url().endsWith("/api/chat"));
       await page.getByLabel("Send", { exact: true }).click();
       const data = (await sent).postDataJSON();
       assert.equal(data.model, "local:test-vision");
+      assert.equal(data.images.length, 1);
+      assert(data.images[0].startsWith("data:image/jpeg;base64,"));
+      const photo = Buffer.from(data.images[0].split(",")[1], "base64");
+      assert(!photo.includes("extra-private-data"));
+      assert(!photo.includes("Exif\x00\x00"));
       await page
         .getByText("Received the photo", { exact: false })
         .first()
@@ -693,8 +704,32 @@ try {
         .getByLabel("Close", { exact: true })
         .click();
       const note = page.getByLabel("Quick note text");
-      await note.fill("Review the draft");
-      await page.getByLabel("Services", { exact: true }).click();
+      const returnToPendingNote = async (status) => {
+        const nav = page.locator("header nav");
+        await nav.getByRole("tab", { name: "Machines" }).click();
+        await note.waitFor({ state: "detached" });
+        await nav.getByRole("tab", { name: "Home" }).click();
+        await note.waitFor();
+        await page.getByText(status, { exact: true }).waitFor();
+        assert(await page.getByLabel("Clear note").isDisabled());
+        assert.equal(await page.getByText("Pin", { exact: true }).count(), 0);
+      };
+      await note.fill("Review the");
+      const clip = Promise.withResolvers();
+      await page.route("**/api/transcribe", async (route) => {
+        await clip.promise;
+        await route.fulfill({ json: { text: "draft" } });
+      }, { times: 1 });
+      await page.getByLabel("Note audio file").setInputFiles({
+        name: "meeting.wav",
+        mimeType: "audio/wav",
+        buffer: Buffer.from("synthetic recording"),
+      });
+      await returnToPendingNote("Transcribing…");
+      clip.resolve();
+      await page.getByText("Pin", { exact: true }).waitFor();
+      assert.equal(await note.inputValue(), "Review the draft");
+      await page.getByRole("button", { name: "Services", exact: true }).click();
       const settings = page.getByLabel("Search services");
       await settings.waitFor();
       await page.goBack();
@@ -704,11 +739,18 @@ try {
       await settings.waitFor({ timeout: 5000 });
       await page.goBack();
       await note.waitFor({ timeout: 5000 });
+      const pin = Promise.withResolvers();
+      await page.route(/\/api\/widgets\/[0-9a-f-]{36}$/, async (route) => {
+        await pin.promise;
+        await route.fallback();
+      }, { times: 1 });
       await page.getByText("Pin", { exact: true }).click();
+      await returnToPendingNote("Pinning…");
+      assert(await note.isDisabled());
+      pin.resolve();
       await page.locator('img[alt="Review the draft"]').waitFor();
       await page.getByText("Add an inbox", { exact: true }).click();
       await page.getByLabel("IMAP host").waitFor();
-      assert.match(data.images[0].slice(0, 22), /^data:image\/png;base64,/);
     }
     console.log("Installer, private handoff and dashboard passed");
   }

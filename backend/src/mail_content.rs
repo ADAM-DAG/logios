@@ -11,9 +11,14 @@ const MAX_MESSAGE: usize = 36 * 1024 * 1024;
 
 pub(super) fn needs_mac(draft: &V) -> bool {
     draft["doc"].is_object()
+        || draft["formatting"].is_string()
+        || !st(&draft["html"]).is_empty()
+        || draft["attachments"] == true
         || !arr(&draft["files"]).is_empty()
-        || ["cc", "bcc"].iter().any(|k| !st(&draft[*k]).is_empty())
-        || st(&draft["to"]).contains(',')
+        || ["cc", "bcc"]
+            .iter()
+            .any(|k| !st(&draft[*k]).is_empty() || !arr(&draft[*k]).is_empty())
+        || st(&draft["to"]).contains([',', ';'])
 }
 pub(super) fn recipients(v: &V) -> Result<[String; 3]> {
     let mut seen = HashSet::new();

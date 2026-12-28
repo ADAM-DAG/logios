@@ -217,7 +217,7 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
       callback,
     );
   });
-  const { collect, connectMail, disconnectMail, smtpFor } = await import(
+  const { collect, connectMail, disconnectMail, smtpFor, attachMailAccess, mailAllowed } = await import(
     "../server/mail.mjs"
   );
   for (const user of ["a@example.org", "b@example.org"]) {
@@ -237,6 +237,47 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
   assert.equal(commands.filter((cmd) => cmd === "AUTH").length, 2);
   assert(!commands.includes("MAIL") && !commands.includes("STORE"));
   assert.equal(smtpFor(rows[0]).from, rows[0].mailbox);
+  await t.test("the preview requires explicit mail and account grants", async () => {
+    const app = new Hono();
+    attachMailAccess(app);
+    const path = "/api/chat/access";
+    const id = mailboxes[0].id;
+    let policy = await (await app.request(path)).json();
+    const save = (key, mode, revision = policy.revision) => app.request(path, {
+      method: "PUT", body: JSON.stringify({ key, mode, revision }),
+      headers: { "content-type": "application/json" },
+    });
+    assert.equal(mailAllowed(id, false), false);
+    assert(policy.entries.every(e => e.mode === "ask"));
+    for (const key of ["read", "account-" + id]) {
+      policy = await (await save(key, "allow")).json();
+    }
+    assert.equal(mailAllowed(id, false), true);
+    assert.equal(mailAllowed(id, true), false);
+    assert.equal(mailAllowed(mailboxes[1].id, false), false);
+    assert.equal((await save("draft", "allow", null)).status, 409);
+    assert.equal((await save("unknown", "allow")).status, 409);
+    policy = await (await save("draft", "allow")).json();
+    assert.equal(mailAllowed(id, true), true);
+    await save("read", "ask");
+    assert.equal(mailAllowed(id, true), false);
+  });
+  await t.test("a stale phone reply never overwrites an existing draft", async () => {
+    const { state } = await import("../server/state.mjs");
+    const { saveReply } = await import("../server/drafts.mjs");
+    const app = new Hono();
+    app.post("/reply", c => saveReply(c, rows[0]));
+    const save = (path, body) => app.request(path, {
+      method: "POST", body: JSON.stringify({ body }),
+      headers: { "content-type": "application/json" },
+    });
+    const first = await (await save("/reply?view=phone", "First draft")).json();
+    assert.equal(first.draft.text, "First draft");
+    assert.equal((await save("/reply?view=phone", "Stale edit")).status, 409);
+    assert.equal(state.drafts[rows[0].id].base, first.draft.base);
+    assert.equal((await save("/reply", "Desktop edit")).status, 200);
+    assert.equal(state.drafts[rows[0].id].text, "Desktop edit");
+  });
   await t.test(
     "only a trusted signature sends one threaded reply over TLS",
     async () => {

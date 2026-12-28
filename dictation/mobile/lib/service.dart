@@ -16,13 +16,18 @@ class Pairing {
     final token = config['token'] as String;
     final certificate = config['certificate'] as String;
     if (url.scheme != 'https' ||
+        !url.hasAuthority ||
+        url.port < 1 ||
+        url.port > 65535 ||
         url.host.isEmpty ||
         url.userInfo.isNotEmpty ||
         url.path != '/v1/audio/transcriptions' ||
         url.hasQuery ||
         url.hasFragment ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(token) ||
-        base64Decode(certificate).length < 100) {
+        certificate.length > 12288 ||
+        base64Decode(certificate).length < 100 ||
+        base64Encode(base64Decode(certificate)) != certificate) {
       throw const FormatException('Unknown pairing file');
     }
     return Pairing._(url, token, certificate);
@@ -33,7 +38,12 @@ class Pairing {
     String language = 'auto',
     bool clean = true,
   }) async {
+    if (!RegExp(r'^(auto|[a-z]{2,3})$').hasMatch(language) ||
+        audio.length > 16000 * 2 * 300 + 44) {
+      throw const FormatException('Invalid speech request');
+    }
     final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = const Duration(seconds: 8)
       ..badCertificateCallback = (cert, host, port) {
         final now = DateTime.now();
@@ -44,7 +54,9 @@ class Pairing {
             base64Encode(cert.der) == _certificate;
       };
     try {
-      final request = await client.postUrl(url);
+      final request = await client
+          .postUrl(url)
+          .timeout(const Duration(seconds: 12));
       const boundary = 'LogiosPrivateWAV2F6683';
       request.followRedirects = false;
       request.headers.set('Authorization', 'Bearer $_token');
@@ -52,7 +64,7 @@ class Pairing {
         'Content-Type',
         'multipart/form-data; boundary=$boundary',
       );
-      final form = BytesBuilder(copy: false);
+      final form = <List<int>>[];
       void line(String s) => form.add(utf8.encode('$s\r\n'));
       for (final field in {
         'model': 'whisper-1',
@@ -73,23 +85,42 @@ class Pairing {
       form.add(audio);
       line('');
       line('--$boundary--');
-      request.contentLength = form.length;
-      request.add(form.takeBytes());
+      request.contentLength = form.fold<int>(
+        0,
+        (total, part) => total + part.length,
+      );
+      for (final part in form) {
+        request.add(part);
+      }
       final response = await request.close().timeout(
         const Duration(seconds: 55),
       );
       if (response.statusCode != 200) {
         throw HttpException('HTTP ${response.statusCode}');
       }
-      final json = await utf8.decoder
-          .bind(response)
-          .join()
-          .timeout(const Duration(seconds: 10));
-      return (jsonDecode(json)['text'] as String).trim();
+      return await readTranscript(
+        response,
+      ).timeout(const Duration(seconds: 10));
     } finally {
       client.close(force: true);
     }
   }
+}
+
+/// Bound the bytes after HTTP decompression, including chunked replies.
+Future<String> readTranscript(Stream<List<int>> response) async {
+  final data = BytesBuilder(copy: false);
+  await for (final chunk in response) {
+    if (data.length + chunk.length > 256 * 1024) {
+      throw const FormatException('Speech response too large');
+    }
+    data.add(chunk);
+  }
+  final decoded = jsonDecode(utf8.decode(data.takeBytes()));
+  if (decoded is! Map || decoded['text'] is! String) {
+    throw const FormatException('Invalid speech response');
+  }
+  return (decoded['text'] as String).trim();
 }
 
 Uint8List wave(Uint8List samples) {

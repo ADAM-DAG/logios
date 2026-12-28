@@ -67,10 +67,23 @@ struct WidgetRun: Codable, Identifiable, Hashable, Sendable {
 /// Every layout change shows at once and is saved right away.
 @MainActor @Observable
 final class WidgetBoard {
-    var widgets: [BoardWidget] = []
+    private let api = API()
+    private var sizesKey: String { "widgetLastSizes." + api.pairing.scope }
+
+    func disconnect() {
+        saveChain?.cancel()
+        for task in follows.values { task.cancel() }
+    }
+
+    var widgets: [BoardWidget] = [] {
+        didSet {
+            let remaining = Set(widgets.map(\.id))
+            for old in oldValue where !remaining.contains(old.id) { forgetPictures(old.id) }
+        }
+    }
     var home: [HomeSlot] = []
     var runs: [WidgetRun] = [] {
-        didSet { Self.saveRuns(runs) }
+        didSet { saveRuns(runs) }
     }
     var editing = false
     /// A tile is under a finger being moved; Home doesn't scroll meanwhile.
@@ -84,11 +97,8 @@ final class WidgetBoard {
 
     @ObservationIgnored weak var store: AppStore?
     /// The size each widget had when it came off Home.
-    @ObservationIgnored private var lastSizes: [String: WidgetSize] = Dictionary(
-        uniqueKeysWithValues: ((UserDefaults.standard.dictionary(forKey: "widgetLastSizes") as? [String: String]) ?? [:])
-            .compactMap { k, v in WidgetSize(rawValue: v).map { (k, $0) } }
-    ) {
-        didSet { UserDefaults.standard.set(lastSizes.mapValues(\.rawValue), forKey: "widgetLastSizes") }
+    @ObservationIgnored private var lastSizes: [String: WidgetSize] = [:] {
+        didSet { UserDefaults.standard.set(lastSizes.mapValues(\.rawValue), forKey: sizesKey) }
     }
     /// Bumped by every local layout change, so an older answer from the board never undoes it.
     @ObservationIgnored private var revision = 0
@@ -96,15 +106,18 @@ final class WidgetBoard {
     @ObservationIgnored private var saveChain: Task<Void, Never>?
     @ObservationIgnored private var follows: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loadedVersions: [String: String] = [:]
-    @ObservationIgnored private var imageLoads: Set<String> = []
+    @ObservationIgnored private var imageLoads: [String: String] = [:]
     @ObservationIgnored private var finishing: Set<String> = []
 
     init() {
-        if let data = try? Data(contentsOf: Self.stateFile), let cached = try? JSONDecoder().decode(WidgetBoardState.self, from: data) {
+        guard api.pairing.current else { return }
+        let raw = UserDefaults.standard.dictionary(forKey: sizesKey) as? [String: String] ?? [:]
+        lastSizes = raw.compactMapValues { WidgetSize(rawValue: $0) }
+        if let data = try? Data(contentsOf: stateFile), let cached = try? JSONDecoder().decode(WidgetBoardState.self, from: data) {
             widgets = cached.widgets
             home = cached.home
         }
-        runs = Self.loadRuns()
+        runs = loadRuns()
     }
 
     var scheme: String { dark ? "dark" : "light" }
@@ -129,7 +142,7 @@ final class WidgetBoard {
 
     func refresh() async {
         let rev = revision
-        guard let state = try? await API.widgets() else { return }
+        guard let state = try? await api.widgets() else { return }
         withAnimation(Motion.smooth) {
             if widgets != state.widgets { widgets = state.widgets }
             if rev == revision, saving == 0, home != state.home { home = state.home }
@@ -140,8 +153,7 @@ final class WidgetBoard {
     private func cache() {
         let state = WidgetBoardState(widgets: widgets, home: home)
         guard let data = try? JSONEncoder().encode(state) else { return }
-        try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
-        try? data.write(to: Self.stateFile, options: .atomic)
+        try? Shared.writeCache(data, to: stateFile)
     }
 
     // MARK: Layout
@@ -205,7 +217,8 @@ final class WidgetBoard {
         cache()
         Task {
             do {
-                try await API.deleteWidget(id)
+                try await api.deleteWidget(id)
+                Shared.forgetWidget(id, pairing: api.pairing)
                 WidgetCenter.shared.reloadTimelines(ofKind: "HermesWidget")
                 store?.show("\(w.title) deleted")
             } catch {
@@ -228,7 +241,7 @@ final class WidgetBoard {
             await previous?.value
             var failed = false
             do {
-                let saved = try await API.saveHome(items)
+                let saved = try await api.saveHome(items)
                 if rev == revision, saved != home { withAnimation(Motion.smooth) { home = saved } }
             } catch {
                 failed = true
@@ -247,33 +260,48 @@ final class WidgetBoard {
     /// The newest picture that has arrived; an older version stays up while a new one loads.
     func image(_ id: String, _ size: WidgetSize) -> UIImage? { images[key(id, size, scheme)] }
 
+    private func forgetPictures(_ id: String) {
+        for size in WidgetSize.allCases {
+            for scheme in ["dark", "light"] {
+                let k = key(id, size, scheme)
+                imageLoads[k] = nil
+                loadedVersions[k] = nil
+                images[k] = nil
+            }
+        }
+    }
+
     func loadImage(_ id: String, _ size: WidgetSize, version known: String? = nil) async {
+        // A completed run can preload a picture just before its widget lands on Home.
+        guard known != nil || widget(id) != nil else { return }
         let scheme = scheme
         let k = key(id, size, scheme)
         let version = known ?? widget(id)?.version ?? "0"
-        guard loadedVersions[k] != version, !imageLoads.contains(k) else { return }
-        imageLoads.insert(k)
-        defer { imageLoads.remove(k) }
-        let file = Self.dir.appending(path: "\(Self.safe(k))-\(Self.safe(version)).png")
-        if let img = UIImage(contentsOfFile: file.path()) {
+        // Share a load only for the same version. An edit supersedes an older request.
+        guard loadedVersions[k] != version, imageLoads[k] != version else { return }
+        imageLoads[k] = version
+        defer { if imageLoads[k] == version { imageLoads[k] = nil } }
+        let file = dir.appending(path: "\(Self.safe(k))-\(Self.safe(version)).png")
+        if let img = UIImage(contentsOfFile: file.path(percentEncoded: false)) {
             images[k] = img
             loadedVersions[k] = version
             return
         }
-        guard let data = await API.widgetImage(id, size: size, scheme: scheme, version: version),
+        guard let data = await api.widgetImage(id, size: size, scheme: scheme, version: version),
+              imageLoads[k] == version,
               let img = UIImage(data: data)
         else { return }
         withAnimation(.easeOut(duration: 0.2)) { images[k] = img }
         loadedVersions[k] = version
-        try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // One version per picture on disk.
         let prefix = Self.safe(k) + "-"
-        if let old = try? FileManager.default.contentsOfDirectory(atPath: Self.dir.path()) {
+        if let old = try? FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false)) {
             for name in old where name.hasPrefix(prefix) && name.hasSuffix(".png") {
-                try? FileManager.default.removeItem(at: Self.dir.appending(path: name))
+                try? FileManager.default.removeItem(at: dir.appending(path: name))
             }
         }
-        try? data.write(to: file, options: .atomic)
+        try? Shared.writeCache(data, to: file)
     }
 
     // MARK: Hermes
@@ -289,7 +317,7 @@ final class WidgetBoard {
         withAnimation(Motion.smooth) { runs.append(run) }
         Task {
             do {
-                try await API.askWidget(text, id: run.id, widget: widget, size: widget == nil ? nil : size)
+                try await api.askWidget(text, id: run.id, widget: widget, size: widget == nil ? nil : size)
                 follow(run.id)
             } catch {
                 withAnimation(Motion.smooth) { runs.removeAll { $0.id == run.id } }
@@ -310,7 +338,7 @@ final class WidgetBoard {
             var attempt = 0
             while !Task.isCancelled {
                 do {
-                    for try await event in API.followReply(id) {
+                    for try await event in api.followReply(id) {
                         attempt = 0
                         switch event {
                         case .state(let s):
@@ -367,7 +395,7 @@ final class WidgetBoard {
         follows[id] = nil
         let run = runs.first { $0.id == id }
         let rev = revision
-        let state = try? await API.widgets()
+        let state = try? await api.widgets()
         var landedID: String?
         if let state {
             let before = Set(home.map(\.id))
@@ -411,25 +439,26 @@ final class WidgetBoard {
 
     // MARK: Files
 
-    private static var dir: URL {
+    private var dir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "home-widgets", directoryHint: .isDirectory)
+            .appending(path: api.pairing.scope, directoryHint: .isDirectory)
     }
-    private static var stateFile: URL { dir.appending(path: "board.json") }
-    private static let runsKey = "widgetRuns"
+    private var stateFile: URL { dir.appending(path: "board.json") }
+    private var runsFile: URL { dir.appending(path: "runs.json") }
 
     private static func safe(_ s: String) -> String {
         String(s.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
     }
 
-    private static func loadRuns() -> [WidgetRun] {
-        guard let data = UserDefaults.standard.data(forKey: runsKey),
+    private func loadRuns() -> [WidgetRun] {
+        guard let data = try? Data(contentsOf: runsFile),
               let list = try? JSONDecoder().decode([WidgetRun].self, from: data)
         else { return [] }
         // Hermes takes minutes, not hours; anything older was lost.
         return list.filter { Date().timeIntervalSince($0.startedAt) < 30 * 60 }
     }
 
-    private static func saveRuns(_ runs: [WidgetRun]) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(runs), forKey: runsKey)
+    private func saveRuns(_ runs: [WidgetRun]) {
+        if let data = try? JSONEncoder().encode(runs) { try? Shared.writeCache(data, to: runsFile) }
     }
 }

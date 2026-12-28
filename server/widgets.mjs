@@ -251,7 +251,7 @@ export function attachWidgets(app, run, complete) {
     )
       return c.json({ error: "Invalid widget" }, 400);
     const prior = state.widgets?.[widget];
-    run(id, async (signal) => {
+    run(c, id, async (signal) => {
       const response = await complete(
         "Create a compact static widget. Return only simple HTML, using h1, small and p. No code fences, scripts, links or CSS. Up to 40 words. Never invent live data. Existing content: " +
           (prior?.html || "") +

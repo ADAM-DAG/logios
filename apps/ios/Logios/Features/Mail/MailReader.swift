@@ -165,9 +165,13 @@ private struct MailPage: View {
     @State private var open: Set<String> = []
     @State private var unfolded = false
 
+    private var offlineSummary: Bool {
+        mail.loaded != true && !store.live && store.offline != nil
+    }
+
     private var thread: [MailMessage] {
         if mail.loaded == true, let m = mail.messages, !m.isEmpty { return m }
-        if mail.loaded == true || store.failedLoads.contains(mail.id) {
+        if mail.loaded == true || offlineSummary || store.failedLoads.contains(mail.id) {
             return [MailMessage(id: "\(mail.id)-body", kind: .incoming, sender: mail.from, at: mail.receivedAt, text: mail.body ?? mail.summary)]
         }
         return []
@@ -241,9 +245,10 @@ private struct MailPage: View {
             LiveBrief(mail: mail).padding(.top, 16)
             Group {
                 if let m {
-                    if store.failedLoads.contains(mail.id) {
+                    if offlineSummary || store.failedLoads.contains(mail.id) {
                         HStack {
-                            Text("Logios didn't send the conversation.").font(.subheadline).foregroundStyle(Palette.t3)
+                            Text(offlineSummary ? "Offline. Showing the saved summary." : "Logios didn't send the conversation.")
+                                .font(.subheadline).foregroundStyle(Palette.t3)
                             Spacer()
                             LButton(kind: .ghost) { Task { await store.retryLoad(mail.id) } } label: { Text("Try again") }
                         }
@@ -501,6 +506,7 @@ private struct DraftCard: View {
 
     var body: some View {
         let tif = store.draft(forMail: mail.id)
+        let reviewed = tif.map(store.review)
         let drafting = tif.map { store.revisingDrafts.contains($0.id) } ?? (mail.drafting == true)
         let text = (tif.map(store.draftText) ?? mail.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -539,9 +545,11 @@ private struct DraftCard: View {
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {
-            if let tif {
-                Button("Send", systemImage: "arrow.up.circle") { store.sendDraft(tif.id) }
-                Button("Delete draft", systemImage: "trash", role: .destructive) { store.deleteDraft(tif.id) }
+            if let reviewed {
+                if !reviewed.draft.needsMac && !drafting && store.conflictingEdit(reviewed.draft) == nil {
+                    Button("Send", systemImage: "arrow.up.circle") { Task { await store.act(on: reviewed, .send) } }
+                    Button("Delete draft", systemImage: "trash", role: .destructive) { Task { await store.act(on: reviewed, .delete) } }
+                }
             } else {
                 Button("Discard", systemImage: "trash", role: .destructive) {
                     withAnimation(Motion.smooth) { store.discardDraft(mail.id) }

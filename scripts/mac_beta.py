@@ -40,8 +40,14 @@ def dashboard_files(platform, web):
     yield "dashboard.mjs", SCRIPTS / "dashboard.mjs"
     for name in files:
         if name.startswith("server/"):
-            yield name, ROOT / name
+            source = ROOT / name
+            if (source.resolve() != source or not source.is_file()
+                    or (source.suffix != ".mjs" and name != "server/catalog.json")):
+                raise ValueError("Unexpected server file " + name)
+            yield name, source
     for path in sorted(web.rglob("*")):
+        if path.is_symlink():
+            raise ValueError("Unexpected build symlink")
         if not path.is_file():
             continue
         name = path.relative_to(web).as_posix()

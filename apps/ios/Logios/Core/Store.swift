@@ -59,6 +59,11 @@ struct Toast: Identifiable {
 /// Mirrors the web board's Zustand store (`src/lib/store.ts`).
 @MainActor @Observable
 final class AppStore {
+    let api = API()
+    private var scope: String { api.pairing.scope }
+    private var archive: ChatArchive { ChatArchive(scope: scope) }
+    @ObservationIgnored private var lastWidgetEntry: StatusEntry?
+
     // Snapshot
     var mails: [Mail] = []
     /// Drafts waiting in Logios, Hermes's and his own.
@@ -116,8 +121,8 @@ final class AppStore {
     @ObservationIgnored private var pendingFeed: String?
 
     // Drafts
-    /// Text he changed in a draft and hasn't saved yet, by draft id.
-    var draftEdits: [String: String] = [:]
+    /// Each unsaved edit belongs to one exact revision, even after a refresh.
+    var draftEdits: [String: DraftReview] = [:]
     /// Drafts Hermes is rewriting.
     var revisingDrafts: Set<String> = []
     /// Drafts on their way out (sending or deleted), during the undo window and until Logios answers.
@@ -144,22 +149,22 @@ final class AppStore {
     /// Models the chat can use, and his pick. Remembered between launches.
     var loadingModels = false
     var chatModels: ChatModels?
-    var chatModel: String? = UserDefaults.standard.string(forKey: "chatModel") {
-        didSet { UserDefaults.standard.set(chatModel, forKey: "chatModel") }
+    var chatModel: String? {
+        didSet { UserDefaults.standard.set(chatModel, forKey: "chatModel." + scope) }
     }
-    var chatEffort: String? = UserDefaults.standard.string(forKey: "chatEffort") {
-        didSet { UserDefaults.standard.set(chatEffort, forKey: "chatEffort") }
+    var chatEffort: String? {
+        didSet { UserDefaults.standard.set(chatEffort, forKey: "chatEffort." + scope) }
     }
 
     /// Mails closed here that Logios may not have applied yet. Kept out of
     /// every list, the briefing and the widget until the server agrees.
     var closed: [String: Date] = Shared.closedMails() {
         didSet {
-            Shared.saveClosedMails(closed)
-            WidgetCenter.shared.reloadAllTimelines()
+            Shared.saveClosedMails(closed, pairing: api.pairing)
+            WidgetCenter.shared.reloadTimelines(ofKind: "LogiosStatus")
         }
     }
-    @ObservationIgnored private var mailLoads: Set<String> = []
+    private let mailLoads = MailDetailLoads()
     @ObservationIgnored private var digestPending = false
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -173,13 +178,27 @@ final class AppStore {
 
     init() {
         widgets.store = self
-        let saved = ChatArchive.load()
+        chatModel = UserDefaults.standard.string(forKey: "chatModel." + scope)
+        chatEffort = UserDefaults.standard.string(forKey: "chatEffort." + scope)
+        let saved = archive.load()
         chatThread = saved.current
         chat = saved.current.messages
         pastChats = saved.past
         if let cached = Shared.cachedSnapshot() {
             apply(cached, live: false)
         }
+    }
+
+    func disconnect() {
+        mailLoads.cancelAll()
+        queuedPhotos.removeAll()
+        pendingComposers.removeAll()
+        chatAttachments = []
+        chatDraft = ""
+        for work in draftWork.values { work.cancel() }
+        for follow in follows.values { follow.task.cancel() }
+        widgets.disconnect()
+        toastTask?.cancel()
     }
 
     // MARK: - Sync
@@ -197,11 +216,17 @@ final class AppStore {
         refreshing = true
         defer { refreshing = false }
         do {
-            let (snap, data) = try await API.snapshot()
-            Shared.saveSnapshot(data)
+            let snap = try await api.snapshot()
+            guard !Task.isCancelled, api.pairing.current else { return false }
+            Shared.saveSnapshot(snap, pairing: api.pairing)
             apply(snap, live: true)
             offline = nil
-            WidgetCenter.shared.reloadAllTimelines()
+            let entry = StatusEntry(snap, stale: false)
+            if lastWidgetEntry?.needs != entry.needs || lastWidgetEntry?.top != entry.top ||
+                lastWidgetEntry?.subs != entry.subs || lastWidgetEntry?.running != entry.running {
+                lastWidgetEntry = entry
+                WidgetCenter.shared.reloadTimelines(ofKind: "LogiosStatus")
+            }
             return true
         } catch {
             if (error as? URLError)?.code == .userAuthenticationRequired { needsPairing = true }
@@ -299,7 +324,7 @@ final class AppStore {
     func machine(_ id: String?) -> Machine? { id.flatMap { id in machines.first { $0.id == id } } }
 
     func loadInbox() async {
-        guard let latest = try? await API.inbox(), !Task.isCancelled else { return }
+        guard let latest = try? await api.inbox(), !Task.isCancelled else { return }
         inbox = latest
         if inbox.name(inboxFilter) == nil { inboxFilter = nil }
     }
@@ -318,7 +343,7 @@ final class AppStore {
         Task {
             defer { movingMail.remove(mail.id) }
             do {
-                try await API.label(mail.id, as: target)
+                try await api.label(mail.id, as: target)
                 if self.mail(mail.id)?.bucket == mail.bucket {
                     patch(mail.id) { $0.bucket = target }
                     if target == .needs {
@@ -364,7 +389,7 @@ final class AppStore {
         if pop { self.pop(mail: id) }
         Push.clear(mails: [id])
         Task {
-            do { try await API.setStatus([id], Self.tifmailStatus[state] ?? "done") } catch {
+            do { try await api.setStatus([id], Self.tifmailStatus[state] ?? "done") } catch {
                 closed[id] = nil
                 patch(id) { $0.state = .open }
                 show("Logios refused the change: \(error.localizedDescription)")
@@ -374,7 +399,7 @@ final class AppStore {
             guard let self else { return }
             self.closed[id] = nil
             self.patch(id) { $0.state = .open }
-            Task { try? await API.setStatus([id], "open") }
+            Task { try? await api.setStatus([id], "open") }
         }
     }
 
@@ -388,7 +413,7 @@ final class AppStore {
         let list = Array(target)
         Push.clear(mails: list)
         Task {
-            do { try await API.setStatus(list, "done") } catch {
+            do { try await api.setStatus(list, "done") } catch {
                 for id in list {
                     closed[id] = nil
                     patch(id) { $0.state = .open }
@@ -401,16 +426,20 @@ final class AppStore {
             guard let self else { return }
             list.forEach { self.closed[$0] = nil }
             for i in self.mails.indices where target.contains(self.mails[i].id) { self.mails[i].state = .open }
-            Task { try? await API.setStatus(list, "open") }
+            Task { try? await api.setStatus(list, "open") }
         }
     }
 
     func loadMail(_ id: String) async {
-        guard live, let m = mail(id), m.loaded != true, !mailLoads.contains(id) else { return }
-        mailLoads.insert(id)
-        defer { mailLoads.remove(id) }
+        guard !Task.isCancelled, live, let m = mail(id), m.loaded != true else { return }
+        await mailLoads.request(id) { [self] in await fetchMail(id) }.value
+    }
+
+    private func fetchMail(_ id: String) async {
         do {
-            let d = try await API.mail(id)
+            let d = try await api.mail(id)
+            guard !Task.isCancelled, api.pairing.current else { return }
+            failedLoads.remove(id)
             patch(id) { m in
                 m.loaded = true
                 m.messages = d.messages ?? []
@@ -420,6 +449,7 @@ final class AppStore {
                 if m.draft == nil { m.draft = d.draft }
             }
         } catch {
+            guard !Task.isCancelled else { return }
             patch(id) { $0.loaded = false }
             failedLoads.insert(id)
         }
@@ -460,7 +490,7 @@ final class AppStore {
     @discardableResult
     private func loadMissingMail(_ id: String, from: String?, subject: String?) async -> Bool {
         guard mail(id) == nil, closed[id] == nil else { return false }
-        guard let d = try? await API.mail(id) else { return false }
+        guard let d = try? await api.mail(id) else { return false }
         guard let messages = d.messages, let last = messages.last(where: { $0.kind == .incoming }) ?? messages.last else { return true }
         guard mail(id) == nil, closed[id] == nil else { return false }
         let sender = from?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -476,6 +506,8 @@ final class AppStore {
     }
 
     func retryLoad(_ id: String) async {
+        if !live { await refresh() }
+        guard live else { return }
         failedLoads.remove(id)
         await loadMail(id)
     }
@@ -487,7 +519,7 @@ final class AppStore {
         Haptics.tap()
         patch(id) { $0.briefState = .loading }
         do {
-            let d = try await API.brief(id)
+            let d = try await api.brief(id)
             patch(id) { m in
                 m.briefState = .ready
                 m.brief = d.brief ?? []
@@ -508,7 +540,7 @@ final class AppStore {
         patch(id) { $0.drafting = true }
         let current = m.draft?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? m.draft : nil
         do {
-            let d = try await API.writeDraft(id, instruction: instruction, current: current)
+            let d = try await api.writeDraft(id, instruction: instruction, current: current)
             guard let draft = d.draft else { throw API.Failure(message: "no draft came back") }
             patch(id) { m in
                 m.drafting = false
@@ -540,12 +572,25 @@ final class AppStore {
 
     /// Hand the reply to Logios as a draft; it then lives in Drafts, where it is edited and sent.
     @discardableResult
-    func saveDraft(_ id: String, quiet: Bool = false) async -> MailDraft? {
+    func saveDraft(_ id: String, sending review: ReplyReview? = nil) async -> MailDraft? {
         guard let m = mail(id), let body = m.draft, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, savingDraft == nil else { return nil }
+        guard draft(id) == nil, review == nil || review == ReplyReview(m) else {
+            show("The reply changed. Review it in Drafts.")
+            return nil
+        }
         savingDraft = id
         defer { savingDraft = nil }
         do {
-            var saved = try await API.saveDraft(id, body: body)
+            var saved = try await api.saveDraft(id, body: body)
+            if let review {
+                // A later list refresh cannot confirm which revision this request created.
+                guard let saved, review.matches(saved), mail(id).flatMap(ReplyReview.init) == review,
+                      draftEdits[id] == nil, leavingDrafts[id] == nil,
+                      draft(id) == nil || draft(id) == saved else {
+                    show("Nothing sent. Check the reply in Drafts.")
+                    return nil
+                }
+            }
             if let saved {
                 drafts.removeAll { $0.id == saved.id }
                 drafts.insert(saved, at: 0)
@@ -555,7 +600,7 @@ final class AppStore {
                 saved = draft(forMail: id)
             }
             patch(id) { $0.draft = saved == nil ? $0.draft : nil; $0.draftSaved = true }
-            if !quiet {
+            if review == nil {
                 Haptics.success()
                 show("Saved to Drafts")
             }
@@ -575,7 +620,7 @@ final class AppStore {
         digestPending = true
         Haptics.tap()
         do {
-            let d = try await API.digest()
+            let d = try await api.digest()
             digestPending = false
             digest = d
             digestState = .idle
@@ -609,7 +654,7 @@ final class AppStore {
 
     private func saveSubscriptions() {
         let subs = subscriptions
-        Task { try? await API.saveSubscriptions(subs) }
+        Task { try? await api.saveSubscriptions(subs) }
     }
 
     // MARK: - Toasts
@@ -645,7 +690,7 @@ final class AppStore {
         guard !loadingModels else { return }
         loadingModels = true
         defer { loadingModels = false }
-        guard let m = try? await API.chatModels() else { return }
+        guard let m = try? await api.chatModels() else { return }
         chatModels = m
         if let effort = chatEffort, !m.efforts.contains(effort) { chatEffort = nil }
     }
@@ -662,13 +707,13 @@ final class AppStore {
         guard chat.last?.id == message.id, let id = message.runId,
               !hermesStreaming, !message.error, let action = chat.last?.mail?.approvalTitle else { return }
         chat.append(ChatMessage(role: .me, text: action))
-        startReply(action, images: [], approval: id)
+        startReply(action, delivery: ChatDelivery(textModel: chatModel), approval: id)
     }
 
     func cancelReview(_ message: ChatMessage) async {
         guard chat.last?.id == message.id, let id = message.runId else { return }
         do {
-            try await API.stopReply(id)
+            try await api.stopReply(id)
             edit(id) { $0.mail?.confirm = false; $0.mail?.more = false }
             saveChats()
         } catch { show("Couldn’t cancel the review. Try again.") }
@@ -676,53 +721,73 @@ final class AppStore {
 
     /// Send now, or, while Hermes is still answering, show it in the chat and send
     /// it when that reply ends.
-    func sendChat(_ raw: String, images: [ChatAttachment] = []) {
+    @discardableResult
+    func sendChat(_ raw: String, images: [ChatAttachment] = []) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !images.isEmpty else { return }
+        guard !text.isEmpty || !images.isEmpty else { return false }
+        let delivery: ChatDelivery
+        if images.isEmpty {
+            delivery = ChatDelivery(textModel: chatModel)
+        } else {
+            guard let photos = ChatDelivery(photoModel: chatModels?.routes?.vision,
+                                            available: chatModels?.models.map(\.id) ?? [],
+                                            images: images.map(\.dataURL)) else {
+                show(chatModels == nil ? "Can’t check the photo model. Try again." : "Choose a photo model in AI defaults first.")
+                Task { await loadChatModels() }
+                return false
+            }
+            delivery = photos
+        }
         Haptics.tap()
         let message = ChatMessage(
             role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb),
             queued: hermesStreaming ? true : nil,
-            queuedModel: hermesStreaming ? (chatModel ?? "") : nil
+            queuedModel: hermesStreaming && images.isEmpty ? (chatModel ?? "") : nil
         )
         chat.append(message)
         if hermesStreaming {
-            queuedImages[message.id] = images.map(\.dataURL)
+            if !images.isEmpty { queuedPhotos[message.id] = delivery }
             saveChats()
         } else {
-            startReply(text, images: images.map(\.dataURL))
+            startReply(text, delivery: delivery)
         }
+        return true
     }
 
-    /// Photos of queued messages, kept until they go out.
-    @ObservationIgnored private var queuedImages: [String: [String]] = [:]
+    @ObservationIgnored private var queuedPhotos: [String: ChatDelivery] = [:]
 
     /// Merge adjacent text for the same model. Keep each photo request separate
     /// so unrelated text never goes to the photo model.
     private func sendQueued() {
         guard !hermesStreaming else { return }
-        let waiting = chat.indices.filter { chat[$0].queued == true }
-        guard let first = waiting.first else { return }
-        let choice = chat[first].queuedModel
-        var texts: [String] = []
-        var images: [String] = []
-        for i in waiting {
-            if i != first && (chat[i].queuedModel != choice || chat[i].images != nil || chat[first].images != nil) {
-                break
+        while let first = chat.firstIndex(where: { $0.queued == true }) {
+            let message = chat[first]
+            chat[first].queued = nil
+            chat[first].queuedModel = nil
+            guard let delivery = ChatDelivery.queued(textModel: message.queuedModel, thumbnails: message.images,
+                                                      photos: queuedPhotos.removeValue(forKey: message.id)) else {
+                chat[first].error = true
+                saveChats()
+                continue
             }
-            chat[i].queued = nil
-            chat[i].queuedModel = nil
-            if !chat[i].text.isEmpty { texts.append(chat[i].text) }
-            images += queuedImages.removeValue(forKey: chat[i].id) ?? []
+            var texts = [message.text]
+            if message.images == nil {
+                for i in (first + 1)..<chat.count where chat[i].queued == true {
+                    guard chat[i].images == nil, chat[i].queuedModel == message.queuedModel else { break }
+                    chat[i].queued = nil
+                    chat[i].queuedModel = nil
+                    texts.append(chat[i].text)
+                }
+            }
+            startReply(texts.joined(separator: "\n\n"), delivery: delivery)
+            return
         }
-        startReply(texts.joined(separator: "\n\n"), images: Array(images.prefix(4)), queuedModel: choice)
     }
 
-    private func startReply(_ text: String, images: [String], approval: String? = nil, queuedModel: String? = nil) {
+    private func startReply(_ text: String, delivery: ChatDelivery, approval: String? = nil) {
         let last = chat.last { $0.role == .hermes && $0.runId != nil }
         let previous = approval ?? (last?.error == false ? last?.runId : nil)
-        let pick = queuedModel ?? chatModel
-        let model = images.isEmpty ? (pick == "" ? nil : pick) : chatModels?.routes?.vision
+        let model = delivery.model
         let runId = UUID().uuidString.lowercased()
         let selected = chatModels?.models.first { $0.id == (model ?? chatModels?.current) }
         let label = selected.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
@@ -733,8 +798,8 @@ final class AppStore {
         }
         chat.append(ChatMessage(role: .hermes, text: "", streaming: true, model: label, runId: runId))
         saveChats()
-        HermesLive.start(prompt: text.isEmpty ? (images.count > 1 ? "Photos" : "Photo") : text, runId: runId, model: label)
-        follow(runId, API.sendChat(text, images: images, id: runId, session: chatThread.session, label: label, model: model, effort: chatEffort, previous: previous, confirm: approval != nil))
+        HermesLive.start(runId: runId, api: api)
+        follow(runId, api.sendChat(text, images: delivery.images, id: runId, session: chatThread.session, label: label, model: model, effort: chatEffort, previous: previous, confirm: approval != nil))
     }
 
     /// Pick up every reply still being written, in this chat and the earlier ones:
@@ -745,7 +810,7 @@ final class AppStore {
     func resumeChat(restart: Bool = false) {
         let running = (chat + pastChats.flatMap(\.messages)).compactMap { $0.streaming ? $0.runId : nil }
         for id in running where restart || follows[id] == nil {
-            follow(id, API.followReply(id))
+            follow(id, api.followReply(id))
         }
         sendQueued()
     }
@@ -787,7 +852,7 @@ final class AppStore {
     func stopChat() {
         guard let m = streamingReply, let id = m.runId else { return }
         Task {
-            try? await API.stopReply(id)
+            try? await api.stopReply(id)
             // The stream brings the stop back; if the board can't be reached, stop here.
             try? await Task.sleep(for: .seconds(3))
             guard chat.contains(where: { $0.runId == id && $0.streaming }) else { return }
@@ -819,19 +884,35 @@ final class AppStore {
             chatThread = next
             chat = next.messages
         }
+        let draft = pendingComposers.removeValue(forKey: id)
+        chatDraft = draft?.text ?? ""
+        chatAttachments = draft?.photos ?? []
         saveChats()
         resumeChat()
     }
 
     func deleteChat(_ id: String) {
+        guard let old = pastChats.first(where: { $0.id == id }) else { return }
+        forgetPending(in: old)
         pastChats.removeAll { $0.id == id }
         saveChats()
     }
 
+    /// Unsent text and full photos stay in memory with the conversation they belong to.
+    @ObservationIgnored private var pendingComposers: [String: (text: String, photos: [ChatAttachment])] = [:]
+
+    private func forgetPending(in thread: ChatThread) {
+        pendingComposers[thread.id] = nil
+        for message in thread.messages { queuedPhotos[message.id] = nil }
+    }
+
     private func archiveCurrent() {
-        guard !chat.isEmpty else { return }
+        if !chatDraft.isEmpty || !chatAttachments.isEmpty {
+            pendingComposers[chatThread.id] = (chatDraft, chatAttachments)
+        } else if chat.isEmpty { return }
         chatThread.messages = chat
         pastChats.insert(chatThread, at: 0)
+        for old in pastChats.dropFirst(30) { forgetPending(in: old) }
         pastChats = Array(pastChats.prefix(30))
     }
 
@@ -878,7 +959,7 @@ final class AppStore {
                     break
                 }
                 try? await Task.sleep(for: .seconds(Double(attempt) * 2))
-                source = API.followReply(id)
+                source = api.followReply(id)
             }
             // Given up for now; the next refresh or return to the app tries again.
             unfollow(id, token)
@@ -962,12 +1043,12 @@ final class AppStore {
     private func saveChats() {
         lastChatSave = .now
         chatThread.messages = chat
-        ChatArchive.save(current: chatThread, past: pastChats)
+        archive.save(current: chatThread, past: pastChats)
     }
 
     // MARK: Messages Hermes sent on his own
 
-    private static let feedSeenKey = "hermesFeedSeen"
+    private var feedSeenKey: String { "hermesFeedSeen." + scope }
 
     /// Scheduled jobs and posted messages join the open chat once each, in time
     /// order, the way the web board's chat takes them (`withFeed` in its store).
@@ -976,7 +1057,7 @@ final class AppStore {
     private func mergeFeed(_ feed: [FeedMessage]) {
         let feed = feed.filter { !$0.id.isEmpty }
         guard !feed.isEmpty else { return }
-        let had = UserDefaults.standard.stringArray(forKey: Self.feedSeenKey)
+        let had = UserDefaults.standard.stringArray(forKey: feedSeenKey)
         let seen = Set(had ?? [])
         let inChats = Set((chat + pastChats.flatMap(\.messages)).map(\.id))
         let since: Millis = had == nil ? (Date().timeIntervalSince1970 - 3 * 86400) * 1000 : 0
@@ -985,7 +1066,7 @@ final class AppStore {
         }
         let newIds = feed.map(\.id).filter { !seen.contains($0) }
         if had == nil || !newIds.isEmpty {
-            UserDefaults.standard.set(Array(((had ?? []) + newIds).suffix(300)), forKey: Self.feedSeenKey)
+            UserDefaults.standard.set(Array(((had ?? []) + newIds).suffix(300)), forKey: feedSeenKey)
         }
         if !fresh.isEmpty {
             withAnimation(.easeInOut(duration: 0.22)) {
@@ -1018,43 +1099,74 @@ final class AppStore {
 }
 
 /// The chats with Hermes, kept on the phone between launches.
-enum ChatArchive {
-    private static var dir: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
-    private static var file: URL { dir.appending(path: "chats.json") }
-    /// Before there were several chats.
-    private static var legacy: URL { dir.appending(path: "chat.json") }
+struct ChatArchive {
+    let scope: String
+    private var root: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    private var dir: URL { root.appending(path: scope, directoryHint: .isDirectory) }
+    private var file: URL { dir.appending(path: "chats.json") }
 
     private struct Saved: Codable {
         var current: ChatThread
         var past: [ChatThread]
     }
 
-    static func load() -> (current: ChatThread, past: [ChatThread]) {
+    func load() -> (current: ChatThread, past: [ChatThread]) {
+        // Associate a pre-upgrade archive only with the credential present at
+        // first launch. Never resume queued work from an unscoped archive.
+        let marker = "originalChatScope"
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: marker) == nil { defaults.set(scope, forKey: marker) }
+        guard scope != "unpaired" else { return (ChatThread(), []) }
         let decoder = JSONDecoder()
         if let data = try? Data(contentsOf: file), let saved = try? decoder.decode(Saved.self, from: data) {
-            return (tidy(saved.current), saved.past.map(tidy))
+            return (tidy(saved.current), saved.past.map { tidy($0) })
         }
-        if let data = try? Data(contentsOf: legacy), let list = try? decoder.decode([ChatMessage].self, from: data) {
-            return (tidy(ChatThread(session: nil, messages: list)), [])
+        guard defaults.string(forKey: marker) == scope else { return (ChatThread(), []) }
+        for name in ["chats.json", "chat.json"] {
+            var old = root.appending(path: name)
+            guard let data = try? Data(contentsOf: old) else { continue }
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try? old.setResourceValues(flags)
+            if let saved = try? decoder.decode(Saved.self, from: data) {
+                return (tidy(saved.current, legacy: true), saved.past.map { tidy($0, legacy: true) })
+            }
+            if let list = try? decoder.decode([ChatMessage].self, from: data) {
+                return (tidy(ChatThread(session: nil, messages: list), legacy: true), [])
+            }
         }
         return (ChatThread(), [])
     }
 
     /// A reply with a run id may still be on its way on the board; the rest were cut off.
-    private static func tidy(_ t: ChatThread) -> ChatThread {
+    private func tidy(_ t: ChatThread, legacy: Bool = false) -> ChatThread {
         var t = t
         t.messages = t.messages.map { m in
             var m = m
+            if m.queued == true && m.images != nil {
+                m.queued = nil
+                m.queuedModel = nil
+                m.error = true
+            }
+            if legacy { m.queued = false; m.runId = nil }
             if m.streaming && m.runId == nil { m.streaming = false; m.activity = nil }
             return m
         }
         return t
     }
 
-    static func save(current: ChatThread, past: [ChatThread]) {
+    func save(current: ChatThread, past: [ChatThread]) {
+        guard scope != "unpaired" else { return }
         var current = current
         current.messages = Array(current.messages.suffix(120))
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(Saved(current: current, past: past)).write(to: file, options: .atomic)
+        var directory = dir
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try directory.setResourceValues(flags)
+            try JSONEncoder().encode(Saved(current: current, past: past.filter { !$0.messages.isEmpty }))
+                .write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch { return }
     }
 }

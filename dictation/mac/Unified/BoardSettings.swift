@@ -340,6 +340,6 @@ private struct ServiceEditor: View {
 }
 
 @MainActor func copyText(_ value: String) {
-  NSPasteboard.general.clearContents()
+  NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
   NSPasteboard.general.setString(value, forType: .string)
 }
