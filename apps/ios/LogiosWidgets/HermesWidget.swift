@@ -8,22 +8,6 @@ import WidgetKit
 
 // MARK: - Board
 
-/// The board's list of Hermes widgets.
-struct HermesWidgetList: Codable, Sendable {
-    struct Item: Codable, Sendable {
-        var id: String
-        var title: String
-        var version: String?
-        var ready: Bool?
-    }
-    struct Background: Codable, Sendable {
-        var dark: String
-        var light: String
-    }
-    var widgets: [Item]
-    var background: Background?
-}
-
 struct HermesWidgets {
     private let pairing = Pairing()
     private var directory: URL { Shared.cache(pairing).appending(path: "hermes-widgets", directoryHint: .isDirectory) }
@@ -59,39 +43,29 @@ struct HermesWidgets {
         }
     }
 
-    private func imageFile(_ id: String, _ size: String, _ scheme: String) -> URL {
-        directory.appending(path: "\(safe(id))-\(size)-\(scheme).png")
+    func cachedImages(_ item: HermesWidgetList.Item, _ family: WidgetFamily) -> (dark: UIImage, light: UIImage?)? {
+        guard pairing.current, let pair = item.cachedImages(in: directory, size: size(family)),
+              let dark = UIImage(data: pair.dark) else { return nil }
+        return (dark, UIImage(data: pair.light))
     }
 
-    private func versionFile(_ id: String, _ size: String) -> URL {
-        directory.appending(path: "\(safe(id))-\(size).version")
-    }
-
-    private func safe(_ id: String) -> String {
-        String(id.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
-    }
-
-    func cachedImages(_ id: String, _ family: WidgetFamily) -> (dark: UIImage, light: UIImage?)? {
+    /// Use a fresh dark picture for both schemes if the new light picture isn't ready.
+    func images(_ item: HermesWidgetList.Item, _ family: WidgetFamily) async -> (dark: UIImage, light: UIImage?)? {
+        guard item.ready != false else { return nil }
+        if let cached = cachedImages(item, family) { return cached }
         let size = size(family)
-        guard pairing.current, let dark = UIImage(contentsOfFile: imageFile(id, size, "dark").path()) else { return nil }
-        return (dark, UIImage(contentsOfFile: imageFile(id, size, "light").path()))
-    }
-
-    /// Downloads both schemes unless the cached pair already has this version.
-    /// Returns false when the board couldn't give us a picture (not rendered yet, or offline).
-    @discardableResult
-    func refreshImages(_ item: HermesWidgetList.Item, _ family: WidgetFamily) async -> Bool {
-        let size = size(family)
-        let cachedVersion = try? String(contentsOf: versionFile(item.id, size), encoding: .utf8)
-        if let v = item.version, v == cachedVersion, cachedImages(item.id, family) != nil { return true }
         async let dark = fetchImage(item.id, size, "dark")
         async let light = fetchImage(item.id, size, "light")
-        guard let d = await dark else { return false }
-        let l = await light
-        save(d, to: imageFile(item.id, size, "dark"))
-        if let l { save(l, to: imageFile(item.id, size, "light")) }
-        if let v = item.version, l != nil { save(Data(v.utf8), to: versionFile(item.id, size)) }
-        return true
+        let (d, l) = await (dark, light)
+        guard pairing.current, let d, let darkImage = UIImage(data: d) else { return nil }
+        let lightImage = l.flatMap { UIImage(data: $0) }
+        if let version = item.version, let l, lightImage != nil {
+            let pair = HermesWidgetList.Pictures(id: item.id, version: version, dark: d, light: l)
+            if let data = try? PropertyListEncoder().encode(pair) {
+                save(data, to: item.pictureFile(in: directory, size: size))
+            }
+        }
+        return (darkImage, lightImage)
     }
 
     private func fetchImage(_ id: String, _ size: String, _ scheme: String) async -> Data? {
@@ -101,8 +75,7 @@ struct HermesWidgets {
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
         guard let (data, res) = try? await pairing.data(for: req),
-              (res as? HTTPURLResponse)?.statusCode == 200,
-              UIImage(data: data) != nil
+              (res as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
         return data
     }
@@ -180,12 +153,15 @@ struct HermesEntry: TimelineEntry {
 
 struct HermesProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> HermesEntry {
-        cached(id: HermesWidgets().cachedList()?.widgets.first?.id, context.family) ?? .empty
+        .empty
     }
 
     func snapshot(for configuration: HermesWidgetIntent, in context: Context) async -> HermesEntry {
-        let id = configuration.widget?.id ?? HermesWidgets().cachedList()?.widgets.first?.id
-        if let e = cached(id: id, context.family) { return e }
+        let widgets = HermesWidgets()
+        if let list = widgets.cachedList(), let item = list.selected(configuration.widget?.id),
+           let images = widgets.cachedImages(item, context.family) {
+            return entry(images, list.background)
+        }
         return await fresh(configuration, context.family)
     }
 
@@ -194,21 +170,15 @@ struct HermesProvider: AppIntentTimelineProvider {
         return Timeline(entries: [e], policy: .after(.now.addingTimeInterval(30 * 60)))
     }
 
-    /// Asks the board, falling back to the pictures we kept.
+    /// Only a widget still in the latest list may use cached images.
     private func fresh(_ configuration: HermesWidgetIntent, _ family: WidgetFamily) async -> HermesEntry {
         let widgets = HermesWidgets()
-        let list = await widgets.list()
-        let id = configuration.widget?.id ?? list?.widgets.first?.id
-        guard let id else { return .empty }
-        if let item = list?.widgets.first(where: { $0.id == id }) {
-            await widgets.refreshImages(item, family)
-        }
-        return cached(id: id, family, list: list) ?? .empty
+        guard let list = await widgets.list(), let item = list.selected(configuration.widget?.id),
+              let images = await widgets.images(item, family) else { return .empty }
+        return entry(images, list.background)
     }
 
-    private func cached(id: String?, _ family: WidgetFamily, list: HermesWidgetList? = nil) -> HermesEntry? {
-        guard let id, let images = HermesWidgets().cachedImages(id, family) else { return nil }
-        let bg = (list ?? HermesWidgets().cachedList())?.background
+    private func entry(_ images: (dark: UIImage, light: UIImage?), _ bg: HermesWidgetList.Background?) -> HermesEntry {
         return HermesEntry(
             date: .now,
             dark: images.dark,

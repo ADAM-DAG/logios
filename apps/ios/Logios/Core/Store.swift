@@ -506,6 +506,8 @@ final class AppStore {
     }
 
     func retryLoad(_ id: String) async {
+        if !live { await refresh() }
+        guard live else { return }
         failedLoads.remove(id)
         await loadMail(id)
     }
