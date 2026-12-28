@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -39,6 +39,17 @@ test("private install, login, connectors, media, persistent state and revocation
     PORT,
     LOGIOS_HOME: mkdtempSync(join(tmpdir(), "logios-check-")),
   };
+  env.LOGIOS_T3_REPORT = join(env.LOGIOS_HOME, "synthetic-report.json");
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const marker = "dashboard-only-fixture";
+  writeFileSync(env.LOGIOS_T3_REPORT, JSON.stringify({
+    midnight, at: Date.now(), startedToday: 1, settledTotal: 0,
+    threads: [{ id: "thread", title: "Work", other: marker, note: { extra: marker } }],
+    totals: { [midnight]: { codex: 27, private: { value: marker } } },
+    projects: [{ project: "One", tokens: 27, path: marker }],
+    peers: [{ id: "peer", name: "Phone", sessions: [{ title: marker }] }],
+    limits: [{ id: "plan", provider: "test", extra: marker, windows: [{ label: "Week", extra: marker }] }],
+  }));
   const api = (path, init) =>
     fetch("http://127.0.0.1:" + PORT + "/api/" + path, init);
   let child;
@@ -104,6 +115,12 @@ test("private install, login, connectors, media, persistent state and revocation
   assert.notEqual((await snapshot(other)).browserScope, first);
   const phone = await snapshot(cookie, "snapshot?view=phone");
   assert(!("browserScope" in phone) && !("overview" in phone));
+  assert.equal((await snapshot(cookie)).threads[0].other, marker);
+  assert(!JSON.stringify(phone).includes(marker));
+  assert.deepEqual(phone.threads[0], { id: "thread", title: "Work" });
+  assert.equal(phone.machines[1].name, "Phone");
+  assert.deepEqual(phone.usage.at(-1).tokens, { codex: 27 });
+  assert.deepEqual(phone.subscriptions.find(s => s.id === "plan").windows, [{ label: "Week" }]);
   assert.equal((await api("snapshot", { headers: { cookie, authorization: "Bearer " + key } })).status, 401);
   assert.equal(
     (
@@ -243,6 +260,10 @@ test("private install, login, connectors, media, persistent state and revocation
   );
   const info = await (await api("chat/models", {headers})).json();
   assert.equal(info.chatStatus, "unselected");
+  const options = await (await api("chat/models?view=phone", { headers })).json();
+  assert.deepEqual(Object.keys(options).sort(), ["current", "efforts", "models", "provider", "routes"]);
+  assert.deepEqual(options.routes, { vision: info.routes.vision });
+  assert.deepEqual(options.models, info.models.map(({ id, label }) => ({ id, label })));
   assert.equal((await write("models",{...info.routes,chat:"hermes"})).status,200);
   const chat = await api("chat", {
     headers,

@@ -262,6 +262,22 @@ test("two TLS inboxes verify SMTP on setup and disconnect independently", async 
     await save("read", "ask");
     assert.equal(mailAllowed(id, true), false);
   });
+  await t.test("a stale phone reply never overwrites an existing draft", async () => {
+    const { state } = await import("../server/state.mjs");
+    const { saveReply } = await import("../server/drafts.mjs");
+    const app = new Hono();
+    app.post("/reply", c => saveReply(c, rows[0]));
+    const save = (path, body) => app.request(path, {
+      method: "POST", body: JSON.stringify({ body }),
+      headers: { "content-type": "application/json" },
+    });
+    const first = await (await save("/reply?view=phone", "First draft")).json();
+    assert.equal(first.draft.text, "First draft");
+    assert.equal((await save("/reply?view=phone", "Stale edit")).status, 409);
+    assert.equal(state.drafts[rows[0].id].base, first.draft.base);
+    assert.equal((await save("/reply", "Desktop edit")).status, 200);
+    assert.equal(state.drafts[rows[0].id].text, "Desktop edit");
+  });
   await t.test(
     "only a trusted signature sends one threaded reply over TLS",
     async () => {

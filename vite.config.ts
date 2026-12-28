@@ -14,6 +14,7 @@ export default defineConfig({
     {
       name: "logios-notices",
       generateBundle() {
+        if (!lstatSync("public").isDirectory()) throw new Error("Unexpected public directory");
         for (const [fileName, path] of Object.entries({
           "license.txt": "LICENSE",
           "notice.txt": "NOTICE",

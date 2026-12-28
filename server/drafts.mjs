@@ -31,6 +31,22 @@ export function replyDraft(message, text) {
   };
 }
 
+export async function saveReply(c, message) {
+  const { body } = await c.req.json();
+  if (typeof body !== "string" || !body.trim())
+    return c.json({ error: "Empty draft" }, 400);
+  const phone = c.req.query("view") === "phone";
+  const current = state.drafts[message.id];
+  if (phone && current)
+    return c.json({ error: "A reply already exists. Review it in Drafts." }, 409);
+  if (needsMac(current))
+    return c.json({ error: "Review this draft on your Mac." }, 409);
+  const draft = replyDraft(message, body);
+  state.drafts[message.id] = draft;
+  persist();
+  return c.json({ ok: true, draft: phone ? phoneDraft(draft) : draft });
+}
+
 export function authorize(draft, input, der) {
   const { action, body, device, signedAt, base, signature } = input;
   if (

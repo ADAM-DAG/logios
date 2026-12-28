@@ -101,9 +101,15 @@ export async function resolveModel(task, override) {
 
 let pulling = false;
 export function attachModels(app) {
-  app.get("/api/chat/models", async (c) =>
-    c.json(modelOptions(await catalog())),
-  );
+  app.get("/api/chat/models", async (c) => {
+    const options = modelOptions(await catalog());
+    if (c.req.query("view") !== "phone") return c.json(options);
+    const { provider, current, efforts, routes, models } = options;
+    return c.json({
+      provider, current, efforts, routes: { vision: routes.vision },
+      models: models.map(({ id, label }) => ({ id, label })),
+    });
+  });
   app.put("/api/models", async (c) => {
     const input = await c.req.json();
     const available = (await catalog()).flatMap(options);

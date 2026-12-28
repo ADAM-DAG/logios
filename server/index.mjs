@@ -7,7 +7,7 @@ import {
 import { attachHistory, historySummary } from "./history.mjs";
 import { modelOptions, resetRoutes } from "./models.mjs";
 import { preferences, attachBriefings } from "./briefings.mjs";
-import { attachDrafts, replyDraft } from "./drafts.mjs";
+import { attachDrafts, saveReply } from "./drafts.mjs";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -28,7 +28,7 @@ import {
   snapshot,
   validate,
 } from "./plugins.mjs";
-import { attachMailAccess, collect, connectMail, disconnectMail, mailAllowed, needsMac } from "./mail.mjs";
+import { attachMailAccess, collect, connectMail, disconnectMail, mailAllowed } from "./mail.mjs";
 import { attach, mailTask } from "./chat.mjs";
 import { attachWebPush, forgetBrowser } from "./web-push.mjs";
 import { registerPush, notify, broadcast, hasAlerts } from "./push.mjs";
@@ -416,16 +416,7 @@ app.all("/api/mail/:id/:action?", async (c) => {
   };
   if (!action) return c.json(detail);
   if (c.req.method !== "POST") return c.notFound();
-  if (action === "draft") {
-    const { body } = await c.req.json();
-    if (typeof body !== "string" || !body.trim())
-      return c.json({ error: "Empty draft" }, 400);
-    if (needsMac(state.drafts[id])) return c.json({ error: "Review this draft on your Mac." }, 409);
-    const draft = replyDraft(m, body);
-    state.drafts[id] = draft;
-    persist();
-    return c.json({ ok: true, draft: c.req.query("view") === "phone" ? phoneDraft(draft) : draft });
-  }
+  if (action === "draft") return saveReply(c, m);
   if (action === "brief" || action === "write") {
     const { current, instruction } =
       action === "write" ? await c.req.json() : {};

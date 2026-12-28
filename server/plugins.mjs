@@ -305,6 +305,48 @@ export function phoneDraft(d) {
   return draft;
 }
 
+const summary = (row, keys) => fields(row, keys.filter(k => row[k] === null || typeof row[k] !== "object"));
+const rows = (items, keys) => Array.isArray(items)
+  ? items.filter(v => v && typeof v === "object").map(v => summary(v, keys)) : [];
+
+// Keep future reporter fields and dashboard-only details out of phone refreshes.
+function limitReport(snapshot) {
+  const { machines, subscriptions, usage, threads, projects, handled, feed, digest } = snapshot;
+  snapshot.machines = [machines[0], ...rows(machines.slice(1), [
+    "id", "name", "ip", "os", "primary", "kind", "online", "lastSeen", "connection",
+  ])];
+  snapshot.threads = rows(threads, ["id", "title", "project", "provider", "model", "status",
+    "settled", "startedAt", "updatedAt", "note", "pr", "parentId", "tokens", "machine", "url"]);
+  snapshot.projects = rows(projects, ["project", "tokens", "cost"]);
+  for (const key of ["startedToday", "settledTotal"]) {
+    if (!Number.isSafeInteger(snapshot[key])) snapshot[key] = 0;
+  }
+  snapshot.usage = usage.map(({ date, threadsStarted, tokens }) => ({
+    date, threadsStarted: Number.isSafeInteger(threadsStarted) ? threadsStarted : 0,
+    tokens: Object.fromEntries(Object.entries(tokens ?? {}).filter(
+      ([id, count]) => /^[A-Za-z][A-Za-z0-9-]{0,40}$/.test(id) && Number.isFinite(count),
+    )),
+  }));
+  snapshot.subscriptions = subscriptions.map(sub => ({
+    ...summary(sub, ["id", "provider", "name", "plan", "color", "price", "renewsAt", "paused",
+      "connected", "detected", "checkedAt", "resets", "apiCost"]),
+    windows: rows(sub.windows, ["id", "label", "hours", "used", "resetsAt"]),
+  }));
+  snapshot.handled = handled.map(({ entries, ...group }) => group);
+  snapshot.feed = rows(feed, ["id", "at", "title", "text"]);
+  snapshot.digest = digest && typeof digest === "object" ? {
+    ...summary(digest, ["at", "headline", "rest"]),
+    items: rows(digest.items, ["id", "title", "why", "kind", "due", "from", "project", "url"]),
+  } : null;
+}
+
+function mailSummary(row) {
+  const item = summary(row, ["id", "from", "address", "service", "subject", "receivedAt",
+    "summary", "bucket", "state", "account", "mailbox", "project", "count", "bulk"]);
+  if (row.tag && typeof row.tag === "object") item.tag = summary(row.tag, ["label", "tone"]);
+  return item;
+}
+
 export async function snapshot(probes, inbox, compact = false) {
   const results = probes ?? (await services());
   const checks = results
@@ -432,7 +474,7 @@ export async function snapshot(probes, inbox, compact = false) {
     (m) => !state.status[m.id] || state.status[m.id] === "open",
   );
   const needs = mails.filter((m) => m.bucket === "needs").length;
-  return {
+  const result = {
     generatedAt: now,
     overview: context,
     usage: [],
@@ -441,8 +483,7 @@ export async function snapshot(probes, inbox, compact = false) {
     subscriptions: mergeLimits(state.subscriptions, detected),
     sources,
     projects,
-    mails: compact ? mails.map(row => fields(row, ["id", "from", "address", "service", "subject",
-      "receivedAt", "summary", "tag", "bucket", "state", "account", "mailbox", "project", "count", "bulk"])) : mails,
+    mails: compact ? mails.map(mailSummary) : mails,
     drafts: compact ? Object.values(state.drafts).map(phoneDraft) : Object.values(state.drafts),
     mailCounts: { needs, fyi: mails.length - needs },
     mailTotalToday: all.filter(
@@ -453,4 +494,6 @@ export async function snapshot(probes, inbox, compact = false) {
     digestRunning: false,
     feed: state.feed ?? [],
   };
+  if (compact) limitReport(result);
+  return result;
 }

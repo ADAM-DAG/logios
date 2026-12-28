@@ -76,7 +76,12 @@ export async function nativeMail(t, { dir, cert, ports, commands, deliveries, re
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const key = publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const { id: device } = await (await call("mail/device", { key })).json();
-  const { draft } = await (await call("mail/" + rows[0].id + "/draft", { body: "First draft" })).json();
+  const replyPath = "mail/" + rows[0].id + "/draft";
+  const { draft } = await (await call(replyPath, { body: "First draft" })).json();
+  assert.equal((await call(replyPath + "?view=phone", { body: "Stale edit" })).status, 409);
+  const existing = await (await call("drafts/" + draft.id + "?view=phone")).json();
+  assert.equal(existing.draft.base, draft.base);
+  assert.equal(existing.draft.text, "First draft");
   const body = "Confirmed, thank you. Café at noon.";
   const signedAt = Date.now();
   const bytes = ["logios-draft-v1", "send", draft.id, draft.base,

@@ -11,7 +11,8 @@ struct API: Sendable {
 
     private func request(_ path: String, method: String = "GET", body: (any Encodable)? = nil, timeout: TimeInterval = 30) throws -> URLRequest {
         var url = pairing.server.appending(path: path)
-        if path.hasPrefix("api/mail/") || path == "api/drafts" || path.hasPrefix("api/drafts/") {
+        if path == "api/chat/models" || path.hasPrefix("api/mail/") ||
+            path == "api/drafts" || path.hasPrefix("api/drafts/") {
             url.append(queryItems: [.init(name: "view", value: "phone")])
         }
         var req = URLRequest(url: url)

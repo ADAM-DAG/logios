@@ -63,7 +63,7 @@ from installer.remote import bundle
 archive = Path(sys.argv[1])
 archive.write_bytes(bundle())
 with zipfile.ZipFile(archive, "a", zipfile.ZIP_DEFLATED) as z:
-    for name in ("installer/server.sha256", "AGENTS.md", "README.md", "LICENSES.md"):
+    for name in ("installer/server.sha256", "AGENTS.md", "README.md", "LICENSES.md", "SECURITY.md"):
         if Path(name).resolve() != Path.cwd() / name:
             raise ValueError("Unexpected symlink in installer guides")
         z.write(name)

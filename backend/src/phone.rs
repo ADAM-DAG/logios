@@ -69,8 +69,136 @@ pub fn fields(value: &V, names: &[&str]) -> V {
     out
 }
 
+// Reporter files can have a different version from the dashboard. Select
+// display fields explicitly, including within each nested collection.
+fn summary(row: &V, names: &[&str]) -> V {
+    let mut out = json!({});
+    for &key in names {
+        if let Some(value) = row.get(key).filter(|v| !v.is_array() && !v.is_object()) {
+            out[key] = value.clone();
+        }
+    }
+    out
+}
+
+fn rows(list: &V, names: &[&str]) -> V {
+    V::Array(
+        arr(list)
+            .iter()
+            .filter(|v| v.is_object())
+            .map(|r| summary(r, names))
+            .collect(),
+    )
+}
+
+pub fn model_list(options: &V) -> V {
+    // Credentials, plan details and unrelated routing decisions stay on the dashboard.
+    let mut out = fields(options, &["provider", "current", "efforts"]);
+    out["models"] = rows(&options["models"], &["id", "label"]);
+    out["routes"] = summary(&options["routes"], &["vision"]);
+    out
+}
+
+pub fn limit_report(code: &mut V) {
+    code["threads"] = rows(
+        &code["threads"],
+        &[
+            "id",
+            "title",
+            "project",
+            "provider",
+            "model",
+            "status",
+            "settled",
+            "startedAt",
+            "updatedAt",
+            "note",
+            "pr",
+            "parentId",
+            "tokens",
+            "machine",
+            "url",
+        ],
+    );
+    code["projects"] = rows(&code["projects"], &["project", "tokens", "cost"]);
+    for key in ["startedToday", "settledTotal"] {
+        code[key] = json!(code[key].as_u64().unwrap_or_default());
+    }
+    for day in code["usage"].as_array_mut().into_iter().flatten() {
+        day["threadsStarted"] = json!(day["threadsStarted"].as_u64().unwrap_or_default());
+        if let Some(tokens) = day["tokens"].as_object_mut() {
+            tokens.retain(|id, n| n.is_number() && matches_re(r"^[A-Za-z][A-Za-z0-9-]{0,40}$", id));
+        } else {
+            day["tokens"] = json!({});
+        }
+    }
+    // The first row is built locally from the selected service health fields.
+    for peer in code["machines"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .skip(1)
+    {
+        *peer = summary(
+            peer,
+            &[
+                "id",
+                "name",
+                "ip",
+                "os",
+                "primary",
+                "kind",
+                "online",
+                "lastSeen",
+                "connection",
+            ],
+        );
+    }
+    for sub in code["subscriptions"].as_array_mut().into_iter().flatten() {
+        let mut out = summary(
+            sub,
+            &[
+                "id",
+                "provider",
+                "name",
+                "plan",
+                "color",
+                "price",
+                "renewsAt",
+                "paused",
+                "connected",
+                "detected",
+                "checkedAt",
+                "resets",
+                "apiCost",
+            ],
+        );
+        out["windows"] = rows(
+            &sub["windows"],
+            &["id", "label", "hours", "used", "resetsAt"],
+        );
+        *sub = out;
+    }
+    for group in code["handled"].as_array_mut().into_iter().flatten() {
+        remove(group, "entries");
+    }
+    code["feed"] = rows(&code["feed"], &["id", "at", "title", "text"]);
+    if code["digest"].is_object() {
+        let mut digest = summary(&code["digest"], &["at", "headline", "rest"]);
+        digest["items"] = rows(
+            &code["digest"]["items"],
+            &[
+                "id", "title", "why", "kind", "due", "from", "project", "url",
+            ],
+        );
+        code["digest"] = digest;
+    } else {
+        code["digest"] = V::Null;
+    }
+}
+
 pub fn mail_summary(row: &V) -> V {
-    fields(
+    let mut out = summary(
         row,
         &[
             "id",
@@ -80,7 +208,6 @@ pub fn mail_summary(row: &V) -> V {
             "subject",
             "receivedAt",
             "summary",
-            "tag",
             "bucket",
             "state",
             "account",
@@ -89,7 +216,11 @@ pub fn mail_summary(row: &V) -> V {
             "count",
             "bulk",
         ],
-    )
+    );
+    if row["tag"].is_object() {
+        out["tag"] = summary(&row["tag"], &["label", "tone"]);
+    }
+    out
 }
 
 pub fn draft(d: &V) -> V {

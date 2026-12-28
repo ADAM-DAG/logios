@@ -181,6 +181,11 @@ struct Input {
     body: Bytes,
 }
 impl Input {
+    // The restricted listener always uses the phone response, even without
+    // the query parameter used by native clients on the dashboard port.
+    fn phone_view(&self) -> bool {
+        self.mobile || self.q("view") == "phone"
+    }
     fn q(&self, key: &str) -> &str {
         self.query.get(key).map_or("", String::as_str)
     }
@@ -397,7 +402,7 @@ async fn dispatch(a: &App, i: &Input) -> Result<Response> {
             ok()
         }
         ("GET", ["snapshot"]) => {
-            let compact = i.mobile || i.q("view") == "phone";
+            let compact = i.phone_view();
             let mut snap = overview::snapshot(a, !compact && i.q("fresh") == "1", compact).await?;
             if !compact {
                 let login = cookie(&i.h, "logios");

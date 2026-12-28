@@ -702,7 +702,14 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
     let v = &i.data;
     let d = a.data();
     match (i.method.as_str(), p) {
-        ("GET", ["chat", "models"]) => reply(models(a, &d).await),
+        ("GET", ["chat", "models"]) => {
+            let options = models(a, &d).await;
+            reply(if i.phone_view() {
+                phone::model_list(&options)
+            } else {
+                options
+            })
+        }
         ("PUT", ["models"]) => {
             let m = models(a, &d).await;
             let mut routes = json!({});

@@ -510,14 +510,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
         }
         ("POST", ["mail", "approve"]) => approve(a, i).await,
         ("POST", ["mail", "assistant"]) => assistant(a, v).await,
-        ("GET", ["drafts"]) => {
-            reply(json!({"drafts":draft_list(&a.data(), i.mobile || i.q("view") == "phone")}))
-        }
+        ("GET", ["drafts"]) => reply(json!({"drafts":draft_list(&a.data(), i.phone_view())})),
         ("GET", ["drafts", id]) => {
             let d = a.data();
             let draft = &d["drafts"][*id];
             reply(if draft.is_object() {
-                json!({"state":"draft","draft":if i.mobile || i.q("view") == "phone" { phone::draft(draft) } else { draft.clone() }})
+                json!({"state":"draft","draft":if i.phone_view() { phone::draft(draft) } else { draft.clone() }})
             } else {
                 json!({"state":"gone"})
             })
@@ -591,9 +589,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             );
             reply(json!({"draft":chat::mail_run(a,&d,&task).await?}))
         }
-        ("POST", ["mail", "drafts", id]) => {
-            signed(a, id, v, i.mobile || i.q("view") == "phone").await
-        }
+        ("POST", ["mail", "drafts", id]) => signed(a, id, v, i.phone_view()).await,
         ("GET", ["mail", id]) | ("POST", ["mail", id, "brief" | "write" | "draft"]) => {
             let d = a.data();
             let Some(m) = collect(a, &d).await.1.into_iter().find(|x| x["id"] == *id) else {
@@ -607,7 +603,12 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                 Some("draft") => {
                     ensure!(!st(&v["body"]).trim().is_empty());
                     let draft = reply_draft(&m, st(&v["body"]), "app");
+                    let phone = i.phone_view();
                     a.edit(|d| {
+                        // Paired devices edit existing drafts via the signed, revision-checked route.
+                        if phone && !d["drafts"][*id].is_null() {
+                            return fail(409, "A reply already exists. Review it in Drafts.");
+                        }
                         if content::needs_mac(&d["drafts"][*id]) {
                             return fail(
                                 409,
@@ -618,7 +619,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
                         Ok(())
                     })?;
                     return reply(
-                        json!({"ok":true,"draft":if i.mobile || i.q("view") == "phone" {phone::draft(&draft)} else {draft}}),
+                        json!({"ok":true,"draft":if phone {phone::draft(&draft)} else {draft}}),
                     );
                 }
                 Some(action) => {
@@ -678,7 +679,7 @@ fn account(d: &V, id: &str) -> Result<V> {
 }
 async fn workspace(a: &App, i: &Input) -> Result<Response> {
     let d = a.data();
-    if i.mobile || i.q("view") == "phone" {
+    if i.phone_view() {
         // The native inbox selector needs no messages, SMTP settings, cached
         // recipients, search cursors, or service probes.
         let boxes = accounts(&d).iter().map(|acc| json!({

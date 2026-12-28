@@ -264,9 +264,7 @@ pub async fn snapshot(a: &App, fresh: bool, compact: bool) -> Result<V> {
         }),
     );
     if compact {
-        for group in code["handled"].as_array_mut().unwrap() {
-            remove(group, "entries");
-        }
+        phone::limit_report(&mut code);
     } else {
         code["overview"] = context;
     }

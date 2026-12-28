@@ -675,7 +675,9 @@ try {
         .locator('input[accept^="image/"]')
         .setInputFiles("build/wizard-mobile.png");
       await page.getByLabel("Remove photo").waitFor();
-      await page.getByLabel("Chat model").selectOption("local:test-vision");
+      // The photo route is separate from the chat picker, which omits its default.
+      await page.getByText(/Photo · .*test-vision/).waitFor();
+      assert.equal(await page.getByLabel("Chat model").inputValue(), "");
       const sent = page.waitForRequest((r) => r.url().endsWith("/api/chat"));
       await page.getByLabel("Send", { exact: true }).click();
       const data = (await sent).postDataJSON();
