@@ -290,6 +290,32 @@ struct Check {
     precondition(WritingStyle.atCaret(", next", after: "e") == ", next")
     precondition(WritingStyle.atCaret("Next", after: nil) == "Next")
     precondition(!Insertion.Target(readFocus: false).matches(nil))
+    // Both the address bar and the webpage can advertise writable AXTextField.
+    let toolbar = ["AXTextField", "AXGroup", "AXToolbar", "AXWindow"]
+    precondition(!Insertion.prefersPaste(appID: "com.google.Chrome", roles: toolbar))
+    precondition(Insertion.prefersPaste(
+      appID: "com.google.Chrome", roles: ["AXTextField", "AXToolbar", "AXWebArea", "AXWindow"]))
+    precondition(Insertion.prefersPaste(appID: "com.t3tools.t3code", roles: toolbar))
+    for role in ["AXTextArea", "AXTextField"] {
+      precondition(Insertion.prefersPaste(
+        appID: nil, roles: [role, "AXGroup", "AXWebArea", "AXWindow"]))
+    }
+    precondition(Insertion.prefersPaste(appID: nil, roles: ["AXTextField", "AXGroup"]))
+    precondition(!Insertion.prefersPaste(
+      appID: "com.apple.TextEdit", roles: ["AXTextArea", "AXScrollArea", "AXWindow"]))
+    let original = NSRange(location: 9, length: 3)
+    let moved = NSRange(location: 12, length: 0)
+    let replacement = "a🌳"
+    precondition(Insertion.matchesInsertion(replacement, before: original, after: moved) {
+      $0 == original ? replacement : nil
+    })
+    precondition(!Insertion.matchesInsertion(replacement, before: original, after: moved) { _ in "abc" })
+    precondition(!Insertion.matchesInsertion(replacement, before: original, after: moved) { _ in nil })
+    for unchanged in [original, NSRange(location: 9, length: 0), NSRange(location: 12, length: 1)] {
+      precondition(!Insertion.matchesInsertion(replacement, before: original, after: unchanged) {
+        _ in preconditionFailure("Don't read unrelated text when the caret did not move as expected")
+      })
+    }
     precondition(Insertion.safeForAutomaticInsertion("A\nB", appID: "com.apple.TextEdit"))
     precondition(Insertion.safeForAutomaticInsertion("plain", appID: "com.apple.Terminal"))
     for text in ["a\r", "a\nb", "a\tb", "a\u{2028}b", "a\u{1b}b"] {

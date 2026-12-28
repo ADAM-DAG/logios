@@ -12,7 +12,7 @@ Use **Security → Report a vulnerability** on GitHub if available, or contact t
 
 New installations copy a transcript on this Mac for manual paste. A saved automatic paste choice is preserved. To use the least access, turn off **Logios → Settings → Dictation → Paste automatically** and disable Logios in **System Settings → Privacy & Security → Accessibility**. Dictation with manual paste still works. Other local apps with clipboard access can read copied text.
 
-Automatic insertion checks the original app and focused field, avoids secure input and tries the editor directly first. Some editors do not expose enough information. Use **Copy Last Transcript** if insertion stops. Review text before pasting in a terminal.
+Automatic insertion checks the original app and focused field and avoids secure input. Native fields can accept a direct edit. Web editors and T3 Code use a single ⌘V sent to the original app. Logios temporarily puts the text on the local clipboard and restores the previous items if the clipboard is unchanged. For confirmation, it checks the caret and reads back just the inserted range locally. If you see **Check text**, look in the editor before using **Copy Last Transcript** to avoid a duplicate. Review text before pasting in a terminal.
 
 ## Where data goes
 
