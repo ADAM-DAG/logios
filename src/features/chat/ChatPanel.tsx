@@ -537,6 +537,7 @@ export default function ChatPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
+  const [conversation, setConversation] = useState(0);
   const stick = useRef(true);
   const settled = useRef(false);
   const userAt = useRef(0);
@@ -716,7 +717,10 @@ export default function ChatPanel() {
             chat.length > 0 && (
               <IconButton
                 label="New conversation"
-                onClick={newConversation}
+                onClick={() => {
+                  newConversation();
+                  setConversation((current) => current + 1);
+                }}
                 data-new-conversation
                 className="max-sm:size-10"
               >
@@ -868,6 +872,7 @@ export default function ChatPanel() {
         )}
         {!live && !empty && connected && !offline && !needsModel && <Chips onFill={fill} />}
         <Composer
+          key={conversation}
           ref={composer}
           phone={phone}
           connected={!!connected}
