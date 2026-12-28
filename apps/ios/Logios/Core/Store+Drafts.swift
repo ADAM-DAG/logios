@@ -41,18 +41,38 @@ extension AppStore {
         drafts.first { $0.kind == .reply && $0.conversation == id && leavingDrafts[$0.id] == nil }
     }
 
-    func draftText(_ d: MailDraft) -> String { draftEdits[d.id] ?? d.text }
+    func conflictingEdit(_ d: MailDraft) -> DraftReview? {
+        guard let edit = draftEdits[d.id], edit.draft != d else { return nil }
+        return edit
+    }
+
+    func draftText(_ d: MailDraft) -> String {
+        guard let edit = draftEdits[d.id], edit.draft == d else { return d.text }
+        return edit.text
+    }
 
     func review(_ d: MailDraft) -> DraftReview { DraftReview(draft: d, text: draftText(d)) }
 
     func isEdited(_ d: MailDraft) -> Bool {
-        guard let e = draftEdits[d.id] else { return false }
-        return e.trimmingCharacters(in: .whitespacesAndNewlines) != d.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let edit = draftEdits[d.id], edit.draft == d else { return false }
+        return edit.text.trimmingCharacters(in: .whitespacesAndNewlines) != d.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func editDraft(_ id: String, _ text: String) { draftEdits[id] = text }
+    func editDraft(_ d: MailDraft, _ text: String) {
+        guard draft(d.id) == d, conflictingEdit(d) == nil, leavingDrafts[d.id] == nil,
+              savingDraft != d.id, !revisingDrafts.contains(d.id) else { return }
+        draftEdits[d.id] = text == d.text ? nil : DraftReview(draft: d, text: text)
+    }
 
-    func discardDraftEdits(_ id: String) { draftEdits[id] = nil }
+    func discardDraftEdits(_ edit: DraftReview) {
+        if draftEdits[edit.draft.id] == edit { draftEdits[edit.draft.id] = nil }
+    }
+
+    private func current(_ reviewed: DraftReview) -> Bool {
+        let d = reviewed.draft
+        return draft(d.id) == d && conflictingEdit(d) == nil && review(d) == reviewed &&
+            leavingDrafts[d.id] == nil && savingDraft != d.id && !revisingDrafts.contains(d.id)
+    }
 
     func applyDrafts(_ list: [MailDraft]) {
         let now = Date()
@@ -86,17 +106,27 @@ extension AppStore {
 
     /// Saves his changes to the draft in Logios. False when Logios refused.
     @discardableResult
-    func saveDraftEdits(_ id: String) async -> Bool {
-        guard let d = draft(id), isEdited(d) else { return true }
-        guard !d.needsMac else { return false }
-        let text = draftText(d).trimmingCharacters(in: .whitespacesAndNewlines)
+    func saveDraftEdits(_ reviewed: DraftReview) async -> Bool {
+        let d = reviewed.draft
+        guard current(reviewed), !d.needsMac, savingDraft == nil else {
+            show("Check the latest draft before saving.")
+            return false
+        }
+        guard isEdited(d) else { return true }
+        let text = reviewed.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
+        savingDraft = d.id
+        defer { savingDraft = nil }
         do {
-            let saved = try await api.draftAction(d.id, sign("update", d, body: text))
-            if let i = drafts.firstIndex(where: { $0.id == id }) {
-                if let saved { drafts[i] = saved } else { drafts[i].text = text }
+            guard let saved = try await api.draftAction(d.id, sign("update", d, body: text)),
+                  api.pairing.current, reviewed.acceptsUpdate(saved), draftEdits[d.id] == reviewed,
+                  let i = drafts.firstIndex(where: { $0.id == d.id }), drafts[i] == d || drafts[i] == saved else {
+                show("Couldn’t confirm the update. Review the latest draft.")
+                await refreshDrafts()
+                return false
             }
-            draftEdits[id] = nil
+            drafts[i] = saved
+            draftEdits[d.id] = nil
             Haptics.success()
             return true
         } catch {
@@ -108,14 +138,20 @@ extension AppStore {
     }
 
     /// Hermes rewrites the draft as told. The result is his to keep or change; it isn't saved until he does.
-    func reviseDraft(_ id: String, instruction: String?) async {
-        guard live, let d = draft(id), !d.needsMac, !revisingDrafts.contains(id) else { return }
+    func reviseDraft(_ reviewed: DraftReview, instruction: String?) async {
+        let d = reviewed.draft
+        let id = d.id
+        guard live, current(reviewed), !d.needsMac else { return }
         Haptics.tap()
         revisingDrafts.insert(id)
         defer { revisingDrafts.remove(id) }
         do {
-            let text = try await api.reviseDraft(id, instruction: instruction, current: draftText(d))
-            draftEdits[id] = text
+            let text = try await api.reviseDraft(id, instruction: instruction, current: reviewed.text)
+            guard !Task.isCancelled, api.pairing.current, draft(id) == d, review(d) == reviewed else {
+                show("The draft changed. Hermes’s rewrite wasn’t applied.")
+                return
+            }
+            draftEdits[id] = text == d.text ? nil : DraftReview(draft: d, text: text)
             Haptics.success()
         } catch {
             Haptics.error()
@@ -169,7 +205,7 @@ extension AppStore {
             show("Trust this iPhone’s key on the server to change drafts.")
             return false
         }
-        guard draft(d.id).map(review) == reviewed, !revisingDrafts.contains(d.id) else {
+        guard current(reviewed) else {
             show("This draft changed. Review it again.")
             return false
         }

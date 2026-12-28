@@ -168,6 +168,19 @@ struct Contracts {
         newer.base = String(repeating: "c", count: 64)
         precondition(reviewed != DraftReview(draft: newer, text: reviewed.text))
         precondition(reviewed != DraftReview(draft: saved, text: "Later edit"))
+        let edited = DraftReview(draft: saved, text: "  An edit  ")
+        newer.text = "An edit"
+        newer.at += 1
+        precondition(edited.acceptsUpdate(newer))
+        for change in [
+            { (d: inout MailDraft) in d.to = "other@example.org" }, { $0.account = "other" },
+            { $0.subject += "!" }, { $0.text = "Old" }, { $0.base = saved.base },
+            { $0.base = "" }, { $0.bcc = drafts[2].bcc }, { $0.attachments = true }
+        ] as [(inout MailDraft) -> Void] {
+            var changed = newer
+            change(&changed)
+            precondition(!edited.acceptsUpdate(changed))
+        }
         source.mailbox = nil
         precondition(ReplyReview(source) == nil)
         source.mailbox = receipt.mailbox

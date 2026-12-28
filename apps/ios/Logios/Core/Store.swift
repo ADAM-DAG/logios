@@ -121,8 +121,8 @@ final class AppStore {
     @ObservationIgnored private var pendingFeed: String?
 
     // Drafts
-    /// Text he changed in a draft and hasn't saved yet, by draft id.
-    var draftEdits: [String: String] = [:]
+    /// Each unsaved edit belongs to one exact revision, even after a refresh.
+    var draftEdits: [String: DraftReview] = [:]
     /// Drafts Hermes is rewriting.
     var revisingDrafts: Set<String> = []
     /// Drafts on their way out (sending or deleted), during the undo window and until Logios answers.

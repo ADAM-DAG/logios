@@ -149,4 +149,14 @@ struct ReplyReview: Equatable {
 struct DraftReview: Equatable {
     let draft: MailDraft
     let text: String
+
+    /// A signed update can change the body, timestamp and revision, never its recipients.
+    func acceptsUpdate(_ saved: MailDraft) -> Bool {
+        guard !draft.needsMac, saved.base != draft.base, saved.base.wholeMatch(of: /[a-f0-9]{64}/) != nil else { return false }
+        var expected = draft
+        expected.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        expected.base = saved.base
+        expected.at = saved.at
+        return saved == expected
+    }
 }
