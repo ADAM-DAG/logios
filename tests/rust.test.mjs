@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,12 +13,12 @@ const binary = process.env.LOGIOS_RUST_BINARY;
 const native = (name, fn) => test(name, { skip: !binary }, fn);
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
-async function board(t, settings = {}) {
+async function board(t, settings = {}, overrides = {}) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const PORT = String(socket.address().port);
   const home = mkdtempSync(join(tmpdir(), "logios-rust-contract-"));
-  const env = { PORT, LOGIOS_HOME: home, PATH: process.env.PATH };
+  const env = { PORT, LOGIOS_HOME: home, PATH: process.env.PATH, ...overrides };
   const save = (name, value) =>
     writeFileSync(join(home, name), JSON.stringify(value), { mode: 0o600 });
   save("settings.json", { plugins: {}, drafts: {}, status: {}, ...settings });
@@ -46,6 +46,60 @@ async function board(t, settings = {}) {
   });
   return { home, env, run, api };
 }
+
+native("Rust pairs one phone independently of the web dashboard", async (t) => {
+  const host = "board.example.ts.net:8444";
+  const { run, api, home } = await board(t, {}, { LOGIOS_PHONE_HOST: host });
+  const pair = () => {
+    const invite = JSON.parse(run("phone-pair"));
+    assert.equal(invite.origin, "https://" + host);
+    return invite.code;
+  };
+  const mobile = (path, token, body, extra) => new Promise((resolve, reject) => {
+    const headers = { host, ...extra };
+    if (token) headers.authorization = "Bearer " + token;
+    const req = request({
+      hostname: "127.0.0.1", port: 8788, path: "/api/" + path,
+      headers, method: body ? "POST" : "GET",
+    }, (res) => {
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, data }));
+    });
+    req.on("error", reject);
+    req.end(body && JSON.stringify(body));
+  });
+  const claim = (code) => mobile("phone/claim", null, { code });
+  const old = pair();
+  const code = pair();
+  assert.equal((await claim(old)).status, 401);
+  const claims = await Promise.all([claim(code), claim(code)]);
+  assert.deepEqual(claims.map((r) => r.status).sort(), [200, 401]);
+  const { token } = JSON.parse(claims.find((r) => r.status === 200).data);
+  assert.equal((await mobile("snapshot", run("key"))).status, 401);
+  assert.equal((await api("snapshot", null, "GET", { authorization: "Bearer " + token })).status, 401);
+  assert.equal((await mobile("login", token, {})).status, 404);
+  assert.equal((await mobile("mail/approve", token, {})).status, 404);
+  for (const extra of [{ origin: "https://" + host }, { cookie: "logios=test" }, { host: "localhost" }]) {
+    assert.equal((await mobile("snapshot", token, null, extra)).status, 403);
+  }
+  for (const path of ["snapshot", "mail/workspace", "chat/models"]) {
+    assert.equal((await mobile(path, token)).status, 200);
+  }
+  const expired = pair();
+  const state = join(home, "phone.json");
+  const saved = JSON.parse(readFileSync(state, "utf8"));
+  writeFileSync(state, JSON.stringify({ ...saved, expires: 0 }));
+  assert.equal((await claim(expired)).status, 401);
+  assert.equal((await mobile("snapshot", token)).status, 200);
+  const replacement = JSON.parse((await claim(pair())).data).token;
+  assert.equal((await mobile("snapshot", token)).status, 401);
+  assert.equal((await mobile("snapshot", replacement)).status, 200);
+  const pending = pair();
+  run("phone-revoke");
+  assert.equal((await claim(pending)).status, 401);
+  assert.equal((await mobile("snapshot", replacement)).status, 401);
+});
 
 native("Rust rejects unsigned, modified, expired and replayed draft actions", async (t) => {
   const id = "b".repeat(32);
@@ -375,4 +429,59 @@ native("setup suggestions stay private, require a model and cannot change existi
   assert.doesNotMatch(JSON.stringify(calls[2]),/fixture-secret|127.0.0.1|confidential mail/);
   for(let n=0;n<4;n++) assert.equal((await request({tasks})).status,422);
   assert.equal(calls.length,7);
+});
+
+native("Hermes picker uses the authenticated inventory and sends a provider with each explicit model", async (t) => {
+  const calls = [];
+  let catalogs = 0;
+  const provider = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/models")
+      return res.end(JSON.stringify({ data: [{ id: "hermes-agent" }, { id: "fast" }] }));
+    if (req.url === "/api/model/options?include_unconfigured=false") {
+      catalogs++;
+      return res.end(JSON.stringify({
+        provider: "nous", model: "openai/large",
+        providers: [
+          { slug: "other", authenticated: true, is_current: false, models: ["unexpected"] },
+          { slug: "nous", authenticated: true, is_current: true,
+            models: ["openai/large", "openai/small", "openai/small", "tiny:free", "fast", "off", "bad name", "fixture-key"],
+            unavailable_models: ["off"], pricing: { internal: "hidden" } },
+        ],
+      }));
+    }
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { provider, model, tool_choice } = JSON.parse(raw);
+    calls.push([provider, model, tool_choice, req.headers["x-hermes-session-id"]]);
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => provider.close());
+  await once(provider, "listening");
+  const url = "http://127.0.0.1:" + provider.address().port;
+  const { api } = await board(t, {
+    plugins: { hermes: { url, secret: "fixture-key" } },
+    routes: { chat: "hermes", mail: "off", vision: "off" },
+  });
+  const catalog = await (await api("chat/models")).json();
+  assert.equal(catalog.current, "hermes");
+  assert.match(catalog.models[0].label, /openai\/large/);
+  const pick = "hermes:pick/nous/";
+  assert.deepEqual(catalog.models.map((m) => m.id), [
+    "hermes", "hermes:fast", pick + "openai/large", pick + "openai/small", pick + "tiny:free",
+  ]);
+  assert.doesNotMatch(JSON.stringify(catalog), /fixture-key|hidden|unexpected/);
+  const send = async (model) => (await api("chat", {
+    id: randomBytes(10).toString("hex"), text: "hello", session: "demo", model,
+  })).text();
+  assert.match(await send(pick + "openai/small"), /"failed":false/);
+  assert.match(await send(pick + "tiny:free"), /"failed":false/);
+  assert.match(await send(pick + "off"), /"failed":true/);
+  assert.match(await send("hermes:pick/other/unexpected"), /"failed":true/);
+  assert.deepEqual(calls, [
+    ["nous", "openai/small", "none", "logios-demo"],
+    ["nous", "tiny:free", "none", "logios-demo"],
+  ]);
+  assert.equal(catalogs, 1);
+  assert.equal((await (await api("chat/models")).json()).current, "hermes");
 });

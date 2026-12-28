@@ -1,7 +1,6 @@
 import Foundation
 
-/// Client for the Hermes board server. Auth is Tailscale: the phone must be on
-/// the tailnet, and `tailscale serve` tells the server who is calling.
+/// The private server verifies the paired credential on every request.
 enum API {
     struct Failure: LocalizedError {
         var message: String
@@ -31,6 +30,21 @@ enum API {
     struct OK: Decodable { var ok: Bool?; var message: String? }
 
     static func snapshot() async throws -> (Snapshot, Data) { try await Shared.fetchSnapshot() }
+
+    static func inbox() async throws -> Inbox {
+        try await send(request("api/mail/workspace"))
+    }
+
+    static func saveGroups(_ groups: [Inbox.Group], previous: [Inbox.Group]) async throws -> [Inbox.Group] {
+        struct Response: Decodable { var groups: [Inbox.Group] }
+        return try await send(request("api/mail/groups", method: "POST",
+            body: ["previous": previous, "groups": groups]), as: Response.self).groups
+    }
+
+    static func label(_ id: String, as bucket: MailBucket) async throws {
+        _ = try await send(request("api/mail/label", method: "POST",
+            body: ["id": id, "label": bucket.rawValue]), as: OK.self)
+    }
 
     static func mail(_ id: String) async throws -> MailDetail {
         try await send(request("api/mail/\(id)"))
@@ -134,6 +148,7 @@ enum API {
         var done: Bool
         var failed: Bool
         var stopped: Bool?
+        var mail: ChatMail?
     }
 
     enum ChatEvent: Decodable, Sendable {
@@ -158,9 +173,9 @@ enum API {
 
     /// Send a message to Hermes as reply `id` and stream it (server-sent events).
     /// The reply keeps going on the board if this connection drops; `followReply` picks it up.
-    static func sendChat(_ text: String, images: [String] = [], id: String, session: String?, label: String?, model: String?, effort: String?) -> AsyncThrowingStream<ChatEvent, Error> {
-        struct B: Encodable { var text: String; var images: [String]?; var id: String; var session: String?; var label: String?; var model: String?; var effort: String? }
-        let body = B(text: text, images: images.isEmpty ? nil : images, id: id, session: session, label: label, model: model, effort: effort)
+    static func sendChat(_ text: String, images: [String] = [], id: String, session: String?, label: String?, model: String?, effort: String?, previous: String?, confirm: Bool) -> AsyncThrowingStream<ChatEvent, Error> {
+        struct B: Encodable { var text: String; var images: [String]?; var id: String; var session: String?; var label: String?; var model: String?; var effort: String?; var previous: String?; var confirm: Bool? }
+        let body = B(text: text, images: images.isEmpty ? nil : images, id: id, session: session, label: label, model: model, effort: effort, previous: previous, confirm: confirm ? true : nil)
         return events { try request("api/chat", method: "POST", body: body, timeout: 900) }
     }
 
@@ -169,8 +184,8 @@ enum API {
         events { try request("api/chat/runs/\(id)", timeout: 900) }
     }
 
-    static func stopReply(_ id: String) async {
-        _ = try? await URLSession.shared.data(for: request("api/chat/runs/\(id)/stop", method: "POST", timeout: 10))
+    static func stopReply(_ id: String) async throws {
+        _ = try await send(request("api/chat/runs/\(id)/stop", method: "POST", timeout: 10), as: OK.self)
     }
 
     /// The Live Activity's push token, so the board can move it while the app is away.
@@ -252,6 +267,11 @@ enum API {
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     let (bytes, res) = try await URLSession.shared.bytes(for: req)
                     if let http = res as? HTTPURLResponse, http.statusCode != 200 {
+                        if ChatStreamStatus.canResume(http.statusCode) {
+                            throw URLError(.networkConnectionLost)
+                        }
+                        if http.statusCode == 409 { throw Failure(message: "This permission expired. Ask again.") }
+                        if http.statusCode == 401 { throw Failure(message: "Reconnect to Logios in Home.") }
                         if http.statusCode == 404 { throw RunGone() }
                         throw Failure(message: "Hermes did not answer (\(http.statusCode))")
                     }
@@ -278,6 +298,8 @@ struct ChatModels: Codable, Sendable {
         var id: String
         var label: String
     }
+    struct Routes: Codable, Sendable { var vision: String? }
+    var routes: Routes?
     var provider: String
     var current: String?
     var models: [Option]

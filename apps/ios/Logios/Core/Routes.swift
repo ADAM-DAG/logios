@@ -49,7 +49,7 @@ extension AppStore {
 
     func openMail(_ section: MailTab) {
         mailTab = section
-        projectFilter = nil
+        inboxFilter = nil
         open(.mail)
     }
 

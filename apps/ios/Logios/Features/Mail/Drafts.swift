@@ -24,10 +24,13 @@ struct DraftsList: View {
                             .listRowSeparatorTint(Palette.line)
                             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) { store.deleteDraft(d.id) } label: { Label("Delete", systemImage: "trash") }
-                                    .tint(Palette.bad)
+                                if !d.needsMac {
+                                    Button(role: .destructive) { store.deleteDraft(d.id) } label: { Label("Delete", systemImage: "trash") }
+                                        .tint(Palette.bad)
+                                }
                             }
                             .peek(press: .row(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)), open: { [store] in store.composing = .draft(d.id) }, actions: { [store, openURL] in
+                                if d.needsMac { return [] }
                                 var actions = [
                                     PeekAction(title: "Send", icon: "arrow.up.circle") { store.sendDraft(d.id) },
                                 ]
@@ -98,7 +101,7 @@ private struct DraftRow: View {
                     .foregroundStyle(Palette.t1)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                if draft.attachments == true {
+                if draft.hasFiles {
                     Image(systemName: "paperclip").font(.caption).foregroundStyle(Palette.t3)
                 }
                 if let p = draft.project {

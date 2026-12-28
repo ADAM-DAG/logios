@@ -78,6 +78,12 @@ Choose **Open existing dashboard** at startup or **Settings → Machines & Stats
 - In **Settings → Machines & Stats → Open at launch**, pick a saved address to reconnect over a private SSH tunnel. Choose **This Mac** to stop reconnecting. In the setup guide you can also select **Open this dashboard on launch** when connecting.
 - If a connection fails, check SSH and the running dashboard, then click **Retry**. You can continue using this Mac while the server is offline. **Disconnect** closes the extra dashboard and its tunnel. Docker services keep running. Quit Logios to end both sessions.
 
+## Pair your iPhone
+
+On a connected server with private iPhone access enabled, choose **Settings → Machines & Stats → Pair iPhone**. Connect your iPhone to the same Tailscale network, open Logios and tap **Scan QR Code**. Keep the code private. It works once for two minutes. Choose **New Code** to replace it.
+
+Mail and Hermes connect to the server even when your Mac is off. Scanning a new code replaces the previous iPhone. **Revoke Access** disconnects the phone and cancels any unused code. Already downloaded data remains on the phone.
+
 ## Use ChatGPT on Linux
 
 1. Choose **ChatGPT → Use ChatGPT on a server**. Use only a private server you control. Check the machine, review the plan and choose **Install dashboard**. This option needs neither Hermes nor Ollama. On an older dashboard, review any proposed update before approving it.
@@ -103,7 +109,11 @@ To change providers, repeat the server check for that standalone installation an
 
 ## Change the Hermes model
 
-With a provider-backed Hermes server connected by SSH, open **Settings → Hermes model** on your Mac. Search the provider catalog, select a model, choose **Use model…** and confirm. This changes every task routed to that Hermes instance and restarts only Hermes. Catalog entries may require provider access or incur usage charges. **AI defaults** controls which tasks use Hermes.
+In **Ask**, click **Model** above the message field. Choose an available model for your next chat messages. The change takes effect without restarting Hermes. Choose **Default** to return to the dashboard’s chat route. Photos, mail processing and widgets keep their own routes. Connected mail and dashboard actions require the approved default chat route.
+
+To keep a choice across Mac restarts, select it under **Settings → AI defaults** and save. For questions about your inbox, select the same model for chat and mail and review its permissions.
+
+To change the underlying gateway default on a provider-backed Hermes server connected by SSH, open **Settings → Hermes model** on your Mac. Search the provider catalog, select a model, choose **Use model…** and confirm. This changes every task routed to that Hermes instance and restarts only Hermes. Catalog entries may require provider access or incur usage charges. **AI defaults** controls which tasks use Hermes.
 
 ## Install a new stack only if needed
 

@@ -84,6 +84,10 @@ struct MachineSettings: View {
     } footer: {
       Text("A server opens through a private SSH tunnel. Your Mac settings stay here.")
     }
+    if dashboard.remoteVisible, !dashboard.connectedHost.isEmpty {
+      PhonePairing(host: dashboard.connectedHost, archive: dashboard.archive, home: dashboard.companion.home)
+        .id(dashboard.connectedHost)
+    }
     Section {
       let current = dashboard.stackName
       if current.isEmpty && store.sharing.isEmpty {
@@ -191,7 +195,6 @@ struct MachineSettings: View {
 
 extension Dashboard {
   var machines: MachineStore { MachineStore(home: companion.home) }
-  var remoteVisible: Bool { stackView?.isHidden == false }
 
   func switchTo(_ remote: Bool) {
     selectStack(remote)

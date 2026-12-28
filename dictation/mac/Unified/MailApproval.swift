@@ -16,13 +16,18 @@ final class MailApproval {
   private let key = P256.Signing.PrivateKey()
 
   func open(_ view: WKWebView, link: URL) async {
+    if let request = await prepare(view, link: link) { view.load(request) }
+  }
+
+  // Let the caller keep the current dashboard usable during ticket exchange.
+  func prepare(_ view: WKWebView, link: URL) async -> URLRequest? {
     login = nil
     guard let port = link.port, Dashboard.isDashboard(link, port: port),
       let fragment = link.fragment, fragment.hasPrefix("ticket="),
       let ticket = fragment.dropFirst(7).split(separator: "&").first,
       ticket.count == 64,
       let endpoint = URL(string: "http://127.0.0.1:\(port)/api/login")
-    else { return }
+    else { return nil }
     var request = URLRequest(url: endpoint, timeoutInterval: 12)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -43,10 +48,11 @@ final class MailApproval {
       var parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
       parts?.fragment = fragment.hasSuffix("&models") ? "services/models" :
         fragment.hasSuffix("&speech") ? "services/speech" : nil
-      if let target = parts?.url { view.load(URLRequest(url: target)) }
+      guard let target = parts?.url else { return nil }
+      return URLRequest(url: target)
     } catch {
       // Never pass a Mac approval ticket to page scripts on a failed exchange.
-      view.load(URLRequest(url: endpoint.deletingLastPathComponent().deletingLastPathComponent()))
+      return URLRequest(url: endpoint.deletingLastPathComponent().deletingLastPathComponent())
     }
   }
 
@@ -175,7 +181,12 @@ final class MailApproval {
     alert.accessoryView = scroll
     alert.addButton(withTitle:"Cancel")
     alert.addButton(withTitle:verb)
+    #if LOGIOS_TEST
+    // The test runner must never take focus with a modal over another app.
+    guard MacTest.approveReview else { return nil }
+    #else
     guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+    #endif
     review.at = Int64(Date().timeIntervalSince1970 * 1000)
     guard let bytes = try? JSONEncoder().encode(review),
       let signature = try? key.signature(for:bytes).derRepresentation,

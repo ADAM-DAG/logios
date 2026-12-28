@@ -86,6 +86,7 @@ extension AppStore {
     @discardableResult
     func saveDraftEdits(_ id: String) async -> Bool {
         guard let d = draft(id), isEdited(d) else { return true }
+        guard !d.needsMac else { return false }
         let text = draftText(d).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         do {
@@ -106,7 +107,7 @@ extension AppStore {
 
     /// Hermes rewrites the draft as told. The result is his to keep or change; it isn't saved until he does.
     func reviseDraft(_ id: String, instruction: String?) async {
-        guard live, let d = draft(id), !revisingDrafts.contains(id) else { return }
+        guard live, let d = draft(id), !d.needsMac, !revisingDrafts.contains(id) else { return }
         Haptics.tap()
         revisingDrafts.insert(id)
         defer { revisingDrafts.remove(id) }
@@ -123,6 +124,7 @@ extension AppStore {
     /// Sends the draft as he sees it, after a few seconds in which Undo takes it back.
     func sendDraft(_ id: String) {
         guard let d = draft(id), leavingDrafts[id] == nil else { return }
+        guard !d.needsMac else { show("Review this draft on your Mac."); return }
         guard draftKeyTrusted != false else {
             whenTrusted("This iPhone can't send yet: Logios doesn't trust it.") { [weak self] in self?.sendDraft(id) }
             return
@@ -136,6 +138,7 @@ extension AppStore {
     /// Deletes the draft in Logios, after the same Undo window.
     func deleteDraft(_ id: String) {
         guard let d = draft(id), leavingDrafts[id] == nil else { return }
+        guard !d.needsMac else { show("Review this draft on your Mac."); return }
         guard draftKeyTrusted != false else {
             whenTrusted("This iPhone can't change drafts yet: Logios doesn't trust it.") { [weak self] in self?.deleteDraft(id) }
             return
@@ -202,7 +205,7 @@ extension AppStore {
             leavingDrafts[d.id] = nil
             if exit == .send {
                 // Logios moves a conversation to Waiting when a reply goes out.
-                if d.kind == .reply, let m = mail(d.conversation), m.isOpen {
+                if d.kind == .reply, let conversation = d.conversation, let m = mail(conversation), m.isOpen {
                     patch(m.id) { $0.state = .snoozed; $0.draft = nil }
                     closed[m.id] = .now
                     Push.clear(mails: [m.id])
@@ -239,7 +242,7 @@ extension AppStore {
     /// logios://draft/<id> (Hermes links to a draft it made): Drafts, with that draft open.
     func openDraft(_ id: String?) {
         mailTab = .drafts
-        projectFilter = nil
+        inboxFilter = nil
         open(.mail)
         guard let id else { return }
         Task {

@@ -13,6 +13,10 @@ const server = createServer(async (req, res) => {
   const body = Buffer.concat(chunks).toString();
   res.setHeader("Content-Type", "application/json");
   switch (req.url) {
+    case "/api/login":
+      // A stalled server must leave the local dashboard and Cancel usable.
+      writeFileSync(join(home, "login-started"), "");
+      return;
     case "/v1/models":
       return res.end(JSON.stringify({data: [{id:"fixture-editor"}]}));
     case "/v1/chat/completions": {
@@ -64,6 +68,11 @@ set -eu
 while [ "$#" -gt 2 ]; do shift; done
 [ "$1" = lab ] || exit 10
 case "$2" in
+  "docker exec logios-board-1 logios phone-pair")
+    echo '{"origin":"https://lab.example.ts.net:8444","code":"${"a".repeat(64)}","expires":${Date.now()+120000}}'
+    exit 0 ;;
+  "docker exec logios-board-1 logios phone-revoke")
+    exit 0 ;;
   *"logios_hermes_models"*)
     echo '{"provider":"nous","current":"studio/medium","models":["studio/medium","studio/small","studio/large","studio/fast","studio/reasoning"]}'
     exit 0 ;;
@@ -83,7 +92,9 @@ esac
 /bin/cat >/dev/null
 case "$2" in
   *"save plan")
-    echo '{"ok":true,"installed":true,"private_https":false,"services":["hermes"],"ports":{"dashboard":${link.port},"automation":5679}}' ;;
+    port=${link.port}
+    if [ -f "$HOME/slow-login" ]; then port=${server.address().port}; fi
+    echo '{"ok":true,"installed":true,"private_https":false,"services":["hermes"],"ports":{"dashboard":'"$port"',"automation":5679}}' ;;
   *"preview plan --port 8787 --services core --new-only")
     echo '{"ok":true,"platform":"Linux · x86_64","installed":false,"services":[],"ports":{"dashboard":8787},"action":"install","state":"planned","starter_models":false,"docker":"28.1"}' ;;
   *"save apply --port 8787 --services core --new-only")

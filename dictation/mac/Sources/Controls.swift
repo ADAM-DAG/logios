@@ -65,18 +65,30 @@ final class Shortcut {
     return true
   }
 
-  func bind(_ code: UInt32, _ flags: UInt32) -> UInt32? {
+  @MainActor func bind(_ code: UInt32, _ flags: UInt32) -> UInt32? {
     nextID &+= 1
+    #if LOGIOS_TEST && LOGIOS_UNIFIED
+    return MacTest.bind(.init(keyCode: code, modifiers: flags), id: nextID) ? nextID : nil
+    #else
     return register(code, flags, id: nextID) ? nextID : nil
+    #endif
   }
 
-  func unbind(_ id: UInt32) {
+  @MainActor func unbind(_ id: UInt32) {
+    #if LOGIOS_TEST && LOGIOS_UNIFIED
+    MacTest.bindings.removeValue(forKey: id)
+    #else
     if let ref = keys.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+    #endif
   }
 
-  func stop() {
+  @MainActor func stop() {
     cancellable(false)
+    #if LOGIOS_TEST && LOGIOS_UNIFIED
+    MacTest.bindings.removeAll()
+    #else
     for id in Array(keys.keys) { unbind(id) }
+    #endif
     if let handler { RemoveEventHandler(handler) }
     handler = nil
   }

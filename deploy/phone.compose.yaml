@@ -1,0 +1,5 @@
+services:
+  board:
+    ports: ["127.0.0.1:18784:8788"]
+    environment:
+      LOGIOS_PHONE_HOST: ${LOGIOS_PHONE_HOST:?Set the private Tailscale host and port}

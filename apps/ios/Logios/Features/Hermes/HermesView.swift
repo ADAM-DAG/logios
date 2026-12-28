@@ -379,7 +379,9 @@ private struct HermesReply: View {
         let full = message.text
         let caughtUp = shown.map { $0 >= full.count } ?? true
         // Drafts Hermes links become cards under the reply, the mail itself.
-        let drafts = message.error ? [] : ChatDrafts.split(full).ids
+        var seen = Set<String>()
+        let linked = ChatDrafts.split(full).ids
+        let drafts = message.error ? [] : (linked + (message.mail?.drafts?.map(\.id) ?? [])).filter { seen.insert($0).inserted }
         VStack(alignment: .leading, spacing: 10) {
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: caughtUp)) { ctx in
                 card(caughtUp ? full : Self.balanced(String(full.prefix(shown ?? full.count))))
@@ -423,6 +425,9 @@ private struct HermesReply: View {
                 Text(message.text).font(.subheadline).foregroundStyle(Palette.t3)
             } else if case let shown = ChatDrafts.split(text).text, !shown.isEmpty {
                 MarkdownText(text: shown)
+            }
+            if let mail = message.mail, !message.error, !message.streaming, text == message.text {
+                ChatMailActions(message: message, mail: mail)
             }
             if message.streaming {
                 ActivityLine(label: message.activity, hasText: !message.text.isEmpty)
@@ -482,66 +487,88 @@ private struct ActivityLine: View {
     }
 }
 
-/// The title: Hermes and the model the next message goes to. Tap for the
-/// models on his Claude subscription and how hard to think.
+/// Keep the active model visible even with the chat history buttons present.
 private struct ModelMenu: View {
     @Environment(AppStore.self) private var store
+
+    private func displayName(_ model: ChatModels.Option) -> String {
+        let name = model.label
+            .replacingOccurrences(of: "Hermes · ", with: "")
+            .replacingOccurrences(of: " (default)", with: "")
+        guard name.hasPrefix("openai/gpt-") else { return name }
+        let parts = name.dropFirst("openai/gpt-".count).split(separator: "-")
+        return "GPT-" + parts.enumerated().map { index, part in
+            index == 0 ? String(part) : part.capitalized
+        }.joined(separator: " ")
+    }
+
+    private var title: String {
+        if let model = store.activeChatModel {
+            let name = displayName(model)
+            return name + (store.chatEffort.map { " · \($0.capitalized)" } ?? "")
+        }
+        if store.chatModels == nil { return store.loadingModels ? "Loading models…" : "Choose model" }
+        return store.chatModel == nil ? "Choose model" : "Model unavailable"
+    }
+
     var body: some View {
-        let models = store.chatModels
         Menu {
-            if let models {
-                Picker("Model", selection: Binding(
-                    get: { store.chatModel ?? models.current ?? "" },
+            if let models = store.chatModels {
+                Picker("Chat model", selection: Binding(
+                    get: { store.chatModel ?? "" },
                     set: { new in
                         Haptics.selection()
-                        store.chatModel = new == models.current ? nil : new
+                        store.chatModel = new.isEmpty ? nil : new
                     }
                 )) {
-                    ForEach(models.models) { m in
-                        Text(m.label).tag(m.id)
+                    let current = models.models.first { $0.id == models.current }
+                    Text(current.map { displayName($0) + " · Default" } ?? "Server default").tag("")
+                    ForEach(models.models.filter { $0.id != models.current || $0.id == store.chatModel }) { model in
+                        Text(displayName(model)).tag(model.id)
                     }
                 }
                 .pickerStyle(.inline)
 
-                // A row of its own that opens the three levels, like "Sort By" in Files.
-                Picker(selection: Binding(
-                    get: { store.chatEffort ?? "medium" },
-                    set: { new in
-                        Haptics.selection()
-                        store.chatEffort = new == "medium" ? nil : new
+                if !models.efforts.isEmpty {
+                    Picker(selection: Binding(
+                        get: { store.chatEffort ?? "medium" },
+                        set: { new in
+                            Haptics.selection()
+                            store.chatEffort = new == "medium" ? nil : new
+                        }
+                    )) {
+                        ForEach(models.efforts, id: \.self) { e in
+                            Text(e.capitalized).tag(e)
+                        }
+                    } label: {
+                        Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
+                        Text((store.chatEffort ?? "medium").capitalized)
                     }
-                )) {
-                    ForEach(models.efforts, id: \.self) { e in
-                        Text(e.capitalized).tag(e)
-                    }
-                } label: {
-                    Label("Effort", systemImage: "gauge.with.dots.needle.50percent")
-                    Text((store.chatEffort ?? "medium").capitalized)
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
             }
+            Button {
+                Task { await store.loadChatModels() }
+            } label: {
+                Label("Refresh models", systemImage: "arrow.clockwise")
+            }.disabled(store.loadingModels)
         } label: {
-            HStack(spacing: 6) {
-                LogiosMark(size: 16)
-                Text("Hermes").font(.headline).foregroundStyle(Palette.t1)
-                if let active = store.activeChatModel {
-                    Text(active.label + (store.chatEffort.map { " · \($0.capitalized)" } ?? ""))
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.t3)
-                        .contentTransition(.opacity)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Palette.t3)
+            VStack(spacing: 1) {
+                HStack(spacing: 5) {
+                    LogiosMark(size: 15)
+                    Text("Hermes").font(.headline).foregroundStyle(Palette.t1)
+                    if store.source(.hermes) != nil { Dot(color: Palette.warn, size: 6) }
                 }
-                if store.source(.hermes) != nil {
-                    Dot(color: Palette.warn, size: 6)
-                }
+                HStack(spacing: 4) {
+                    Text(title).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                }.foregroundStyle(Palette.t2)
             }
             .animation(Motion.snappy, value: store.chatModel)
             .animation(Motion.snappy, value: store.chatEffort)
         }
-        .disabled(models == nil)
-        .accessibilityLabel("Model")
+        .accessibilityLabel("Chat model")
+        .accessibilityValue(title)
         .task { await store.loadChatModels() }
     }
 }

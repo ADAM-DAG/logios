@@ -5,23 +5,32 @@ import WidgetKit
 struct LogiosApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private var store: AppStore { delegate.store }
+    @State private var paired = Pairing.token != nil
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(store)
-                .preferredColorScheme(.dark)
-                .tint(.white)
-                .onOpenURL { url in
-                    // logios://mail, logios://hermes … from widgets; logios://hermes/<reply> from the Live Activity.
-                    #if DEBUG
-                    if url.host() == "widgets" { store.showWidgetGallery = true; return }
-                    if url.host() == "eye" { store.showEyeGallery = true; return }
-                    if url.host() == "mailthread" { store.openSampleThread(); return }
-                    if url.host() == "islanddemo" { HermesLive.demo(); return }
-                    #endif
-                    store.openPush(PushRoute(url: url))
+            Group {
+                if paired {
+                    RootView()
+                } else {
+                    ConnectionView { store.needsPairing = false; paired = true }
                 }
+            }
+            .onChange(of: store.needsPairing) { _, expired in if expired { paired = false } }
+            .environment(store)
+            .preferredColorScheme(.dark)
+            .tint(.white)
+            .onOpenURL { url in
+                guard paired else { return }
+                // logios://mail, logios://hermes … from widgets; logios://hermes/<reply> from the Live Activity.
+                #if DEBUG
+                if url.host() == "widgets" { store.showWidgetGallery = true; return }
+                if url.host() == "eye" { store.showEyeGallery = true; return }
+                if url.host() == "mailthread" { store.openSampleThread(); return }
+                if url.host() == "islanddemo" { HermesLive.demo(); return }
+                #endif
+                store.openPush(PushRoute(url: url))
+            }
         }
     }
 }

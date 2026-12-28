@@ -29,11 +29,13 @@ mod chat;
 mod chatgpt;
 mod cli;
 mod control;
+mod hermes;
 mod history;
 mod import;
 mod mail;
 mod mail_credentials;
 mod overview;
+mod phone;
 mod push;
 mod server_setup;
 mod services;
@@ -180,7 +182,13 @@ impl Input {
     }
 }
 async fn route(State(a): State<App>, req: Request) -> Response {
-    let mut res = handle(&a, req).await.unwrap_or_else(|e| {
+    respond(&a, req, false).await
+}
+async fn phone_route(State(a): State<App>, req: Request) -> Response {
+    respond(&a, req, true).await
+}
+async fn respond(a: &App, req: Request, mobile: bool) -> Response {
+    let mut res = handle(a, req, mobile).await.unwrap_or_else(|e| {
         let (code, msg) = e
             .downcast_ref::<Problem>()
             .map_or((400, "Request failed. Check service settings."), |p| {
@@ -235,7 +243,10 @@ fn static_file(path: &str, h: &HeaderMap, head: bool) -> Result<Response> {
     }
     Ok(res)
 }
-async fn handle(a: &App, req: Request) -> Result<Response> {
+async fn handle(a: &App, mut req: Request, mobile: bool) -> Result<Response> {
+    if mobile && let Some(response) = phone::check(&a.disk, &mut req).await? {
+        return Ok(response);
+    }
     let (parts, body) = req.into_parts();
     let h = parts.headers;
     if h.get_all(hdr::HOST).iter().count() != 1 || h.get_all(hdr::ORIGIN).iter().count() > 1 {
@@ -245,7 +256,7 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
     let origin = header(&h, "origin");
     let local = matches_re(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", host);
     let external = a.origin.as_deref();
-    if !local
+    if !mobile && !local
         && external
             .and_then(|s| s.split_once("://"))
             .is_none_or(|(_, v)| v != host)
@@ -298,7 +309,7 @@ async fn handle(a: &App, req: Request) -> Result<Response> {
         {
             return fail(401, "Unauthorized");
         }
-    } else if !login && !a.disk.authorized(&h)? {
+    } else if !mobile && !login && !a.disk.authorized(&h)? {
         return fail(401, "Sign in");
     }
     let audio = speech || matches!(path, "/api/transcribe" | "/api/transcribe/whisper");
@@ -609,6 +620,20 @@ async fn execute(cmd: String) -> Result<()> {
         println!("Logios is running. Press Control-C to stop.");
         open_link(&a.disk, port)?;
     }
+    if cmd == "serve" && env::var_os("LOGIOS_PHONE_HOST").is_some() {
+        phone::host()?;
+        let mobile = tokio::net::TcpListener::bind((host.as_str(), 8788)).await?;
+        let router = Router::new().fallback(phone_route).with_state(a.clone());
+        tokio::try_join!(async { axum::serve(mobile, router).await }, async {
+            serve(listener, a).await
+        })?;
+    } else {
+        serve(listener, a).await?;
+    }
+    Ok(())
+}
+
+async fn serve(listener: tokio::net::TcpListener, a: App) -> std::io::Result<()> {
     tokio::spawn(overview::monitor(a.clone()));
     tokio::spawn(mail::monitor(a.clone()));
     axum::serve(listener, Router::new().fallback(route).with_state(a)).await?;
