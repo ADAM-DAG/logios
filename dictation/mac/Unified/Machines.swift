@@ -129,7 +129,7 @@ struct MachineSettings: View {
     }
     Section("Dashboards") {
       machine("This Mac", "laptopcomputer", !dashboard.remoteVisible) { dashboard.switchTo(false) }
-      if dashboard.stackView != nil {
+      if dashboard.stackBoard != nil {
         machine(dashboard.stackName, "server.rack", dashboard.remoteVisible) {
           dashboard.switchTo(true)
         }
@@ -171,7 +171,7 @@ struct MachineSettings: View {
         Button("Connect…") { dashboard.connect(value, remember: remember) }
           .disabled(!StackInstall.validHost(value))
       }
-    }.disabled(dashboard.connecting != nil || dashboard.web == nil)
+    }.disabled(dashboard.connecting != nil || dashboard.localBoard == nil)
     Section {
       Button("Set Up Logios…") { dashboard.showSetup() }
     } footer: {
@@ -220,11 +220,11 @@ extension Dashboard {
   func refreshMachines() {
     objectWillChange.send()
     updateBar()
-    web?.evaluateJavaScript("window.dispatchEvent(new Event('logios:machines'))")
+    localBoard?.reloadMachines()
   }
 
   func connect(_ host: String, remember: Bool = false) {
-    guard connecting == nil, web != nil,
+    guard connecting == nil, localBoard != nil,
       let stack = try? StackInstall(
         request: ["target": host.isEmpty ? "mac" : "ssh", "starter": "no"], value: host)
     else { return }
@@ -235,7 +235,7 @@ extension Dashboard {
         (stack.local
           ? "Sign in to your local Docker dashboard."
           : "Send the bundled installer over SSH and sign in through a private tunnel.")
-        + (stackView == nil ? "" : " This disconnects the other dashboard.")
+        + (stackBoard == nil ? "" : " This disconnects the other dashboard.")
         + (remember ? " Save this address on this Mac." : "")
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Open")

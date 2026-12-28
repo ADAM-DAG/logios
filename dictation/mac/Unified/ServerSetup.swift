@@ -1,9 +1,8 @@
 import AppKit
-import WebKit
 
-// The browser never receives the helper's pairing secret, a local path or a shell.
+// The setup view never receives the helper's pairing secret, a local path or a shell.
 @MainActor
-final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
+final class ServerSetup {
   weak var dashboard: Dashboard?
   private var busy = false
   private var approvedPlan: StackInstall?
@@ -46,25 +45,15 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     return result
   }
 
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) async -> (Any?, String?) {
-    do { return (try await handle(message), nil) }
-    catch { return (nil, "Server setup failed") }
+  func perform(_ request: [String: String]) async throws -> Payload {
+    let value = try await handle(request)
+    return try JSONDecoder().decode(Payload.self, from: JSONSerialization.data(withJSONObject: value))
   }
 
-  private func handle(_ message: WKScriptMessage) async throws -> Any? {
-    guard let dashboard, dashboard.acceptsSetup(message), !busy,
-      let request = message.body as? [String: String], let action = request["action"],
-      var value = request["value"]
-    else { throw AppFailure.generationFailed }
-    // The local manager can refresh its list while a server is selected.
-    // Background documents cannot open panels or initiate new operations.
-    if !["listStacks", "hermesStatus", "hermesCancel"].contains(action) {
-      guard let view = message.webView, dashboard.canInteract(with: view) else {
-        throw AppFailure.generationFailed
-      }
-    }
+  private func handle(_ request: [String: String]) async throws -> Any {
+    guard let dashboard, dashboard.acceptsSetup, !busy,
+      let action = request["action"], var value = request["value"]
+    else { throw BoardError("Finish the current operation on This Mac first.") }
     busy = true
     defer { busy = false }
     var output: URL?
@@ -86,7 +75,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
     }
     switch action {
     case "macShortcuts":
-      guard value.isEmpty, dashboard.web?.isHidden == false, let hub = dashboard.hub else {
+      guard value.isEmpty, dashboard.localBoard?.view.isHidden == false, let hub = dashboard.hub else {
         throw AppFailure.generationFailed
       }
       hub.shortcuts()
@@ -111,7 +100,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       alert.addButton(withTitle: "Continue")
       alert.addButton(withTitle: "Cancel")
       guard alert.runModal() == .alertFirstButtonReturn else { return cancelled }
-      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
       #endif
       stopLogin()
       let session = try HermesLogin(host: value, provider: provider, archive: archive, home: dashboard.companion.home)
@@ -138,7 +127,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Open Terminal")
       guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
-      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
       let files = FileManager.default
       let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try files.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -184,7 +173,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
         alert.messageText = "Open \(install.label)?"
         alert.informativeText = (install.local ? "Sign in to your local Docker dashboard." :
           "Send the bundled installer over SSH and sign in through a private tunnel.")
-          + (dashboard.stackView == nil ? "" : " This disconnects the other dashboard.")
+          + (dashboard.stackBoard == nil ? "" : " This disconnects the other dashboard.")
           + (onLaunch ? " Save this SSH address and reconnect automatically each time Logios starts." : "")
       } else {
         alert.messageText = action == "aiPlan" ? "Check installation on \(install.label)?" : "Check services on \(install.label)?"
@@ -195,7 +184,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       alert.addButton(withTitle: action == "aiUpdate" ? "Update" : action == "aiResume" ? "Start" : action == "aiInstall" ? "Install" : action == "openStack" ? "Open" : "Check")
       guard alert.runModal() == .alertSecondButtonReturn else { return cancelled }
       #endif
-      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
       if action == "openStack" {
         do { try await dashboard.openStack(install, archive: archive, section: request["section"]) }
         catch {
@@ -215,7 +204,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       let result = try await Task.detached {
         try install.run(action: action, archive: archive, home: home)
       }.value
-      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
       if action == "aiPlan", result["planAccess"] == "update" { dashboardUpgrade = install }
       if action == "aiStatus", result["resume"] == "yes" { resumable = install }
       if result["state"] == "ready" { approvedPlan = install }
@@ -238,7 +227,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       picker.prompt = "Save Here"
       guard picker.runModal() == .OK, let parent = picker.url else { return cancelled }
       #endif
-      guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+      guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
       let folder = parent.appendingPathComponent(name, isDirectory: true)
       let error = try await Task.detached { () throws -> String? in
         let files = FileManager.default
@@ -288,7 +277,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       #endif
     case "check", "pair":
       #if LOGIOS_TEST
-      // Never open a confirmation or contact a real SSH server in WebKit tests.
+      // Never open a confirmation or contact a real SSH server in fixture tests.
       if action == "check", value == "lab" {
         return ["host": value, "inventory": ["arch": "x86_64", "available": 16384, "disk": 90,
           "dockerDisk": true, "cores": 8, "python": true, "docker": "28.1", "compose": true] as [String: Any]] as [String: Any]
@@ -313,7 +302,7 @@ final class ServerSetup: NSObject, WKScriptMessageHandlerWithReply {
       #endif
     default: throw AppFailure.generationFailed
     }
-    guard dashboard.acceptsSetup(message) else { throw AppFailure.generationFailed }
+    guard dashboard.acceptsSetup else { throw AppFailure.generationFailed }
     let input = try JSONSerialization.data(withJSONObject: ["action": action, "value": value])
     let data = try await dashboard.companion.run("server-setup", input: input)
     guard var result = try JSONSerialization.jsonObject(with: data) as? [String: Any]

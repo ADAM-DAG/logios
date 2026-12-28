@@ -257,6 +257,25 @@ async function mailDesk(base,run,call,commands,deliveries,fixture,advance,recipi
     await shot("inbox");
     const rows = page.locator("button[data-message]");
     assert.equal(await rows.count(), 2);
+    // File mail across accounts in one request, then undo against the real store.
+    const writes = [];
+    page.on("request", r => {
+      if (r.url() === base + "mail/status") writes.push(r.postDataJSON());
+    });
+    await click("Select");
+    await rows.first().click();
+    await rows.last().click();
+    await click("Mark done");
+    await page.getByText("2 messages marked done", {exact:true}).waitFor();
+    assert.equal(await rows.count(), 0);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(new Set(writes[0].ids), new Set(before.rows.map(r => r.id)));
+    assert((await workspace()).rows.every(r => r.state === "done"));
+    await page.getByRole("button", {name:/^Undo/}).last().click();
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 2);
+    assert.equal(writes.length, 2);
+    assert((await workspace()).rows.every(r => r.state === "open"));
     const priorityTab = name => page.getByRole("tab", {name: new RegExp("^" + name)});
     assert.equal(await priorityTab("Needs you").getAttribute("aria-selected"), "true");
     await priorityTab("FYI").click();

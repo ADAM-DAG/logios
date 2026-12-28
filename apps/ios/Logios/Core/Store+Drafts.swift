@@ -121,6 +121,40 @@ extension AppStore {
         }
     }
 
+    /// Creating a draft never submits it. Only queue the exact message reviewed
+    /// on this phone, with its fresh revision, through the usual signed Undo path.
+    func compose(_ message: NewMail, from box: Inbox.Box, sending: Bool, server: URL) async throws {
+        guard message.problem == nil, box.id == message.account, server == Shared.server,
+              inbox.boxes.contains(where: { $0.id == box.id && $0.user == box.user }) else {
+            throw API.Failure(message: "Check the selected inbox and try again.")
+        }
+        if sending {
+            guard box.sending == true, let key = DraftKey.publicKey else {
+                throw API.Failure(message: "Sending isn’t available. You can still save a draft.")
+            }
+            draftKeyTrusted = try await API.registerDraftKey(key, name: UIDevice.current.name)
+            guard draftKeyTrusted == true else {
+                throw API.Failure(message: "Trust this iPhone’s key on the server to send. You can still save a draft.")
+            }
+        }
+        guard server == Shared.server else { throw API.Failure(message: "Server changed. Reopen Mail.") }
+        let saved = try await API.createDraft(message)
+        guard server == Shared.server, message.matches(saved, from: box.user),
+              leavingDrafts[saved.id] == nil, draftEdits[saved.id] == nil else {
+            throw API.Failure(message: "Nothing sent. Check the saved message in Drafts before trying again.")
+        }
+        fetchedDrafts[saved.id] = .now
+        drafts.removeAll { $0.id == saved.id }
+        drafts.insert(saved, at: 0)
+        if sending {
+            Haptics.tap()
+            leave(saved, .send, body: nil, message: "Sending to \(saved.to)")
+        } else {
+            Haptics.success()
+            show("Saved to Drafts")
+        }
+    }
+
     /// Sends the draft as he sees it, after a few seconds in which Undo takes it back.
     func sendDraft(_ id: String) {
         guard let d = draft(id), leavingDrafts[id] == nil else { return }
@@ -179,11 +213,18 @@ extension AppStore {
         withAnimation(Motion.smooth) { leavingDrafts[d.id] = exit }
         draftWork[d.id]?.cancel()
         // Keeps running for a little while if he leaves the app during the undo window.
+        let server = Shared.server
         let bg = UIApplication.shared.beginBackgroundTask(withName: "draft-\(d.id)")
         draftWork[d.id] = Task { [weak self] in
             defer { UIApplication.shared.endBackgroundTask(bg) }
             try? await Task.sleep(for: .seconds(Self.draftUndoSeconds))
             guard !Task.isCancelled, let self else { return }
+            guard server == Shared.server else {
+                self.draftWork[d.id] = nil
+                self.leavingDrafts[d.id] = nil
+                self.show("Server changed. Draft action cancelled.")
+                return
+            }
             await self.finishLeaving(d, exit, body: body)
         }
         show(message, seconds: Self.draftUndoSeconds) { [weak self] in

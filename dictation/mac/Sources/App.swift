@@ -14,6 +14,12 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     signal(SIGPIPE, SIG_IGN)
     #endif
     let app = NSApplication.shared
+    #if LOGIOS_UNIFIED && !LOGIOS_TEST
+    if CommandLine.arguments.dropFirst().first == "--check-native" {
+      Dashboard.checkBundle(app)
+      return
+    }
+    #endif
     let controller = Dictation()
     #if LOGIOS_UNIFIED
     app.setActivationPolicy(.regular)
@@ -733,7 +739,7 @@ final class Dictation: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard bindings.recording == nil else { return }
     if (route == .mac && !Transcriber.offlineReady)
       || (route.usesPair && (route == .server || !Transcriber.offlineReady) && (try? Connection.load()) == nil)
-      || (route == .connected && (hub.dashboard.stackView == nil || prefs.string(forKey: "dictationHost") != hub.dashboard.stackName))
+      || (route == .connected && (hub.dashboard.stackBoard == nil || prefs.string(forKey: "dictationHost") != hub.dashboard.stackName))
       || (route == .dashboard && prefs.string(forKey: "speechProvider") == nil) {
       hub.open(.dictation)
       return

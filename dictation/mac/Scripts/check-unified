@@ -4,9 +4,32 @@ umask 077
 archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "$TMPDIR/logios-check.XXXXXXXX")
+if [[ -f "$archive.sha256" ]]; then
+  (cd "$(dirname "$archive")" && shasum -a 256 -c "$(basename "$archive").sha256")
+fi
 ditto -x -k "$archive" "$work"
 app="$work/Logios.app"
 codesign --verify --strict --deep "$app"
+# Once a beta uses certificate signing, an accidental switch to ad hoc signing
+# or to another team would invalidate the identity macOS uses for permissions.
+previous=${LOGIOS_PREVIOUS_APP:-/Applications/Logios.app}
+if [[ -d "$previous" && $(plutil -extract CFBundleIdentifier raw "$previous/Contents/Info.plist") == app.logios.mac.beta ]]; then
+  requirement=$(codesign -d -r- "$previous" 2>&1 | sed -n 's/^designated => //p')
+  if [[ -n "$requirement" ]]; then
+    codesign --verify --strict -R="$requirement" "$app" || {
+      echo "Logios signing identity changed. Check SIGN_IDENTITY before replacing the installed beta." >&2
+      exit 1
+    }
+    echo "Signing requirement matches the previous beta."
+  fi
+fi
+if otool -L "$app/Contents/MacOS/Logios" | grep -E 'WebKit.framework|JavaScriptCore.framework'; then
+  echo "The Mac application links a web runtime" >&2
+  exit 1
+fi
+mkdir "$work/bundle-home"
+HOME="$work/bundle-home" CFFIXED_USER_HOME="$work/bundle-home" LOGIOS_T3_DIR="$work/bundle-home" \
+  "$app/Contents/MacOS/Logios" --check-native
 python3 Tests/paired-client.py "$app/Contents/Helpers/logios-speech" "$work/speech-test"
 cmp LICENSE "$app/Contents/Resources/Dictation license.txt"
 cmp Vendor/TypoBouncer/LICENSE "$app/Contents/Resources/Typo Bouncer license.txt"
@@ -20,7 +43,7 @@ python3 -m zipfile -e "$app/Contents/Resources/Logios-Setup.zip" "$work/setup"
   python3 -B logios.py agent services catalog >/dev/null
 )
 v=Vendor/TypoBouncer
-opts=(-swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
+opts=(-j 5 -I "$(xcrun --show-sdk-path)/usr/include/libxml2" -swift-version 6 -warnings-as-errors -target arm64-apple-macosx27.0)
 xcrun swiftc "${opts[@]}" -emit-module -module-name BouncerCore -emit-library -static \
   -emit-module-path "$work/BouncerCore.swiftmodule" "$v"/Packages/BouncerCore/Sources/BouncerCore/*.swift \
   -o "$work/libBouncerCore.a"

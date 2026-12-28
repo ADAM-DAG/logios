@@ -182,6 +182,7 @@ export function Setup() {
   const tour = route === "welcome" ? "start" : route;
   const [previous, setPrevious] = useState<TourStart | null>(null);
   const [intent, setIntent] = useState<AssistantRequest>();
+  const fromDashboard = useRef(false);
   const [assistant, setAssistant] = useState("");
   const [provider, setProvider] = useState("");
   const [preferred, setPreferred] = useState("");
@@ -380,6 +381,8 @@ export function Setup() {
     }
     function assist(event: Event) {
       setIntent((event as CustomEvent<AssistantRequest>).detail);
+      fromDashboard.current = !wasEditing.current;
+      if (fromDashboard.current) setScreen("loading");
       setPrevious(null);
       setTour("suggest");
       setError("");
@@ -502,6 +505,15 @@ export function Setup() {
       setBusy(false);
     }
   }
+  function backFromSetup() {
+    setTour(previous);
+    if (intent && fromDashboard.current) {
+      pending.current?.abort();
+      setBusy(false);
+      setScreen("app");
+      startLiveSync();
+    }
+  }
   if (screen === "app") return <App />;
   if (screen === "manager")
     return (
@@ -528,6 +540,14 @@ export function Setup() {
         }}
       />
     );
+  if (intent && tour === "suggest" && screen === "loading") {
+    return (
+      <div className="grid h-full place-content-center justify-items-center gap-3 text-t2">
+        <p role="status">Checking your connections…</p>
+        <Button onClick={backFromSetup}>Back</Button>
+      </div>
+    );
+  }
   if ((macApp || macSettings) && screen === "loading") {
     return (
       <div
@@ -589,7 +609,7 @@ export function Setup() {
     if (
       prefs &&
       ai &&
-      ["models", "email", "writing", "notifications", "chatgpt"].includes(id)
+      ["models", "email", "writing", "notifications", "chatgpt", "schedule", "widgets"].includes(id)
     ) {
       return (
         <Preferences
@@ -604,6 +624,7 @@ export function Setup() {
           provider={id === "chatgpt" ? "chatgpt" : draft.choices[id]}
           ai={ai}
           options={prefs}
+          initialTime={id === "schedule" && !prefs.schedule.times.length ? "08:00" : undefined}
           openService={(target) =>
             navigate(target === "models" ? "chatgpt" : target)
           }
@@ -710,7 +731,7 @@ export function Setup() {
         )}
         {screen === "loading" && <p role="status">Connecting…</p>}
         {screen === "retry" && (
-          <Button onClick={() => load()}>Retry connection</Button>
+          <Button onClick={() => load(tour === "suggest")}>Retry connection</Button>
         )}
         {screen === "login" && (
           <form onSubmit={login} className="grid gap-4">
@@ -1039,6 +1060,7 @@ export function Setup() {
           }
           initialModel={intent ? initialModel?.id : undefined}
           initialGoal={intent?.goal}
+          quickSetup={intent && prefs ? prefs.schedule : undefined}
           editor={editor}
           done={() => showSettings()}
           reviewing={previous === "configure"}
@@ -1046,7 +1068,7 @@ export function Setup() {
             setAssistant(id);
             setTour(previous === "configure" ? "configure" : "tools");
           }}
-          back={() => setTour(previous)}
+          back={backFromSetup}
           manual={() => {
             if (!macApp) return showSettings();
             setAssistant("");

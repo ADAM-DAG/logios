@@ -71,6 +71,7 @@ struct MailDraft: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var conversation: String?
     var kind: Kind
+    var account: String?
     var to: String
     var toName: String?
     var service: Bool?

@@ -77,6 +77,11 @@ enum API {
         return r.draft
     }
 
+    static func createDraft(_ message: NewMail) async throws -> MailDraft {
+        struct Response: Decodable { let draft: MailDraft }
+        return try await send(request("api/mail/new", method: "POST", body: message), as: Response.self).draft
+    }
+
     /// Every unsent draft, fresh from Logios.
     static func drafts() async throws -> [MailDraft] {
         struct R: Decodable { var drafts: [MailDraft] }

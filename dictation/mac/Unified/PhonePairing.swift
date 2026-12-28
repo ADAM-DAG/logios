@@ -76,7 +76,7 @@ struct PhonePairing: View {
     .confirmationDialog("Disconnect the paired iPhone and cancel any unused code?", isPresented: $confirming) {
       Button("Revoke Access", role: .destructive) { request(revoke: true) }
     }
-    .sheet(isPresented: $showing, onDismiss: { image = nil }) {
+    .boardSheet(isPresented: $showing, onDismiss: { image = nil }) {
       VStack(spacing: 16) {
         Text("Pair your iPhone").font(.title2.bold())
         Text("Connect to Tailscale on your iPhone, then open Logios and tap Scan QR Code.")

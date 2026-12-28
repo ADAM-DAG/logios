@@ -474,6 +474,7 @@ pub async fn api(a: &App, i: &Input, p: &[&str]) -> Result<Response> {
             .await?
         }
         ("POST", ["mail", "compose"]) => compose(a, v),
+        ("POST", ["mail", "new"]) => new_draft(a, v),
         ("POST", ["mail", "label"]) => {
             let id = st(&v["id"]);
             ensure!(hex_id(id, 32) && matches!(st(&v["label"]), "needs" | "fyi"));
@@ -705,6 +706,24 @@ fn reply_draft(m: &V, text: &str, by: &str) -> V {
     }
     draft
 }
+// The phone can create a plain draft. Keep the general editor (including
+// replacing an existing revision) and approval endpoints off its listener.
+fn new_draft(a: &App, v: &V) -> Result<Response> {
+    let fields = ["account", "to", "subject", "text"];
+    if !v.as_object().is_some_and(|o| o.len() == fields.len())
+        || !fields.iter().all(|k| v[*k].is_string())
+        || !hex_id(st(&v["account"]), 20)
+        || !valid(st(&v["to"]))
+        || st(&v["text"]).trim().is_empty()
+        || st(&v["text"]).len() > 64000
+        || st(&v["subject"]).len() > 998
+        || st(&v["subject"]).contains(['\r', '\n'])
+    {
+        return fail(422, "Choose an inbox, one email address and a plain text message.");
+    }
+    compose(a, v)
+}
+
 fn compose(a: &App, v: &V) -> Result<Response> {
     let [to, cc, bcc] = content::recipients(v)?;
     let subject = st(&v["subject"]);

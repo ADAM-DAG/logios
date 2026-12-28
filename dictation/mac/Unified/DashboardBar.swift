@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Only AppKit owns this strip. It remains usable while either document loads.
+// Keep the machine switcher and settings available during startup and recovery.
 final class DashboardBar: NSView {
   private weak var dashboard: Dashboard?
   private let machine = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -9,6 +9,8 @@ final class DashboardBar: NSView {
   private let retry = NSButton()
   private let message = NSTextField(labelWithString: "")
   private let cancel = NSButton()
+  private weak var displayedBoard: NativeBoard?
+  private var navigation: NSHostingView<BoardNavigation>?
   private var lastMachine: (name: String, remote: Bool)?
 
   init(_ dashboard: Dashboard, frame: NSRect) {
@@ -18,6 +20,8 @@ final class DashboardBar: NSView {
     wantsLayer = true
     layer?.backgroundColor = NSColor(white: 0.065, alpha: 1).cgColor
     machine.bezelStyle = .accessoryBarAction
+    machine.isBordered = false
+    machine.showsBorderOnlyWhileMouseInside = true
     machine.font = .systemFont(ofSize: 13, weight: .medium)
     machine.cell?.lineBreakMode = .byTruncatingMiddle
     machine.setAccessibilityLabel("Switch dashboard")
@@ -40,6 +44,8 @@ final class DashboardBar: NSView {
       button.setAccessibilityLabel(label)
       addSubview(button)
     }
+    settings.isBordered = false
+    settings.showsBorderOnlyWhileMouseInside = true
     update()
   }
 
@@ -61,7 +67,7 @@ final class DashboardBar: NSView {
     if let lastMachine, lastMachine == (dashboard.stackName, viewing) { return }
     lastMachine = (dashboard.stackName, viewing)
     let name = viewing ? dashboard.stackName : "This Mac"
-    let hasStack = dashboard.stackView != nil
+    let hasStack = dashboard.stackBoard != nil
     machine.removeAllItems()
     func add(_ text: String, _ symbol: String, _ action: Selector?, selected: Bool = false) {
       let item = NSMenuItem(title: text, action: action, keyEquivalent: "")
@@ -101,8 +107,14 @@ final class DashboardBar: NSView {
     needsLayout = true
   }
 
+  func display(_ board: NativeBoard?) {
+    displayedBoard = board
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
+    guard let dashboard else { return }
     let width = bounds.width
     var right = width - 10
     func place(_ button: NSButton, _ size: CGFloat, _ minimum: CGFloat) {
@@ -115,14 +127,40 @@ final class DashboardBar: NSView {
       button.frame = NSRect(x: right, y: 7, width: length, height: 32)
       right -= 4
     }
-    place(settings, settings.title == "Done" ? 82 : 100, 440)
+    let inline = width >= 930 && message.stringValue.isEmpty && !dashboard.settingsVisible
+    place(settings, settings.title == "Done" ? 82 : 100, inline ? .infinity : 440)
     place(retry, 80, 650)
     place(cancel, 94, 650)
     let available = right - 90
-    let limit = message.stringValue.isEmpty ? 280 : 176
+    let limit = inline ? 175 : message.stringValue.isEmpty ? 280 : 176
     let length = min(max(124, machine.intrinsicContentSize.width + 12), CGFloat(limit), available)
     machine.frame = NSRect(x: 80, y: 7, width: length, height: 32)
     message.frame = NSRect(x: length + 90, y: 14, width: max(0, available - length), height: 18)
+    message.isHidden = message.stringValue.isEmpty
+
+    // In a narrow window or while connecting, the dashboard provides its own row.
+    // Mount a single set of shortcuts for the active host.
+    let board = inline ? displayedBoard : nil
+    if navigation?.rootView.board !== board {
+      navigation?.rootView.board.navigationInTitleBar = false
+      navigation?.removeFromSuperview()
+      navigation = nil
+      if let board {
+        let host = NSHostingView(rootView: BoardNavigation(board: board, windowWidth: width))
+        // This is the title bar itself. Applying NSWindow’s title inset a second
+        // time clips the lower half of the controls in a full-size content view.
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        addSubview(host)
+        navigation = host
+        board.navigationInTitleBar = true
+      }
+    }
+    if let navigation {
+      if navigation.rootView.windowWidth != width { navigation.rootView.windowWidth = width }
+      let start = max(machine.frame.maxX + 8, floor((width - 365) / 2))
+      navigation.frame = NSRect(x: start, y: 0, width: right - start, height: bounds.height)
+    }
   }
 }
 

@@ -5,6 +5,7 @@ struct Inbox: Decodable, Sendable {
         var id: String
         var user: String
         var label: String
+        var sending: Bool?
     }
 
     struct Group: Codable, Identifiable, Sendable {
@@ -18,6 +19,20 @@ struct Inbox: Decodable, Sendable {
 
     enum Filter: Hashable {
         case project(String), box(String), group(String)
+    }
+
+    // Never silently send from another address when composing inside a filter.
+    func sender(for filter: Filter?) -> Box? {
+        let options: [Box]
+        switch filter {
+        case .box(let id): return boxes.first { $0.id == id }
+        case .group(let id):
+            let members = groups?.first { $0.id == id }?.accounts ?? []
+            options = boxes.filter { members.contains($0.id) }
+        case .project(let name): options = boxes.filter { $0.label == name }
+        case nil: options = boxes
+        }
+        return options.first { $0.sending == true } ?? options.first
     }
 
     func updating(_ group: Group, removing: Bool) -> [Group] {
@@ -49,5 +64,39 @@ struct Inbox: Decodable, Sendable {
         case .box(let id): boxes.first { $0.id == id }?.user
         case .group(let id): groups?.first { $0.id == id }?.name
         }
+    }
+}
+
+/// The phone may create one plain text draft. Sending always requires a second, signed request.
+struct NewMail: Encodable, Equatable, Sendable {
+    var account = ""
+    var to = ""
+    var subject = ""
+    var text = ""
+
+    var hasChanges: Bool { !to.isEmpty || !subject.isEmpty || !text.isEmpty }
+    var normalized: NewMail {
+        NewMail(account: account, to: to.trimmingCharacters(in: .whitespacesAndNewlines),
+                subject: subject.trimmingCharacters(in: .whitespaces), text: text)
+    }
+    var fieldIssue: String? {
+        if !to.isEmpty && (to.utf8.count > 254 || to.wholeMatch(of: /[^\s,;<>@]+@[^\s,;<>@]+/) == nil) {
+            return "Enter one email address. Use your Mac for multiple recipients."
+        }
+        if subject.utf8.count > 998 || subject.contains(where: \.isNewline) { return "Use a shorter, single-line subject." }
+        if text.utf8.count > 64_000 { return "Shorten this message before saving." }
+        return nil
+    }
+    var problem: String? {
+        if account.isEmpty { return "Choose an inbox." }
+        if to.isEmpty { return "Add a recipient." }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a message first." }
+        return fieldIssue
+    }
+    func matches(_ d: MailDraft, from mailbox: String) -> Bool {
+        problem == nil && !d.needsMac && d.kind == .new && d.conversation == nil &&
+            d.id.wholeMatch(of: /[a-f0-9]{32}/) != nil && d.base.wholeMatch(of: /[a-f0-9]{64}/) != nil &&
+            d.account == account && d.mailbox == mailbox && (d.from == nil || d.from == mailbox) &&
+            d.to == to && d.subject == subject && d.text == text
     }
 }

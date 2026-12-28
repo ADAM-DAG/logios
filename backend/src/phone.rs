@@ -48,7 +48,7 @@ async fn claim(disk: &Store, body: Body) -> Result<Response> {
 fn allowed(method: &str, path: &str) -> bool {
     match method {
         "GET" => matches_re(r"^/api/(snapshot|drafts(/[\w-]+)?|mail/[\w-]+|chat/(models|runs/[\w-]+)|widgets(/[\w-]+/(page|image))?)$", path),
-        "POST" => matches_re(r"^/api/(mail/(device|status|groups|label|[\w-]+/(write|brief|draft)|drafts/[\w-]+(/write)?)|chat(/runs/[\w-]+/(stop|activity))?|push/(widgets/)?register|widgets/ask|digest)$", path),
+        "POST" => matches_re(r"^/api/(mail/(device|status|groups|label|new|[\w-]+/(write|brief|draft)|drafts/[\w-]+(/write)?)|chat(/runs/[\w-]+/(stop|activity))?|push/(widgets/)?register|widgets/ask|digest)$", path),
         "PUT" => matches!(path, "/api/subscriptions" | "/api/home/widgets"),
         "DELETE" => matches_re(r"^/api/widgets/[\w-]+$", path),
         _ => false,

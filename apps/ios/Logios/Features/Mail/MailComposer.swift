@@ -127,7 +127,7 @@ struct MailComposer: View {
 
     private var editor: some View {
         ZStack(alignment: .topLeading) {
-            TextField(hermesBusy ? "" : "Write your reply", text: Binding(get: { text }, set: setText), axis: .vertical)
+            TextField(hermesBusy ? "" : (draft?.kind == .new ? "Write a message" : "Write your reply"), text: Binding(get: { text }, set: setText), axis: .vertical)
                 .font(.body)
                 .lineSpacing(4)
                 .foregroundStyle(Palette.t1)

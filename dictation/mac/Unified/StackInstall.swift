@@ -1,6 +1,6 @@
 import Foundation
 
-// WebKit can select only a supported profile, never a command, binary or path.
+// Setup can select only a supported profile, never a command, binary or path.
 struct StackInstall: Equatable, Sendable {
   let host: String
   let starter: Bool
@@ -52,7 +52,7 @@ struct StackInstall: Equatable, Sendable {
   }
 
   // Terminal owns the TTY. Provider input, device codes and stdout never pass
-  // through the dashboard, the setup bridge or the installer's JSON reports.
+  // through the dashboard, setup or the installer's JSON reports.
   static func hermesCommand(host: String, provider: String, archive: URL) throws -> String {
     guard validHost(host), providers.contains(provider) else { throw AppFailure.generationFailed }
     let entry = """

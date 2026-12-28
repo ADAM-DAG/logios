@@ -44,7 +44,16 @@ extension HotkeyShortcut {
       kVK_F20,
     ]
     if let i = functions.firstIndex(of: Int(keyCode)) { return "F\(i + 1)" }
-    guard keyCode < 54, let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+    return translatedName(ascii: false)
+  }
+
+  private func translatedName(ascii: Bool) -> String? {
+    guard keyCode < 54 else { return nil }
+    let input =
+      ascii
+      ? TISCopyCurrentASCIICapableKeyboardLayoutInputSource()
+      : TISCopyCurrentKeyboardLayoutInputSource()
+    guard let source = input?.takeRetainedValue(),
       let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
     else { return nil }
     let data = Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue()
@@ -77,13 +86,17 @@ extension HotkeyShortcut {
       return "Use Control, Option or Command with a letter, number or other key."
     }
     // Never intercept normal editing, window commands or the dashboard’s own shortcuts.
+    // A non-Latin input source may still route Command through the ASCII
+    // layout. Protect both equivalents, including when input sources change.
+    let names = [name, modifiers & UInt32(cmdKey) != 0 ? translatedName(ascii: true) : nil]
+      .compactMap { $0 }
     if modifiers == cmdKey
       && [
         "0", "A", "C", "F", "H", "J", "K", "M", "N", "O", "P", "Q", "R", "S", "T", "V", "W", "X",
         "Z", ",", ".", "Space", "1", "2", "3", "4",
-      ].contains(name)
+      ].contains(where: names.contains)
       || modifiers == (cmdKey | shiftKey)
-        && ["Z", "3", "4", "5", "6", "W", "Q", "Space"].contains(name)
+        && ["Z", "3", "4", "5", "6", "W", "Q", "R", "Space"].contains(where: names.contains)
       || modifiers == controlKey && name == "Space"
     {
       return "This shortcut is reserved. Try adding another modifier."

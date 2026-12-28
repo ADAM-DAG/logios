@@ -118,6 +118,7 @@ export function Preferences({
   task,
   provider,
   options: o,
+  initialTime,
   ai,
   openService,
   change,
@@ -127,6 +128,7 @@ export function Preferences({
   task?: "chat" | "mail";
   provider?: string;
   options: Options;
+  initialTime?: string;
   ai: AI;
   openService: (id: string) => void;
   change: (path: string, body?: object, method?: string) => Promise<any>;
@@ -144,7 +146,7 @@ export function Preferences({
       "serviceWorker" in navigator
     );
   const [webStatus, setWebStatus] = useState("Browser and Home Screen alerts");
-  const [times, update] = useState(o.schedule.times.join(", "));
+  const [times, update] = useState(initialTime ?? o.schedule.times.join(", "));
   const [zone, setZone] = useState(
     o.schedule.times.length
       ? o.schedule.zone
@@ -370,7 +372,7 @@ export function Preferences({
           detail={
             o.cards.length
               ? "Service cards and custom widgets"
-              : "Show a note on your dashboard and iPhone"
+              : "Create and arrange widgets with AI"
           }
         >
           {o.cards.length > 0 && (
@@ -417,7 +419,7 @@ export function Preferences({
               )}
             </div>
           )}
-          <Widgets edit />
+          <Widgets edit defaults={ai} refresh={refresh} />
         </Section>
         <Section
           id="notifications"
