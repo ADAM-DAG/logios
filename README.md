@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54"><strong>Download the beta</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.55"><strong>Download the beta</strong></a> &nbsp;·&nbsp;
   <a href="#start-here">Quick start</a> &nbsp;·&nbsp;
   <a href="dictation/mac/Unified/Guide.md">Mac guide</a> &nbsp;·&nbsp;
   <a href="apps/ios/README.md">iPhone setup</a> &nbsp;·&nbsp;
@@ -23,9 +23,9 @@ Logios runs on a computer you control. Start with a quick note on your Mac. Conn
 
 | Platform | Download | First step |
 | --- | --- | --- |
-| **Mac** · Apple silicon, macOS 27+ | [Disk image](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.54/Logios-0.9.0-beta.54-macOS-arm64.dmg) | Quit older copies, open the DMG and drag Logios to Applications. See the [release notes](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.54) for signing status. |
-| **iPhone** · iOS 26+ | [Unsigned IPA](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.54/Logios-0.9.0-beta.54-iOS-unsigned.ipa) | [Sign the app and widget](apps/ios/README.md#unsigned-ipa) or build with Xcode, then pair with a private server. |
-| **Self-hosted** · Mac or Linux | [Source ZIP](https://github.com/ADAM-DAG/logios/archive/refs/tags/v0.9.0-beta.54.zip) | Extract the ZIP and run `python3 logios.py` from its root. Choose the machine and review the plan. |
+| **Mac** · Apple silicon, macOS 27+ | [Disk image](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.55/Logios-0.9.0-beta.55-macOS-arm64.dmg) | Quit older copies, open the DMG and drag Logios to Applications. See the [release notes](https://github.com/ADAM-DAG/logios/releases/tag/v0.9.0-beta.55) for signing status. |
+| **iPhone** · iOS 26+ | [Unsigned IPA](https://github.com/ADAM-DAG/logios/releases/download/v0.9.0-beta.55/Logios-0.9.0-beta.54-iOS-unsigned.ipa) | [Sign the app and widget](apps/ios/README.md#unsigned-ipa) or build with Xcode, then pair with a private server. |
+| **Self-hosted** · Mac or Linux | [Source ZIP](https://github.com/ADAM-DAG/logios/archive/refs/tags/v0.9.0-beta.55.zip) | Extract the ZIP and run `python3 logios.py` from its root. Choose the machine and review the plan. |
 
 For the source launcher, use Python 3.9+. Building the dashboard locally also needs Node.js 24+ with npm and stable Rust. To run the stack on a Linux server, use [Docker with Compose and SSH](#on-a-remote-linux-server). Windows and WSL2 are untested.
 
