@@ -704,7 +704,31 @@ try {
         .getByLabel("Close", { exact: true })
         .click();
       const note = page.getByLabel("Quick note text");
-      await note.fill("Review the draft");
+      const returnToPendingNote = async (status) => {
+        const nav = page.locator("header nav");
+        await nav.getByRole("tab", { name: "Machines" }).click();
+        await note.waitFor({ state: "detached" });
+        await nav.getByRole("tab", { name: "Home" }).click();
+        await note.waitFor();
+        await page.getByText(status, { exact: true }).waitFor();
+        assert(await page.getByLabel("Clear note").isDisabled());
+        assert.equal(await page.getByText("Pin", { exact: true }).count(), 0);
+      };
+      await note.fill("Review the");
+      const clip = Promise.withResolvers();
+      await page.route("**/api/transcribe", async (route) => {
+        await clip.promise;
+        await route.fulfill({ json: { text: "draft" } });
+      }, { times: 1 });
+      await page.getByLabel("Note audio file").setInputFiles({
+        name: "meeting.wav",
+        mimeType: "audio/wav",
+        buffer: Buffer.from("synthetic recording"),
+      });
+      await returnToPendingNote("Transcribing…");
+      clip.resolve();
+      await page.getByText("Pin", { exact: true }).waitFor();
+      assert.equal(await note.inputValue(), "Review the draft");
       await page.getByLabel("Services", { exact: true }).click();
       const settings = page.getByLabel("Search services");
       await settings.waitFor();
@@ -715,7 +739,15 @@ try {
       await settings.waitFor({ timeout: 5000 });
       await page.goBack();
       await note.waitFor({ timeout: 5000 });
+      const pin = Promise.withResolvers();
+      await page.route(/\/api\/widgets\/[0-9a-f-]{36}$/, async (route) => {
+        await pin.promise;
+        await route.fallback();
+      }, { times: 1 });
       await page.getByText("Pin", { exact: true }).click();
+      await returnToPendingNote("Pinning…");
+      assert(await note.isDisabled());
+      pin.resolve();
       await page.locator('img[alt="Review the draft"]').waitFor();
       await page.getByText("Add an inbox", { exact: true }).click();
       await page.getByLabel("IMAP host").waitFor();
