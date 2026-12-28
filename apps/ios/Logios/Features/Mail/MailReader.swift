@@ -165,9 +165,13 @@ private struct MailPage: View {
     @State private var open: Set<String> = []
     @State private var unfolded = false
 
+    private var offlineSummary: Bool {
+        mail.loaded != true && !store.live && store.offline != nil
+    }
+
     private var thread: [MailMessage] {
         if mail.loaded == true, let m = mail.messages, !m.isEmpty { return m }
-        if mail.loaded == true || store.failedLoads.contains(mail.id) {
+        if mail.loaded == true || offlineSummary || store.failedLoads.contains(mail.id) {
             return [MailMessage(id: "\(mail.id)-body", kind: .incoming, sender: mail.from, at: mail.receivedAt, text: mail.body ?? mail.summary)]
         }
         return []
@@ -241,9 +245,10 @@ private struct MailPage: View {
             LiveBrief(mail: mail).padding(.top, 16)
             Group {
                 if let m {
-                    if store.failedLoads.contains(mail.id) {
+                    if offlineSummary || store.failedLoads.contains(mail.id) {
                         HStack {
-                            Text("Logios didn't send the conversation.").font(.subheadline).foregroundStyle(Palette.t3)
+                            Text(offlineSummary ? "Offline. Showing the saved summary." : "Logios didn't send the conversation.")
+                                .font(.subheadline).foregroundStyle(Palette.t3)
                             Spacer()
                             LButton(kind: .ghost) { Task { await store.retryLoad(mail.id) } } label: { Text("Try again") }
                         }

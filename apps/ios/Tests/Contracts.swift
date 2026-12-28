@@ -198,6 +198,31 @@ struct Contracts {
         precondition(review.approvalTitle == "Allow once")
         review.confirm = false
         precondition(review.approvalTitle == nil)
-        print("Pairing, snapshot, on-demand reads, new mail, replies, draft revisions, inbox filters, Hermes review and photo delivery checks passed")
+        try checkWidgetCache()
+        print("Pairing, snapshot, on-demand reads, new mail, replies, draft revisions, inbox filters, Hermes review, photo delivery and widget cache checks passed")
+    }
+
+    static func checkWidgetCache() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appending(path: "Logios Widget \(UUID())", directoryHint: .isDirectory)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        let item = HermesWidgetList.Item(id: "weather", title: "Weather", version: "v1", ready: true)
+        let list = HermesWidgetList(widgets: [item])
+        precondition(list.selected("deleted") == nil && list.selected(nil)?.id == "weather")
+        let pair = HermesWidgetList.Pictures(id: item.id, version: "v1", dark: Data([1]), light: Data([2]))
+        let url = item.pictureFile(in: directory, size: "small")
+        try PropertyListEncoder().encode(pair).write(to: url, options: .atomic)
+        let saved = item.cachedImages(in: directory, size: "small")
+        precondition(saved?.dark == pair.dark && saved?.light == pair.light)
+        precondition(item.cachedImages(in: directory, size: "large") == nil)
+        var changed = item
+        changed.version = "v2"
+        precondition(changed.cachedImages(in: directory, size: "small") == nil)
+        changed = item
+        changed.ready = false
+        precondition(changed.cachedImages(in: directory, size: "small") == nil)
+        try Data([0]).write(to: url)
+        precondition(item.cachedImages(in: directory, size: "small") == nil)
     }
 }

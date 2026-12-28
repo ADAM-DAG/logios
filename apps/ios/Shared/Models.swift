@@ -400,3 +400,47 @@ struct MailDetail: Codable, Sendable {
     var brief: [String]?
     var draft: String?
 }
+
+// MARK: - Home Screen widgets
+
+/// The board's list of Hermes widgets.
+struct HermesWidgetList: Codable, Sendable {
+    /// One atomic record prevents partially refreshed light and dark pictures from mixing.
+    struct Pictures: Codable, Sendable {
+        let id: String
+        let version: String
+        let dark: Data
+        let light: Data
+    }
+
+    struct Item: Codable, Sendable {
+        var id: String
+        var title: String
+        var version: String?
+        var ready: Bool?
+
+        func pictureFile(in directory: URL, size: String) -> URL {
+            let safe = String(id.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+            return directory.appending(path: "\(safe)-\(size).plist")
+        }
+
+        func cachedImages(in directory: URL, size: String) -> Pictures? {
+            guard ready != false, let version,
+                  let data = try? Data(contentsOf: pictureFile(in: directory, size: size)),
+                  let pair = try? PropertyListDecoder().decode(Pictures.self, from: data),
+                  pair.id == id, pair.version == version else { return nil }
+            return pair
+        }
+    }
+    struct Background: Codable, Sendable {
+        var dark: String
+        var light: String
+    }
+    var widgets: [Item]
+    var background: Background?
+
+    func selected(_ id: String?) -> Item? {
+        guard let id else { return widgets.first }
+        return widgets.first { $0.id == id }
+    }
+}

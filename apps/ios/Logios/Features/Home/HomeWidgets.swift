@@ -262,7 +262,7 @@ final class WidgetBoard {
         imageLoads.insert(k)
         defer { imageLoads.remove(k) }
         let file = dir.appending(path: "\(Self.safe(k))-\(Self.safe(version)).png")
-        if let img = UIImage(contentsOfFile: file.path()) {
+        if let img = UIImage(contentsOfFile: file.path(percentEncoded: false)) {
             images[k] = img
             loadedVersions[k] = version
             return
@@ -275,12 +275,12 @@ final class WidgetBoard {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // One version per picture on disk.
         let prefix = Self.safe(k) + "-"
-        if let old = try? FileManager.default.contentsOfDirectory(atPath: dir.path()) {
+        if let old = try? FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false)) {
             for name in old where name.hasPrefix(prefix) && name.hasSuffix(".png") {
                 try? FileManager.default.removeItem(at: dir.appending(path: name))
             }
         }
-        try? data.write(to: file, options: .atomic)
+        try? Shared.writeCache(data, to: file)
     }
 
     // MARK: Hermes
