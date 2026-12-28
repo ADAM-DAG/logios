@@ -729,7 +729,7 @@ try {
       clip.resolve();
       await page.getByText("Pin", { exact: true }).waitFor();
       assert.equal(await note.inputValue(), "Review the draft");
-      await page.getByLabel("Services", { exact: true }).click();
+      await page.getByRole("button", { name: "Services", exact: true }).click();
       const settings = page.getByLabel("Search services");
       await settings.waitFor();
       await page.goBack();
