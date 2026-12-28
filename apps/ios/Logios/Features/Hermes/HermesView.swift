@@ -99,7 +99,7 @@ struct HermesView: View {
             .id(store.chatThread.id)
             .transition(.opacity)
             .background(Palette.bg)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Composer(focused: $focused) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Composer(focused: $focused).id(store.chatThread.id) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -180,6 +180,7 @@ private struct Composer: View {
     @State private var picking = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var shooting = false
+    @State private var loadingPhotos = false
 
     private static let maxPhotos = 4
 
@@ -187,6 +188,7 @@ private struct Composer: View {
         @Bindable var store = store
         let hasText = !store.chatDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let photos = store.chatAttachments
+        let thread = store.chatThread.id
         let canSend = hasText || !photos.isEmpty
         let listening = dictation.recording
 
@@ -223,6 +225,11 @@ private struct Composer: View {
                     .padding(.bottom, 2)
                 }
                 .transition(.opacity)
+                let model = store.chatModels?.models.first { $0.id == store.chatModels?.routes?.vision }
+                Text(model.map { "Photo · " + $0.label } ?? (store.loadingModels ? "Checking photo model…" : "Choose a photo model in AI defaults."))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.t2)
+                    .padding(.horizontal, 14)
             }
 
             HStack(alignment: .bottom, spacing: 4) {
@@ -238,7 +245,7 @@ private struct Composer: View {
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
-                .disabled(photos.count >= Self.maxPhotos)
+                .disabled(loadingPhotos || photos.count >= Self.maxPhotos)
                 .accessibilityLabel("Add photo")
                 .padding(.leading, 6)
                 .padding(.bottom, 6)
@@ -251,7 +258,9 @@ private struct Composer: View {
 
                 Button(action: { primary(canSend: canSend) }) {
                     Group {
-                        if listening {
+                        if loadingPhotos {
+                            ProgressView().controlSize(.small)
+                        } else if listening {
                             Image(systemName: "waveform").font(.system(size: 15, weight: .semibold))
                                 .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
                         } else if canSend {
@@ -266,7 +275,8 @@ private struct Composer: View {
                     .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(PressStyle(scale: 0.88))
-                .accessibilityLabel(listening ? "Stop dictation" : canSend ? "Send" : "Dictate")
+                .disabled(loadingPhotos)
+                .accessibilityLabel(loadingPhotos ? "Loading photos" : listening ? "Stop dictation" : canSend ? "Send" : "Dictate")
                 .padding(.trailing, 6)
                 .padding(.bottom, 6)
             }
@@ -282,17 +292,28 @@ private struct Composer: View {
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
+            loadingPhotos = true
             Task {
+                defer { loadingPhotos = false }
                 let loaded = await ChatAttachment.load(items)
+                guard store.chatThread.id == thread else { return }
+                guard loaded.count == items.count else {
+                    store.show("Couldn’t load all the photos. Select them again.")
+                    return
+                }
                 let room = Self.maxPhotos - store.chatAttachments.count
                 store.chatAttachments += loaded.prefix(max(0, room))
             }
         }
         .fullScreenCover(isPresented: $shooting) {
             CameraPicker { image in
+                loadingPhotos = true
                 Task {
+                    defer { loadingPhotos = false }
                     let made = await Task.detached(priority: .userInitiated) { ChatAttachment(image: image) }.value
-                    if let made, store.chatAttachments.count < Self.maxPhotos { store.chatAttachments.append(made) }
+                    guard store.chatThread.id == thread else { return }
+                    guard let made else { store.show("Couldn’t load the photo. Try again."); return }
+                    if store.chatAttachments.count < Self.maxPhotos { store.chatAttachments.append(made) }
                 }
             }
             .ignoresSafeArea()
@@ -314,8 +335,8 @@ private struct Composer: View {
         } else if canSend {
             dictation.stop()
             let text = store.chatDraft
+            guard store.sendChat(text, images: store.chatAttachments) else { return }
             sent = (text, .now)
-            store.sendChat(text, images: store.chatAttachments)
             store.chatDraft = ""
             store.chatAttachments = []
         } else {
@@ -364,6 +385,11 @@ private struct MessageRow: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Palette.raise2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                if message.error && message.images != nil {
+                    Text("Photo message wasn’t sent. Attach the photos again.")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.t2)
                 }
             }
             .opacity(message.queued == true ? 0.5 : 1)

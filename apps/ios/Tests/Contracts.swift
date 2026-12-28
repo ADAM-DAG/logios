@@ -51,6 +51,25 @@ struct Contracts {
         precondition(PhoneInvitation(payload + "|extra") == nil)
         for status in [408, 429, 500, 502, 503, 504] { precondition(ChatStreamStatus.canResume(status)) }
         for status in [400, 401, 403, 404, 409] { precondition(!ChatStreamStatus.canResume(status)) }
+        let models = ["chat", "vision", "other"]
+        let images = ["photo1", "photo2"]
+        for id: String? in [nil, "", "off", "missing"] {
+            precondition(ChatDelivery(photoModel: id, available: models, images: images) == nil)
+        }
+        for invalid in [[], [""], Array(repeating: "photo", count: 5)] {
+            precondition(ChatDelivery(photoModel: "vision", available: models, images: invalid) == nil)
+        }
+        let photos = ChatDelivery(photoModel: "vision", available: models, images: images)!
+        let thumbs = ["small1", "small2"]
+        let pinned = ChatDelivery.queued(textModel: "other", thumbnails: thumbs, photos: photos)!
+        precondition(pinned.model == "vision" && pinned.images == images)
+        // A restored message has thumbnails but no in-memory originals. Never send the caption alone.
+        precondition(ChatDelivery.queued(textModel: "chat", thumbnails: thumbs, photos: nil) == nil)
+        precondition(ChatDelivery.queued(textModel: "chat", thumbnails: [thumbs[0]], photos: photos) == nil)
+        precondition(ChatDelivery.queued(textModel: "chat", thumbnails: nil, photos: photos) == nil)
+        let text = ChatDelivery.queued(textModel: "chat", thumbnails: nil, photos: nil)!
+        precondition(text.images.isEmpty && text.model == "chat")
+        precondition(ChatDelivery(textModel: "").model == nil)
         let decoder = JSONDecoder()
         let snapshot = try decoder.decode(Snapshot.self, from: Data(#"""
         {
@@ -170,6 +189,6 @@ struct Contracts {
         precondition(review.approvalTitle == "Allow once")
         review.confirm = false
         precondition(review.approvalTitle == nil)
-        print("Pairing, snapshot, on-demand reads, new mail, replies, draft revisions, inbox filters and Hermes review checks passed")
+        print("Pairing, snapshot, on-demand reads, new mail, replies, draft revisions, inbox filters, Hermes review and photo delivery checks passed")
     }
 }

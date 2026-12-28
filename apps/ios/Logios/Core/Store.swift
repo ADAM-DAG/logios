@@ -191,6 +191,10 @@ final class AppStore {
 
     func disconnect() {
         mailLoads.cancelAll()
+        queuedPhotos.removeAll()
+        pendingComposers.removeAll()
+        chatAttachments = []
+        chatDraft = ""
         for work in draftWork.values { work.cancel() }
         for follow in follows.values { follow.task.cancel() }
         widgets.disconnect()
@@ -701,7 +705,7 @@ final class AppStore {
         guard chat.last?.id == message.id, let id = message.runId,
               !hermesStreaming, !message.error, let action = chat.last?.mail?.approvalTitle else { return }
         chat.append(ChatMessage(role: .me, text: action))
-        startReply(action, images: [], approval: id)
+        startReply(action, delivery: ChatDelivery(textModel: chatModel), approval: id)
     }
 
     func cancelReview(_ message: ChatMessage) async {
@@ -715,53 +719,73 @@ final class AppStore {
 
     /// Send now, or, while Hermes is still answering, show it in the chat and send
     /// it when that reply ends.
-    func sendChat(_ raw: String, images: [ChatAttachment] = []) {
+    @discardableResult
+    func sendChat(_ raw: String, images: [ChatAttachment] = []) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !images.isEmpty else { return }
+        guard !text.isEmpty || !images.isEmpty else { return false }
+        let delivery: ChatDelivery
+        if images.isEmpty {
+            delivery = ChatDelivery(textModel: chatModel)
+        } else {
+            guard let photos = ChatDelivery(photoModel: chatModels?.routes?.vision,
+                                            available: chatModels?.models.map(\.id) ?? [],
+                                            images: images.map(\.dataURL)) else {
+                show(chatModels == nil ? "Can’t check the photo model. Try again." : "Choose a photo model in AI defaults first.")
+                Task { await loadChatModels() }
+                return false
+            }
+            delivery = photos
+        }
         Haptics.tap()
         let message = ChatMessage(
             role: .me, text: text, images: images.isEmpty ? nil : images.map(\.thumb),
             queued: hermesStreaming ? true : nil,
-            queuedModel: hermesStreaming ? (chatModel ?? "") : nil
+            queuedModel: hermesStreaming && images.isEmpty ? (chatModel ?? "") : nil
         )
         chat.append(message)
         if hermesStreaming {
-            queuedImages[message.id] = images.map(\.dataURL)
+            if !images.isEmpty { queuedPhotos[message.id] = delivery }
             saveChats()
         } else {
-            startReply(text, images: images.map(\.dataURL))
+            startReply(text, delivery: delivery)
         }
+        return true
     }
 
-    /// Photos of queued messages, kept until they go out.
-    @ObservationIgnored private var queuedImages: [String: [String]] = [:]
+    @ObservationIgnored private var queuedPhotos: [String: ChatDelivery] = [:]
 
     /// Merge adjacent text for the same model. Keep each photo request separate
     /// so unrelated text never goes to the photo model.
     private func sendQueued() {
         guard !hermesStreaming else { return }
-        let waiting = chat.indices.filter { chat[$0].queued == true }
-        guard let first = waiting.first else { return }
-        let choice = chat[first].queuedModel
-        var texts: [String] = []
-        var images: [String] = []
-        for i in waiting {
-            if i != first && (chat[i].queuedModel != choice || chat[i].images != nil || chat[first].images != nil) {
-                break
+        while let first = chat.firstIndex(where: { $0.queued == true }) {
+            let message = chat[first]
+            chat[first].queued = nil
+            chat[first].queuedModel = nil
+            guard let delivery = ChatDelivery.queued(textModel: message.queuedModel, thumbnails: message.images,
+                                                      photos: queuedPhotos.removeValue(forKey: message.id)) else {
+                chat[first].error = true
+                saveChats()
+                continue
             }
-            chat[i].queued = nil
-            chat[i].queuedModel = nil
-            if !chat[i].text.isEmpty { texts.append(chat[i].text) }
-            images += queuedImages.removeValue(forKey: chat[i].id) ?? []
+            var texts = [message.text]
+            if message.images == nil {
+                for i in (first + 1)..<chat.count where chat[i].queued == true {
+                    guard chat[i].images == nil, chat[i].queuedModel == message.queuedModel else { break }
+                    chat[i].queued = nil
+                    chat[i].queuedModel = nil
+                    texts.append(chat[i].text)
+                }
+            }
+            startReply(texts.joined(separator: "\n\n"), delivery: delivery)
+            return
         }
-        startReply(texts.joined(separator: "\n\n"), images: Array(images.prefix(4)), queuedModel: choice)
     }
 
-    private func startReply(_ text: String, images: [String], approval: String? = nil, queuedModel: String? = nil) {
+    private func startReply(_ text: String, delivery: ChatDelivery, approval: String? = nil) {
         let last = chat.last { $0.role == .hermes && $0.runId != nil }
         let previous = approval ?? (last?.error == false ? last?.runId : nil)
-        let pick = queuedModel ?? chatModel
-        let model = images.isEmpty ? (pick == "" ? nil : pick) : chatModels?.routes?.vision
+        let model = delivery.model
         let runId = UUID().uuidString.lowercased()
         let selected = chatModels?.models.first { $0.id == (model ?? chatModels?.current) }
         let label = selected.map { m in chatEffort.map { "\(m.label) · \($0.capitalized)" } ?? m.label }
@@ -773,7 +797,7 @@ final class AppStore {
         chat.append(ChatMessage(role: .hermes, text: "", streaming: true, model: label, runId: runId))
         saveChats()
         HermesLive.start(runId: runId, api: api)
-        follow(runId, api.sendChat(text, images: images, id: runId, session: chatThread.session, label: label, model: model, effort: chatEffort, previous: previous, confirm: approval != nil))
+        follow(runId, api.sendChat(text, images: delivery.images, id: runId, session: chatThread.session, label: label, model: model, effort: chatEffort, previous: previous, confirm: approval != nil))
     }
 
     /// Pick up every reply still being written, in this chat and the earlier ones:
@@ -858,19 +882,35 @@ final class AppStore {
             chatThread = next
             chat = next.messages
         }
+        let draft = pendingComposers.removeValue(forKey: id)
+        chatDraft = draft?.text ?? ""
+        chatAttachments = draft?.photos ?? []
         saveChats()
         resumeChat()
     }
 
     func deleteChat(_ id: String) {
+        guard let old = pastChats.first(where: { $0.id == id }) else { return }
+        forgetPending(in: old)
         pastChats.removeAll { $0.id == id }
         saveChats()
     }
 
+    /// Unsent text and full photos stay in memory with the conversation they belong to.
+    @ObservationIgnored private var pendingComposers: [String: (text: String, photos: [ChatAttachment])] = [:]
+
+    private func forgetPending(in thread: ChatThread) {
+        pendingComposers[thread.id] = nil
+        for message in thread.messages { queuedPhotos[message.id] = nil }
+    }
+
     private func archiveCurrent() {
-        guard !chat.isEmpty else { return }
+        if !chatDraft.isEmpty || !chatAttachments.isEmpty {
+            pendingComposers[chatThread.id] = (chatDraft, chatAttachments)
+        } else if chat.isEmpty { return }
         chatThread.messages = chat
         pastChats.insert(chatThread, at: 0)
+        for old in pastChats.dropFirst(30) { forgetPending(in: old) }
         pastChats = Array(pastChats.prefix(30))
     }
 
@@ -1101,6 +1141,11 @@ struct ChatArchive {
         var t = t
         t.messages = t.messages.map { m in
             var m = m
+            if m.queued == true && m.images != nil {
+                m.queued = nil
+                m.queuedModel = nil
+                m.error = true
+            }
             if legacy { m.queued = false; m.runId = nil }
             if m.streaming && m.runId == nil { m.streaming = false; m.activity = nil }
             return m
@@ -1118,7 +1163,7 @@ struct ChatArchive {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try directory.setResourceValues(flags)
-            try JSONEncoder().encode(Saved(current: current, past: past))
+            try JSONEncoder().encode(Saved(current: current, past: past.filter { !$0.messages.isEmpty }))
                 .write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch { return }
     }
