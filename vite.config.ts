@@ -12,6 +12,26 @@ export default defineConfig({
     react(),
     tailwindcss(),
     {
+      name: "logios-license-check",
+      apply: "build",
+      generateBundle: {
+        order: "post",
+        handler(_, bundle) {
+          // Vite still emits the package name and SPDX identifier if npm
+          // omitted the actual license file. Stop before packaging that build.
+          const asset = bundle["dependencies.txt"];
+          if (asset?.type !== "asset" || typeof asset.source !== "string")
+            throw new Error("Missing browser dependency notices");
+          const entries = asset.source.split(/^## (?=.+ - \d)/m).slice(1);
+          if (!entries.length) throw new Error("Empty browser dependency notices");
+          for (const entry of entries) {
+            const [heading, ...body] = entry.split("\n");
+            if (!body.join("").trim()) throw new Error("Missing license text for " + heading);
+          }
+        },
+      },
+    },
+    {
       name: "logios-notices",
       generateBundle() {
         if (!lstatSync("public").isDirectory()) throw new Error("Unexpected public directory");

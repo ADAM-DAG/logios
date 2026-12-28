@@ -11,6 +11,7 @@
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSHumanReadableCopyright</key><string>Copyright 2026 ADAM DAG</string>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>NSSupportsLiveActivities</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Logios listens while you dictate a message to Hermes.</string>

@@ -17,7 +17,11 @@ Describe Logios as open source and n8n as an optional, separately licensed integ
 
 ## Packaged notices
 
-The iPhone target includes the platform license, NOTICE and third-party notices as resources. The combined Mac build adds the two MIT license files and the dashboard notices. The Rust dashboard ZIP and Docker build include notices for the selected target’s Cargo dependencies, browser packages and DejaVu fonts. The Linux image stores these under `/usr/share/doc/logios`. Retain all of them with the corresponding copies.
+The native iPhone app and the combined Mac app include `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. These cover the platform and attribution for assets such as the provider icons. The Flutter recorder is a separate app.
+
+On macOS, select Logios in Applications and choose **Show Package Contents → Contents → Resources**. The Mac app also carries the MIT terms in `Dictation license.txt` and `Typo Bouncer license.txt`. The dashboard notices are in `Rust licenses.txt`, `Frontend licenses.txt` and `Font license.txt`.
+
+The Rust dashboard ZIP and Docker image include notices for the selected target’s Cargo dependencies, browser packages and DejaVu fonts. The Linux image stores these under `/usr/share/doc/logios`. Retain the notices with the corresponding copies. The web build checks for missing license text, including [react-remove-scroll-bar](https://github.com/theKashey/react-remove-scroll-bar/blob/v2.3.9/LICENSE), whose 2.3.9 npm package includes its MIT notice.
 
 For crates that offer Apache 2.0 as an independent alternative, the Rust notice generator selects that license. It flags a missing license file if that choice is unavailable. The legacy Deno build points to the corresponding source for MPL components. [MPL distribution guidance](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) applies to covered files, including any local changes. Keep a matching source archive or working source link with any binary distribution. Check the actual build, its architectures and the availability of those links each time.
 

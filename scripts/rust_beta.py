@@ -26,6 +26,7 @@ def rust_notices(metadata):
         base = Path(package["manifest_path"]).parent
         files = [p for p in sorted(base.iterdir()) if p.is_file() and p.name.upper().startswith(
             ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT"))]
+        declared = None
         if package.get("license_file"):
             declared = (base / package["license_file"]).resolve()
             if base not in declared.parents or not declared.is_file():
@@ -37,13 +38,16 @@ def rust_notices(metadata):
         # separate text. A full copy of Apache-2.0 accompanies every package.
         if "Apache-2.0" in terms.split(" OR ") and " AND " not in terms:
             terms += " (Apache-2.0 selected, see LICENSE)"
-        elif not files:
+        elif declared is None and not any(
+            path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")) for path in files
+        ):
             raise ValueError(f"Check missing license for {label}")
         packages.append(f"{label}  {terms}  https://crates.io/crates/{name}/{version}")
         for path in files:
             text = path.read_text(errors="replace").strip()
-            if text:
-                texts.setdefault(text, []).append(label)
+            if not text:
+                raise ValueError(f"Check empty {path.name} for {label}")
+            texts.setdefault(text, []).append(label)
     yield "\n".join(sorted(packages))
     for content, names in texts.items():
         yield "\n" + ", ".join(sorted(names)) + "\n\n" + content
