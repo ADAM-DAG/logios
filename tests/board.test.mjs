@@ -289,8 +289,13 @@ test("private install, login, connectors, media, persistent state and revocation
   env.SPEECH_KEY = randomBytes(32).toString("hex");
   await start();
   // A phone paired to the stack must never inherit the custom web speech route.
+  // Buffer this tiny fixture in one write. When the board rejects headers
+  // immediately, streaming multipart chunks can race the 401 on Linux.
+  const clip = new Response(form);
+  const bytes = await clip.arrayBuffer();
   const paired = (token) => fetch("http://127.0.0.1:" + PORT + "/v1/audio/transcriptions", {
-    method: "POST", headers: { authorization: "Bearer " + token }, body: form,
+    method: "POST", body: bytes,
+    headers: { authorization: "Bearer " + token, "content-type": clip.headers.get("content-type") },
   });
   assert.equal((await paired(key)).status, 401);
   assert.equal((await paired(env.SPEECH_KEY)).status, 409);
