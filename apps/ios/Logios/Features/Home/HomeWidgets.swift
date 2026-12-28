@@ -213,6 +213,7 @@ final class WidgetBoard {
         Task {
             do {
                 try await api.deleteWidget(id)
+                Shared.forgetWidget(id, pairing: api.pairing)
                 WidgetCenter.shared.reloadTimelines(ofKind: "HermesWidget")
                 store?.show("\(w.title) deleted")
             } catch {

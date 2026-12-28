@@ -10,23 +10,29 @@ import WidgetKit
 
 struct HermesWidgets {
     private let pairing = Pairing()
-    private var directory: URL { Shared.cache(pairing).appending(path: "hermes-widgets", directoryHint: .isDirectory) }
-
-    private var listFile: URL { directory.appending(path: "list.json") }
+    private var directory: URL { Shared.widgetDirectory(pairing) }
 
     func fetchList(timeout: TimeInterval = 12) async throws -> HermesWidgetList {
+        let cache = HermesWidgetList.Cache(file: Shared.widgetListFile(pairing))
         var req = URLRequest(url: pairing.server.appending(path: "api/widgets"))
         req.timeoutInterval = timeout
         let (data, res) = try await pairing.data(for: req)
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let list = try JSONDecoder().decode(HermesWidgetList.self, from: data)
-        save(try JSONEncoder().encode(list), to: listFile)
+        let dataToSave = try JSONEncoder().encode(list)
+        var accepted = false
+        Shared.updateWidgetList(pairing) { latest in
+            guard cache.matches(latest) else { return }
+            save(dataToSave, to: latest.file)
+            accepted = true
+        }
+        guard accepted else { throw URLError(.cancelled) }
         return list
     }
 
     func cachedList() -> HermesWidgetList? {
-        guard pairing.current, let data = try? Data(contentsOf: listFile) else { return nil }
-        return try? JSONDecoder().decode(HermesWidgetList.self, from: data)
+        guard pairing.current else { return nil }
+        return HermesWidgetList.Cache(file: Shared.widgetListFile(pairing)).list
     }
 
     /// The list from the board, or the last one it sent.
@@ -58,6 +64,10 @@ struct HermesWidgets {
         async let light = fetchImage(item.id, size, "light")
         let (d, l) = await (dark, light)
         guard pairing.current, let d, let darkImage = UIImage(data: d) else { return nil }
+        if let latest = cachedList() {
+            guard let current = latest.selected(item.id), current.version == item.version,
+                  current.ready != false else { return nil }
+        }
         let lightImage = l.flatMap { UIImage(data: $0) }
         if let version = item.version, let l, lightImage != nil {
             let pair = HermesWidgetList.Pictures(id: item.id, version: version, dark: d, light: l)
