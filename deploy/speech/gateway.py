@@ -5,6 +5,7 @@ import io
 import os
 import re
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 
 # The hub reads these settings during import. Only public model files are needed.
@@ -19,6 +20,8 @@ if len(key) < 32:
     raise RuntimeError("Run the installer first")
 busy = asyncio.Lock()
 LIMIT = 16 * 1024 * 1024
+SAMPLE_RATE = 16000
+MAX_SAMPLES = SAMPLE_RATE * 300
 REVISION = "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66"
 MODEL_FILES = ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt")
 
@@ -40,8 +43,40 @@ def model():
     raise RuntimeError("Incomplete speech model")
 
 
+def reject_resource(*args):
+    raise ValueError("An upload must contain its own audio")
+
+
+def samples(audio):
+    """Decode just this upload, counting actual samples instead of trusting duration tags."""
+    import av
+    import numpy as np
+
+    pcm = bytearray()
+    converter = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
+    options = {
+        "protocol_whitelist": "pipe",
+        "format_whitelist": "wav,mp3,flac,ogg,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,aac,caf,aiff,asf",
+    }
+    with av.open(io.BytesIO(audio), mode="r", options=options, io_open=reject_resource) as source:
+        for frame in chain(source.decode(audio=0), (None,)):
+            if frame is not None:
+                frame.pts = None
+            for block in converter.resample(frame):
+                if len(pcm) + 4 * block.samples > 4 * MAX_SAMPLES:
+                    raise ValueError("Audio exceeds five minutes")
+                pcm.extend(block.to_ndarray().tobytes())
+    values = np.frombuffer(pcm, dtype=np.float32)
+    if len(values) < SAMPLE_RATE // 10 or not np.isfinite(values).all():
+        raise ValueError("Invalid or too short audio")
+    return values
+
+
 def decode(audio, language):
-    parts, _ = model().transcribe(io.BytesIO(audio), language=language, beam_size=1)
+    values = samples(audio)
+    if values.max() < 0.0001 and values.min() > -0.0001:
+        return ""
+    parts, _ = model().transcribe(values, language=language, beam_size=1)
     return " ".join(part.text.strip() for part in parts)
 
 

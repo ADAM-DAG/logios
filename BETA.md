@@ -38,10 +38,10 @@ Pin a note, stop with Control-C and reopen to check that the note is still there
 | Combined Mac app | Isolated native sign-in, Mac settings, shortcut registration and conflicts, window re-entry, Apple Intelligence sample, mock speech and editing providers | Installed Finder and Spotlight launch, live microphone, physical Fn and shortcuts, selection and paste in real apps, a real server |
 | Rust dashboard on Apple silicon | Chrome sign-in, offline restart, sign-out, rendering, saved notes, installer handoff, connector settings and phone-width layouts | Finder launch on a second Mac and real providers |
 | Rust dashboard on Linux | Native x86-64 release build and server tests, cross-compiled ARM64 executable | ARM64 launch, standalone ZIP sign-in, memory and persistence on each architecture |
-| Rust Docker stack | Installer tests, transfer manifest and Compose configuration | Complete image build, fresh installation, backup and recovery |
+| Rust Docker stack | Installer tests, transfer manifest, Compose configuration, x86-64 dashboard and speech images running offline with read-only filesystems | Fresh installation, live providers, backup and recovery |
 | Windows and WSL2 | Untested | Installation and day-to-day use |
 | iPhone dashboard and widget | Unsigned release and simulator builds, local mailbox and chat fixtures, Swift decoding of Rust responses | Pairing, alerts and widget updates on a signed physical device |
-| Dictation clients | Mac build and local checks, Flutter tests, Android debug build and iOS simulator build | Recording and transcription with your microphone and paired service |
+| Dictation clients | Mac build and local checks, Flutter tests, Android debug build and unsigned iOS build, six audio formats and offline CPU inference with generated samples | Recording and transcription with your microphone and paired service |
 
 The mail tests use two local TLS inboxes and a local outgoing mail service. They check signed replies, threading and rejection of repeat sends. Chat and photo tests use simulated providers. Browser registration uses synthetic keys. Live delivery has not been verified. Verify delivery to an inbox and device you control before depending on alerts or replies.
 

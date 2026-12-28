@@ -344,7 +344,7 @@ The board generates a private Web Push signing key in its data volume. It sends 
 
 Other clients
 - [Mac dictation](dictation/mac/README.md) and [Flutter recorder](dictation/mobile/README.md)
-- For the Compose voice endpoint, run `python3 deploy/pair.py https://your-private-host` on the server. Transfer the resulting private `voice/logios.pair.json` to the phone. For Mac run `dictation/mac/Scripts/pair YOUR_SSH_HOST --compose` using the default server configuration path. Pair again after TLS leaf renewal. A paired recorder stops if a different dashboard speech provider replaces the stack’s Whisper service. Compose maps all client model and cleanup choices to Whisper base. For the standalone GPU server follow its own pairing instructions.
+- For the Compose voice endpoint, run `python3 deploy/pair.py https://your-private-host` on the server. Transfer the resulting private `voice/logios.pair.json` to the phone. For Mac run `dictation/mac/Scripts/pair YOUR_SSH_HOST --compose` using the default server configuration path. Pair again after TLS leaf renewal. A paired recorder stops if a different dashboard speech provider replaces the stack’s Whisper service. Compose maps all client model and cleanup choices to Whisper base. Each recording must contain 0.1 to 300 seconds of audio. The service decodes it in memory, skips silent clips and uses cached weights when available. For the standalone GPU server follow its own pairing instructions.
 
 ## Privacy and maintenance
 
